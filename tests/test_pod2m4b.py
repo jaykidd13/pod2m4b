@@ -3,7 +3,10 @@ import importlib.machinery
 import importlib.util
 import tempfile
 import unittest
+import subprocess
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -164,6 +167,138 @@ class HtmlNotesTests(unittest.TestCase):
                 "Existing notes",
             )
 
+
+
+class SingleModeExecutionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        root = Path(self.temp.name)
+        self.source = root / "episode.mp3"
+        self.source.write_bytes(b"source-fixture")
+        self.output = root / "output"
+        self.state = root / "state"
+        self.args = SimpleNamespace(
+            single_source=self.source,
+            single_title=None,
+            single_output_name=None,
+            output=self.output,
+            dry_run=False,
+        )
+        self.info = {
+            "format": {"duration": "10.0", "tags": {"title": "Episode"}},
+            "streams": [{"codec_type": "audio", "tags": {}}],
+            "chapters": [],
+        }
+        self.valid_output_info = {
+            "format": {"duration": "10.0", "tags": {}},
+            "streams": [{"codec_type": "audio", "tags": {}}],
+            "chapters": [{"start_time": "0", "end_time": "10"}],
+        }
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _fake_ffmpeg(self, commands):
+        def run(command):
+            commands.append([str(part) for part in command])
+            Path(command[-1]).write_bytes(b"mock-m4b-output")
+        return run
+
+    def test_single_mode_publishes_only_after_structure_and_decode_validation(self):
+        commands = []
+        with patch.object(pod2m4b, "STATE", self.state), \\
+             patch.object(pod2m4b, "probe", side_effect=[self.info, self.valid_output_info]), \\
+             patch.object(pod2m4b, "run", side_effect=self._fake_ffmpeg(commands)), \\
+             patch.object(pod2m4b.subprocess, "run",
+                          return_value=subprocess.CompletedProcess(["ffmpeg"], 0, "", "")) as decode:
+            result = pod2m4b._pod2m4b_single(self.args)
+
+        final = self.output / "episode.m4b"
+        self.assertEqual(result, 0)
+        self.assertEqual(final.read_bytes(), b"mock-m4b-output")
+        self.assertEqual(len(commands), 1)
+        self.assertIn("-map_chapters", commands[0])
+        self.assertIn("1", commands[0])
+        self.assertTrue(any(part.endswith(".partial.m4b") for part in commands[0]))
+        self.assertEqual(decode.call_count, 1)
+        self.assertFalse((self.state / "lock").exists())
+        self.assertFalse(list(self.output.glob("*.partial.m4b")))
+
+    def test_single_mode_removes_partial_output_when_full_decode_fails(self):
+        commands = []
+        failed_decode = subprocess.CompletedProcess(
+            ["ffmpeg"], 1, "", "synthetic decode failure"
+        )
+        with patch.object(pod2m4b, "STATE", self.state), \\
+             patch.object(pod2m4b, "probe", side_effect=[self.info, self.valid_output_info]), \\
+             patch.object(pod2m4b, "run", side_effect=self._fake_ffmpeg(commands)), \\
+             patch.object(pod2m4b.subprocess, "run", return_value=failed_decode):
+            with self.assertRaisesRegex(RuntimeError, "full audio decode failed"):
+                pod2m4b._pod2m4b_single(self.args)
+
+        self.assertFalse((self.output / "episode.m4b").exists())
+        self.assertFalse(list(self.output.glob("*.partial.m4b")))
+        self.assertFalse((self.state / "lock").exists())
+
+    def test_single_mode_rejects_invalid_structure_before_decode_or_publish(self):
+        commands = []
+        invalid_output = {
+            "format": {"duration": "10.0", "tags": {}},
+            "streams": [{"codec_type": "audio", "tags": {}}],
+            "chapters": [],
+        }
+        with patch.object(pod2m4b, "STATE", self.state), \\
+             patch.object(pod2m4b, "probe", side_effect=[self.info, invalid_output]), \\
+             patch.object(pod2m4b, "run", side_effect=self._fake_ffmpeg(commands)), \\
+             patch.object(pod2m4b.subprocess, "run") as decode:
+            with self.assertRaisesRegex(RuntimeError, "structure validation failed"):
+                pod2m4b._pod2m4b_single(self.args)
+
+        decode.assert_not_called()
+        self.assertFalse((self.output / "episode.m4b").exists())
+        self.assertFalse(list(self.output.glob("*.partial.m4b")))
+        self.assertFalse((self.state / "lock").exists())
+
+    def test_single_mode_dry_run_does_not_invoke_ffmpeg_or_publish(self):
+        self.args.dry_run = True
+        with patch.object(pod2m4b, "STATE", self.state), \\
+             patch.object(pod2m4b, "probe", return_value=self.info), \\
+             patch.object(pod2m4b, "run") as ffmpeg, \\
+             patch.object(pod2m4b.subprocess, "run") as decode:
+            result = pod2m4b._pod2m4b_single(self.args)
+
+        self.assertEqual(result, 0)
+        ffmpeg.assert_not_called()
+        decode.assert_not_called()
+        self.assertFalse((self.output / "episode.m4b").exists())
+        self.assertFalse(list(self.output.glob("*.partial.m4b")))
+        self.assertFalse((self.state / "lock").exists())
+
+    def test_single_mode_refuses_existing_output_without_conversion(self):
+        self.output.mkdir(parents=True)
+        final = self.output / "episode.m4b"
+        final.write_bytes(b"preserve-existing")
+        with patch.object(pod2m4b, "STATE", self.state), \\
+             patch.object(pod2m4b, "probe", return_value=self.info), \\
+             patch.object(pod2m4b, "run") as ffmpeg:
+            with self.assertRaisesRegex(RuntimeError, "refusing to overwrite"):
+                pod2m4b._pod2m4b_single(self.args)
+
+        ffmpeg.assert_not_called()
+        self.assertEqual(final.read_bytes(), b"preserve-existing")
+        self.assertFalse((self.state / "lock").exists())
+
+    def test_single_mode_cleans_partial_output_when_conversion_command_fails(self):
+        with patch.object(pod2m4b, "STATE", self.state), \\
+             patch.object(pod2m4b, "probe", return_value=self.info), \\
+             patch.object(pod2m4b, "run",
+                          side_effect=subprocess.CalledProcessError(1, ["ffmpeg"])):
+            with self.assertRaises(subprocess.CalledProcessError):
+                pod2m4b._pod2m4b_single(self.args)
+
+        self.assertFalse((self.output / "episode.m4b").exists())
+        self.assertFalse(list(self.output.glob("*.partial.m4b")))
+        self.assertFalse((self.state / "lock").exists())
 
 if __name__ == "__main__":
     unittest.main()
