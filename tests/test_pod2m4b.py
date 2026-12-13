@@ -1,8 +1,11 @@
 """Regression tests for the preserved pod2m4b implementation."""
 import importlib.machinery
+import io
+import sys
 import importlib.util
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -299,6 +302,68 @@ class SingleModeExecutionTests(unittest.TestCase):
         self.assertFalse((self.output / "episode.m4b").exists())
         self.assertFalse(list(self.output.glob("*.partial.m4b")))
         self.assertFalse((self.state / "lock").exists())
+
+class MultiShowPipelineTests(unittest.TestCase):
+    def test_main_builds_each_show_without_touching_source_episodes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_root = root / "source"
+            output_root = root / "output"
+            state_root = root / "state"
+            originals = {}
+            for show in ("Show Alpha", "Show Beta"):
+                folder = source_root / show
+                folder.mkdir(parents=True)
+                for index in (1, 2):
+                    episode = folder / f"episode-{index:02d}.mp3"
+                    payload = f"fixture:{show}:{index}".encode()
+                    episode.write_bytes(payload)
+                    originals[episode] = payload
+
+            source_info = {
+                "format": {"duration": "10.0", "tags": {}},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [],
+            }
+            valid_output_info = {
+                "format": {"duration": "22.0", "tags": {}},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [
+                    {"start_time": "0", "end_time": "10"},
+                    {"start_time": "12", "end_time": "22"},
+                ],
+            }
+
+            def fake_probe(path):
+                if str(path).endswith(".partial.m4b"):
+                    return valid_output_info
+                return source_info
+
+            def fake_ffmpeg(command):
+                Path(command[-1]).write_bytes(b"mock-conversion-output")
+
+            stdout = io.StringIO()
+            argv = [
+                "pod2m4b", "--source", str(source_root),
+                "--output", str(output_root),
+            ]
+            with patch.object(pod2m4b, "STATE", state_root), \\
+                 patch.object(pod2m4b, "probe", side_effect=fake_probe), \\
+                 patch.object(pod2m4b, "run", side_effect=fake_ffmpeg), \\
+                 patch.object(pod2m4b.shutil, "which", return_value="/usr/bin/ffmpeg"), \\
+                 patch.object(sys, "argv", argv), \\
+                 redirect_stdout(stdout):
+                result = pod2m4b.main()
+
+            self.assertEqual(result, 0)
+            self.assertIn("SUMMARY: shows=2 built=2 skipped=0 failed=0", stdout.getvalue())
+            for show in ("Show Alpha", "Show Beta"):
+                self.assertTrue((output_root / f"{show}.m4b").is_file())
+                self.assertTrue((output_root / f"{show}.txt").is_file())
+            self.assertFalse((state_root / "lock").exists())
+            for episode, payload in originals.items():
+                self.assertEqual(episode.read_bytes(), payload)
+
 
 if __name__ == "__main__":
     unittest.main()
