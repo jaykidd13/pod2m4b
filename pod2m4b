@@ -1,0 +1,613 @@
+#!/usr/bin/env python3
+"""Build per-show M4B files from Podcast Addict downloads, preserving notes."""
+from __future__ import annotations
+import argparse, datetime as dt, json, os, re, shutil, subprocess, tempfile
+from pathlib import Path
+
+SRC = Path('/sdcard/Android/media/com.bambuna.podcastaddict/podcast')
+OUT = Path('/sdcard/Download/AUDIOS')
+STATE = Path(os.environ.get('PREFIX', '/data/data/com.termux/files/usr')) / 'tmp/pod2m4b_state'
+EXTS = {'.mp3','.m4a','.m4b','.aac','.ogg','.opus','.flac','.wav','.wma'}
+NOTE_KEYS = ('description','comment','synopsis','summary','lyrics','long_description','subtitle','notes')
+LINK_KEYS = ('url','purl','website','link','podcast_url')
+TS_RE = re.compile(r'^\s*(?:\[)?(?P<t>(?:\d{1,3}:)?\d{1,2}:\d{2}(?:\.\d{1,3})?)(?:\])?\s*(?:[-–—:|]\s*)?(?P<label>\S.*)?\s*$')
+
+def run(cmd):
+    return subprocess.run([str(x) for x in cmd], check=True)
+
+def probe(path):
+    r = subprocess.run(
+        ['ffprobe','-v','error','-show_format','-show_streams',
+         '-show_chapters','-of','json',str(path)],
+        text=True, capture_output=True, check=True)
+    return json.loads(r.stdout)
+
+def duration_ms(info):
+    return round(float(info['format']['duration'])*1000)
+
+def tagmap(info):
+    out = {}
+    sources = [info.get('format',{}).get('tags',{})]
+    sources += [s.get('tags',{}) for s in info.get('streams',[])]
+    for source in sources:
+        for k,v in source.items():
+            out.setdefault(k.lower(),str(v))
+    return out
+
+def parse_date(tags,path):
+    raw = next((tags[k] for k in
+        ('date','year','releasedate','originaldate','creation_time')
+        if tags.get(k)), '')
+    m = re.search(r'(19|20)\d{2}[-/]?(\d{2})?[-/]?(\d{2})?',raw)
+    if m:
+        try:
+            return dt.datetime(
+                int(m.group(0)[:4]),int(m.group(2) or 1),
+                int(m.group(3) or 1)).timestamp()
+        except ValueError:
+            pass
+    return path.stat().st_mtime
+
+def ts_seconds(value):
+    p = value.split(':')
+    if len(p)==2:
+        return int(p[0])*60+float(p[1])
+    return int(p[0])*3600+int(p[1])*60+float(p[2])
+
+def extract_notes(tags):
+    chunks=[]
+    for key in NOTE_KEYS:
+        val=tags.get(key,'').strip()
+        if val and val not in [x[1] for x in chunks]:
+            chunks.append((key,val))
+    links=[]
+    for key in LINK_KEYS:
+        val=tags.get(key,'').strip()
+        if val and val not in links:
+            links.append(val)
+    return chunks,links
+
+def timestamp_items(note_text,duration):
+    found=[]
+    for line in note_text.splitlines():
+        m=TS_RE.match(line)
+        if not m or not m.group('label'):
+            continue
+        try:
+            sec=ts_seconds(m.group('t'))
+        except (ValueError,IndexError):
+            continue
+        if 0 < sec < duration-0.25:
+            label=m.group('label').strip()
+            if label:
+                found.append((round(sec*1000),label))
+    unique=[]
+    seen=set()
+    for ms,label in found:
+        if ms not in seen:
+            unique.append((ms,label))
+            seen.add(ms)
+    return unique
+
+def esc(value):
+    return (str(value).replace('\\','\\\\').replace('=','\\=')
+            .replace(';','\\;').replace('#','\\#')
+            .replace('\r',' ').replace('\n',' '))
+
+def ffmeta_text(show,episodes,gap_ms):
+    lines=[';FFMETADATA1',f'title={esc(show)}',
+           f'album={esc(show)}','genre=Podcast']
+    pos=0
+    starts=[]
+    for i,e in enumerate(episodes):
+        start=pos
+        starts.append((start,e['title']))
+        for rel,label in e['subchapters']:
+            if 0 < rel < e['duration_ms']:
+                starts.append((start+rel,label))
+        pos=start+e['duration_ms']+(gap_ms if i<len(episodes)-1 else 0)
+    starts.sort(key=lambda x:x[0])
+    unique=[]
+    seen=set()
+    for start,title in starts:
+        if start not in seen:
+            unique.append((start,title))
+            seen.add(start)
+    chapters=[]
+    for i,(start,title) in enumerate(unique):
+        end=unique[i+1][0] if i+1<len(unique) else pos
+        if end>start:
+            chapters.append((start,end,title))
+    for start,end,title in chapters:
+        lines += ['', '[CHAPTER]','TIMEBASE=1/1000',
+                  f'START={start}',f'END={end}',f'title={esc(title)}']
+    return '\n'.join(lines)+'\n',chapters,pos
+
+def _pod2m4b_read_sidecar(path, total_ms):
+    import re
+    raw = path.read_text(encoding="utf-8-sig")
+    blocks, current = [], None
+
+    for line in raw.splitlines():
+        line = line.strip()
+        if line == "[CHAPTER]":
+            if current is not None:
+                blocks.append(current)
+            current = {}
+        elif current is not None and "=" in line and not line.startswith(";"):
+            key, value = line.split("=", 1)
+            current[key.strip().upper()] = value.strip()
+
+    if current is not None:
+        blocks.append(current)
+
+    parsed = []
+    for block in blocks:
+        try:
+            num, den = block.get("TIMEBASE", "1/1000").split("/")
+            scale = float(num) / float(den)
+            start = round(int(block["START"]) * scale * 1000)
+            end = round(int(block["END"]) * scale * 1000)
+            title = block["TITLE"]
+            title = re.sub(r"\\(.)", r"\1", title)
+        except Exception as exc:
+            raise RuntimeError(f"Invalid chapter {block!r}: {exc}")
+
+        if not title.strip() or start < 0 or end <= start:
+            raise RuntimeError(f"Invalid chapter interval: {block!r}")
+        parsed.append((start, end, title))
+
+    if not parsed:
+        raise RuntimeError("No chapters found in sidecar.")
+
+    for previous, current in zip(parsed, parsed[1:]):
+        if current[0] <= previous[0] or current[0] < previous[1]:
+            raise RuntimeError("Sidecar chapters overlap or are out of order.")
+
+    difference = abs(parsed[-1][1] - total_ms)
+    if difference > 5000:
+        raise RuntimeError(
+            f"Sidecar duration differs from assembled audio by "
+            f"{difference / 1000:.2f} seconds. Safety limit is 5 seconds."
+        )
+
+    parsed[-1] = (parsed[-1][0], total_ms, parsed[-1][2])
+    return parsed
+
+
+def _pod2m4b_merge_sidecar(meta, chapters, total_ms, sidecar):
+    parsed = _pod2m4b_read_sidecar(sidecar, total_ms)
+    header = meta.split("[CHAPTER]", 1)[0].rstrip()
+    output = []
+
+    for start, end, title in parsed:
+        output.extend([
+            "[CHAPTER]",
+            "TIMEBASE=1/1000",
+            f"START={start}",
+            f"END={end}",
+            f"title={esc(title)}",
+        ])
+
+    return header + "\n" + "\n".join(output) + "\n", parsed, total_ms, len(parsed)
+
+
+def _pod2m4b_append_html_notes(note_blob, html_path):
+    from html.parser import HTMLParser
+
+    if not html_path.is_file():
+        return note_blob
+
+    class Extractor(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.parts = []
+            self.links = []
+
+        def handle_starttag(self, tag, attrs):
+            if tag.lower() == "a":
+                href = dict(attrs).get("href", "").strip()
+                if href and href not in self.links:
+                    self.links.append(href)
+            if tag.lower() in ("p", "div", "li", "br", "tr", "h1", "h2", "h3"):
+                self.parts.append("\n")
+
+        def handle_endtag(self, tag):
+            if tag.lower() in ("p", "div", "li", "tr", "h1", "h2", "h3"):
+                self.parts.append("\n")
+
+        def handle_data(self, data):
+            value = " ".join(data.split())
+            if value:
+                self.parts.append(value)
+
+    parser = Extractor()
+    parser.feed(html_path.read_text(encoding="utf-8", errors="replace"))
+    body = "\n".join(
+        x.strip() for x in "".join(parser.parts).splitlines() if x.strip()
+    )
+
+    if not body and not parser.links:
+        return note_blob
+
+    section = "\n\n[HTML SHOW NOTES]\n" + body
+    if parser.links:
+        section += "\n\n[LINKS]\n" + "\n".join(parser.links)
+
+    return note_blob.rstrip() + section + "\n"
+
+
+def _pod2m4b_single(args):
+    source = args.single_source
+    if not source.is_file():
+        raise RuntimeError(f"source file not found: {source}")
+    if source.suffix.lower() not in EXTS:
+        raise RuntimeError(f"unsupported source extension: {source.suffix}")
+
+    title = args.single_title or source.stem
+    output_name = args.single_output_name or (title + ".m4b")
+    if Path(output_name).name != output_name or not output_name.lower().endswith(".m4b"):
+        raise RuntimeError("output name must be a plain filename ending in .m4b")
+
+    args.output.mkdir(parents=True, exist_ok=True)
+    STATE.mkdir(parents=True, exist_ok=True)
+    lock = STATE / "lock"
+    try:
+        lock.mkdir()
+    except FileExistsError:
+        raise RuntimeError(f"lock exists: {lock}; verify no run is active")
+
+    work = None
+    tmpout = None
+    try:
+        info = probe(source)
+        audio = [x for x in info.get("streams", []) if x.get("codec_type") == "audio"]
+        if not audio:
+            raise RuntimeError("source contains no audio stream")
+
+        tags = tagmap(info)
+        duration = duration_ms(info)
+        notes, links = extract_notes(tags)
+        note_text = "\n\n".join(f"[{k.upper()}]\n{v}" for k, v in notes)
+        if links:
+            note_text += "\n\n[LINKS]\n" + "\n".join(links)
+
+        episode = {
+            "path": source, "title": title, "duration_ms": duration,
+            "subchapters": timestamp_items(note_text, duration / 1000)
+        }
+        meta, chapters, total_ms = ffmeta_text(title, [episode], 0)
+
+        output = args.output / output_name
+        if output.exists():
+            raise RuntimeError(f"refusing to overwrite existing output: {output}")
+
+        work = Path(tempfile.mkdtemp(prefix="pod2m4b.single.", dir=str(STATE)))
+        (work / "chapters.ffmeta").write_text(meta, encoding="utf-8")
+        fd, name = tempfile.mkstemp(prefix="." + output.stem + ".", suffix=".partial.m4b", dir=str(args.output))
+        os.close(fd)
+        tmpout = Path(name)
+
+        print(f"SOURCE: {source}")
+        print(f"TITLE: {title}")
+        print(f"DURATION: {duration / 1000:.3f}s")
+        print(f"CHAPTERS: {len(chapters)}")
+        print(f"OUTPUT: {output}")
+
+        if args.dry_run:
+            print("DRY_RUN: no conversion performed")
+            return 0
+
+        cmd = [
+            "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+            "-i", source, "-f", "ffmetadata", "-i", work / "chapters.ffmeta",
+            "-map", "0:a:0", "-vn", "-sn", "-dn",
+            "-map_metadata", "0", "-map_chapters", "1",
+            "-metadata", f"title={title}", "-metadata", "album=Cinephobe",
+            "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+            "-movflags", "+faststart", "-f", "ipod", tmpout
+        ]
+        run(cmd)
+
+        check = probe(tmpout)
+        n_audio = sum(x.get("codec_type") == "audio" for x in check.get("streams", []))
+        n_chapters = len(check.get("chapters", []))
+        actual_ms = duration_ms(check)
+        if n_audio != 1 or n_chapters != len(chapters) or abs(actual_ms - duration) > 5000:
+            raise RuntimeError(
+                f"structure validation failed: audio={n_audio}, "
+                f"chapters={n_chapters}/{len(chapters)}, "
+                f"duration={actual_ms}ms expected={duration}ms"
+            )
+
+        decode = subprocess.run(
+            ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error",
+             "-i", str(tmpout), "-map", "0:a:0", "-f", "null", "-"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
+        )
+        if decode.returncode:
+            raise RuntimeError("full audio decode failed: " + decode.stderr[-2000:])
+
+        if output.exists():
+            raise RuntimeError(f"refusing to overwrite output created during conversion: {output}")
+        os.rename(tmpout, output)
+        tmpout = None
+        print(f"SUCCESS: {output}")
+        print(f"VALIDATED: one audio stream, {n_chapters} chapters, full decode passed")
+        return 0
+    finally:
+        if tmpout is not None:
+            try:
+                tmpout.unlink()
+            except FileNotFoundError:
+                pass
+        if work is not None:
+            shutil.rmtree(work, ignore_errors=True)
+        try:
+            (lock / "pid").unlink()
+        except FileNotFoundError:
+            pass
+        try:
+            lock.rmdir()
+        except OSError:
+            pass
+
+def main():
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--dry-run',action='store_true')
+    ap.add_argument('--force',action='store_true')
+    ap.add_argument('--show',help='process only this exact show-folder name')
+    ap.add_argument('--source',type=Path,default=SRC)
+    ap.add_argument('--output',type=Path,default=OUT)
+    ap.add_argument('--gap',type=float,default=2.0)
+    ap.add_argument('--single-source',type=Path,help='build one standalone M4B from one source file')
+    ap.add_argument('--single-title',help='title and default full-recording chapter title')
+    ap.add_argument('--single-output-name',help='output filename for standalone mode')
+    args=ap.parse_args()
+    if args.single_source:
+        for tool in ('ffmpeg','ffprobe'):
+            if not shutil.which(tool):
+                raise RuntimeError(f'missing required tool: {tool}')
+        return _pod2m4b_single(args)
+
+    for tool in ('ffmpeg','ffprobe'):
+        if not shutil.which(tool):
+            raise RuntimeError(f'missing required tool: {tool}')
+    if not args.source.is_dir():
+        raise RuntimeError(f'source folder not found: {args.source}')
+
+    lock=None
+    if not args.dry_run:
+        args.output.mkdir(parents=True,exist_ok=True)
+        STATE.mkdir(parents=True,exist_ok=True)
+        lock=STATE/'lock'
+        try:
+            lock.mkdir()
+        except FileExistsError:
+            raise RuntimeError(
+                f'lock exists: {lock}; verify no run is active before removing it')
+        (lock/'pid').write_text(str(os.getpid()))
+
+    built=skipped=failed=shows=0
+    try:
+        for sd in sorted(p for p in args.source.iterdir() if p.is_dir()):
+            if args.show and sd.name != args.show:
+                continue
+            sources=sorted(
+                (p for p in sd.iterdir()
+                 if p.is_file() and p.suffix.lower() in EXTS),
+                key=lambda p:p.name.lower())
+            if not sources:
+                continue
+
+            episodes=[]
+            for p in sources:
+                try:
+                    info=probe(p)
+                    audio=[s for s in info.get('streams',[])
+                           if s.get('codec_type')=='audio']
+                    if not audio:
+                        print(f'SKIP_NO_AUDIO: {p.name}')
+                        continue
+                    tags=tagmap(info)
+                    notes,links=extract_notes(tags)
+                    title=tags.get('title') or p.stem
+                    note_text='\n\n'.join(
+                        f'[{k.upper()}]\n{v}' for k,v in notes)
+                    if links:
+                        note_text+='\n\n[LINKS]\n'+'\n'.join(links)
+                    dur=duration_ms(info)
+                    episodes.append({
+                        'path':p,'info':info,'tags':tags,'title':title,
+                        'notes':note_text,'duration_ms':dur,
+                        'subchapters':timestamp_items(note_text,dur/1000),
+                        'sort':parse_date(tags,p)})
+                except Exception as ex:
+                    print(f'SKIP_PROBE_ERROR: {p.name}: {ex}')
+
+            if not episodes:
+                continue
+            episodes.sort(key=lambda e:(e['sort'],e['path'].name.lower()))
+            shows+=1
+            show=sd.name
+            output=args.output/f'{show}.m4b'
+            notes_out=args.output/f'{show}.txt'
+
+            if (output.exists() or notes_out.exists()) and not args.force:
+                print(f'SKIP_EXISTS: {output} (use --force to replace)')
+                skipped+=1
+                continue
+
+            note_lines=[f'{show}\n'+'='*len(show),
+                        'Original embedded show notes; episode order matches the M4B.']
+            for i,e in enumerate(episodes,1):
+                note_lines += [
+                    '',f'{i}. {e["title"]}',f'Source: {e["path"].name}',
+                    f'Duration: {e["duration_ms"]/1000:.3f}s',
+                    e['notes'] or '[No embedded show notes found]']
+            note_blob='\n'.join(note_lines)+'\n'
+            meta,chapters,total_ms=ffmeta_text(
+                show,episodes,round(args.gap*1000))
+            sidecar_dir = args.output / 'Podcast-Notes'
+            sidecar_ffmeta = sidecar_dir / f'{show}.ffmeta'
+            sidecar_html = sidecar_dir / f'{show}.html'
+            sidecar_chapter_count = 0
+            if sidecar_ffmeta.is_file():
+                meta, chapters, total_ms, sidecar_chapter_count = _pod2m4b_merge_sidecar(meta, chapters, total_ms, sidecar_ffmeta)
+            sub_count=sum(len(e['subchapters']) for e in episodes)
+            if sidecar_chapter_count:
+                sub_count = max(0, sidecar_chapter_count - len(episodes))
+            print(f'SHOW: {show} | episodes={len(episodes)} | '
+                  f'timestamp_subchapters={sub_count} | chapters={len(chapters)}')
+
+            if args.dry_run:
+                print(f'WOULD_CREATE: {output}')
+                print(f'WOULD_CREATE: {notes_out}')
+                continue
+
+            work=Path(tempfile.mkdtemp(prefix='pod2m4b.',dir=str(STATE)))
+            fd,name=tempfile.mkstemp(
+                prefix=f'.{show}.',suffix='.partial.m4b',dir=str(args.output))
+            os.close(fd)
+            tmpout=Path(name)
+            tmpout.unlink()
+            fd,name=tempfile.mkstemp(
+                prefix=f'.{show}.',suffix='.partial.txt',dir=str(args.output))
+            os.close(fd)
+            tmpnotes=Path(name)
+            tmpnotes.unlink()
+
+            try:
+                (work/'chapters.ffmeta').write_text(meta,encoding='utf-8')
+                note_blob = _pod2m4b_append_html_notes(note_blob, sidecar_html)
+                (work/'notes.txt').write_text(note_blob,encoding='utf-8')
+                concat=work/'concat.txt'
+                cover=work/'cover.jpg'
+                silence=work/'silence.m4a'
+
+                run(['ffmpeg','-nostdin','-hide_banner','-loglevel','error',
+                     '-y','-f','lavfi','-i',
+                     'anullsrc=r=44100:cl=stereo','-t',str(args.gap),
+                     '-c:a','aac','-b:a','128k','-ar','44100','-ac','2',silence])
+
+                entries=[]
+                cover_found=False
+                for i,e in enumerate(episodes):
+                    seg=work/f'seg_{i:04d}.m4a'
+                    run(['ffmpeg','-nostdin','-hide_banner','-loglevel','error',
+                         '-y','-i',e['path'],'-map','0:a:0','-vn','-sn','-dn',
+                         '-c:a','aac','-b:a','128k','-ar','44100','-ac','2',seg])
+                    entries.append(seg)
+                    if i<len(episodes)-1:
+                        entries.append(silence)
+                    if not cover_found:
+                        vids=[s for s in e['info'].get('streams',[])
+                              if s.get('codec_type')=='video']
+                        if vids:
+                            try:
+                                run(['ffmpeg','-nostdin','-hide_banner',
+                                     '-loglevel','error','-y','-i',e['path'],
+                                     '-map','0:v:0','-frames:v','1','-q:v','3',
+                                     cover])
+                                cover_found=cover.exists() and cover.stat().st_size>0
+                            except subprocess.CalledProcessError:
+                                pass
+
+                with concat.open('w') as f:
+                    for p in entries:
+                        escaped=str(p).replace('\\','\\\\').replace("'","'\\''")
+                        f.write(f"file '{escaped}'\n")
+
+                cmd=['ffmpeg','-nostdin','-hide_banner','-loglevel','error',
+                     '-y','-f','concat','-safe','0','-i',concat,
+                     '-f','ffmetadata','-i',work/'chapters.ffmeta']
+                if cover_found:
+                    cmd += ['-i',cover]
+                cmd += ['-map','0:a:0','-map_metadata','1','-map_chapters','1']
+                if cover_found:
+                    cmd += ['-map','2:v:0','-c:v','copy',
+                            '-disposition:v:0','attached_pic']
+                cmd += ['-c:a','copy','-movflags','+faststart',
+                        '-f','ipod',tmpout]
+                run(cmd)
+
+                check=probe(tmpout)
+                n_audio=sum(s.get('codec_type')=='audio'
+                            for s in check.get('streams',[]))
+                n_ch=len(check.get('chapters',[]))
+                if (n_audio!=1 or n_ch!=len(chapters)
+                    or duration_ms(check)<total_ms-1500):
+                    raise RuntimeError(
+                        f'validation failed: audio={n_audio}, '
+                        f'chapters={n_ch}/{len(chapters)}, '
+                        f'duration={duration_ms(check)}ms expected~{total_ms}ms')
+
+                shutil.copy2(work/'notes.txt',tmpnotes)
+                backups=[]
+                if args.force:
+                    stamp=dt.datetime.now().strftime('%Y%m%d-%H%M%S')
+                    try:
+                        for old in (output,notes_out):
+                            if old.exists():
+                                bak=old.with_name(old.name+f'.backup-{stamp}')
+                                if bak.exists():
+                                    raise RuntimeError(f'backup already exists: {bak}')
+                                old.rename(bak)
+                                backups.append((bak,old))
+                    except Exception:
+                        for bak,old in backups:
+                            if bak.exists() and not old.exists():
+                                bak.rename(old)
+                        raise
+                try:
+                    os.replace(tmpout,output)
+                    os.replace(tmpnotes,notes_out)
+                except Exception:
+                    for newfile in (output,notes_out):
+                        if newfile.exists():
+                            try:
+                                newfile.unlink()
+                            except OSError:
+                                pass
+                    for bak,old in backups:
+                        if bak.exists() and not old.exists():
+                            bak.rename(old)
+                    raise
+
+                print(f'SUCCESS: {output}')
+                print(f'NOTES: {notes_out}')
+                print(f'CHAPTERS: {n_ch} (episode starts + {sub_count} timestamp markers)')
+                built+=1
+            except Exception as ex:
+                print(f'FAILED: {show}: {ex}',file=__import__('sys').stderr)
+                failed+=1
+            finally:
+                for p in (tmpout,tmpnotes):
+                    try:
+                        p.unlink()
+                    except FileNotFoundError:
+                        pass
+                shutil.rmtree(work,ignore_errors=True)
+
+        print(f'SUMMARY: shows={shows} built={built} skipped={skipped} failed={failed}')
+        return 1 if failed else 0
+    finally:
+        if lock is not None:
+            try:
+                (lock/'pid').unlink()
+            except FileNotFoundError:
+                pass
+            try:
+                lock.rmdir()
+            except OSError:
+                pass
+
+if __name__=='__main__':
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        print('INTERRUPTED',file=__import__('sys').stderr)
+        raise SystemExit(130)
+    except Exception as e:
+        print(f'ERROR: {e}',file=__import__('sys').stderr)
+        raise SystemExit(1)
