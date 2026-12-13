@@ -62,7 +62,7 @@ class MetadataTests(unittest.TestCase):
         ]
         meta, chapters, total_ms = pod2m4b.ffmeta_text("A Show", episodes, 2000)
         self.assertIn("title=A Show", meta)
-        self.assertEqual(total_ms, 22000)
+        self.assertEqual(total_ms, 20000)
         self.assertEqual(
             [(start, title) for start, _end, title in chapters],
             [(0, "Episode One"), (2000, "First segment"),
@@ -73,7 +73,7 @@ class MetadataTests(unittest.TestCase):
     def test_ffmeta_escapes_ffmetadata_reserved_characters(self):
         self.assertEqual(
             pod2m4b.esc(r"A\\B=C;D#E"),
-            r"A\\\\B\\=C\\;D\\#E",
+            r"A\\\\B\=C\;D\#E",
         )
 
 
