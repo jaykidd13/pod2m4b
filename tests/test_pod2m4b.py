@@ -347,12 +347,14 @@ class MultiShowPipelineTests(unittest.TestCase):
                 "pod2m4b", "--source", str(source_root),
                 "--output", str(output_root),
             ]
-            with patch.object(pod2m4b, "STATE", state_root), \\
-                 patch.object(pod2m4b, "probe", side_effect=fake_probe), \\
-                 patch.object(pod2m4b, "run", side_effect=fake_ffmpeg), \\
-                 patch.object(pod2m4b.shutil, "which", return_value="/usr/bin/ffmpeg"), \\
-                 patch.object(sys, "argv", argv), \\
-                 redirect_stdout(stdout):
+            with (
+                patch.object(pod2m4b, "STATE", state_root),
+                patch.object(pod2m4b, "probe", side_effect=fake_probe),
+                patch.object(pod2m4b, "run", side_effect=fake_ffmpeg),
+                patch.object(pod2m4b.shutil, "which", return_value="/usr/bin/ffmpeg"),
+                patch.object(sys, "argv", argv),
+                redirect_stdout(stdout),
+            ):
                 result = pod2m4b.main()
 
             self.assertEqual(result, 0)
