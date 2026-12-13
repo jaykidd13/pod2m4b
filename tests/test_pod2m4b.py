@@ -206,9 +206,9 @@ class SingleModeExecutionTests(unittest.TestCase):
 
     def test_single_mode_publishes_only_after_structure_and_decode_validation(self):
         commands = []
-        with patch.object(pod2m4b, "STATE", self.state), \\
-             patch.object(pod2m4b, "probe", side_effect=[self.info, self.valid_output_info]), \\
-             patch.object(pod2m4b, "run", side_effect=self._fake_ffmpeg(commands)), \\
+        with patch.object(pod2m4b, "STATE", self.state), \
+             patch.object(pod2m4b, "probe", side_effect=[self.info, self.valid_output_info]), \
+             patch.object(pod2m4b, "run", side_effect=self._fake_ffmpeg(commands)), \
              patch.object(pod2m4b.subprocess, "run",
                           return_value=subprocess.CompletedProcess(["ffmpeg"], 0, "", "")) as decode:
             result = pod2m4b._pod2m4b_single(self.args)
@@ -229,9 +229,9 @@ class SingleModeExecutionTests(unittest.TestCase):
         failed_decode = subprocess.CompletedProcess(
             ["ffmpeg"], 1, "", "synthetic decode failure"
         )
-        with patch.object(pod2m4b, "STATE", self.state), \\
-             patch.object(pod2m4b, "probe", side_effect=[self.info, self.valid_output_info]), \\
-             patch.object(pod2m4b, "run", side_effect=self._fake_ffmpeg(commands)), \\
+        with patch.object(pod2m4b, "STATE", self.state), \
+             patch.object(pod2m4b, "probe", side_effect=[self.info, self.valid_output_info]), \
+             patch.object(pod2m4b, "run", side_effect=self._fake_ffmpeg(commands)), \
              patch.object(pod2m4b.subprocess, "run", return_value=failed_decode):
             with self.assertRaisesRegex(RuntimeError, "full audio decode failed"):
                 pod2m4b._pod2m4b_single(self.args)
@@ -247,9 +247,9 @@ class SingleModeExecutionTests(unittest.TestCase):
             "streams": [{"codec_type": "audio", "tags": {}}],
             "chapters": [],
         }
-        with patch.object(pod2m4b, "STATE", self.state), \\
-             patch.object(pod2m4b, "probe", side_effect=[self.info, invalid_output]), \\
-             patch.object(pod2m4b, "run", side_effect=self._fake_ffmpeg(commands)), \\
+        with patch.object(pod2m4b, "STATE", self.state), \
+             patch.object(pod2m4b, "probe", side_effect=[self.info, invalid_output]), \
+             patch.object(pod2m4b, "run", side_effect=self._fake_ffmpeg(commands)), \
              patch.object(pod2m4b.subprocess, "run") as decode:
             with self.assertRaisesRegex(RuntimeError, "structure validation failed"):
                 pod2m4b._pod2m4b_single(self.args)
@@ -261,9 +261,9 @@ class SingleModeExecutionTests(unittest.TestCase):
 
     def test_single_mode_dry_run_does_not_invoke_ffmpeg_or_publish(self):
         self.args.dry_run = True
-        with patch.object(pod2m4b, "STATE", self.state), \\
-             patch.object(pod2m4b, "probe", return_value=self.info), \\
-             patch.object(pod2m4b, "run") as ffmpeg, \\
+        with patch.object(pod2m4b, "STATE", self.state), \
+             patch.object(pod2m4b, "probe", return_value=self.info), \
+             patch.object(pod2m4b, "run") as ffmpeg, \
              patch.object(pod2m4b.subprocess, "run") as decode:
             result = pod2m4b._pod2m4b_single(self.args)
 
@@ -278,8 +278,8 @@ class SingleModeExecutionTests(unittest.TestCase):
         self.output.mkdir(parents=True)
         final = self.output / "episode.m4b"
         final.write_bytes(b"preserve-existing")
-        with patch.object(pod2m4b, "STATE", self.state), \\
-             patch.object(pod2m4b, "probe", return_value=self.info), \\
+        with patch.object(pod2m4b, "STATE", self.state), \
+             patch.object(pod2m4b, "probe", return_value=self.info), \
              patch.object(pod2m4b, "run") as ffmpeg:
             with self.assertRaisesRegex(RuntimeError, "refusing to overwrite"):
                 pod2m4b._pod2m4b_single(self.args)
@@ -289,8 +289,8 @@ class SingleModeExecutionTests(unittest.TestCase):
         self.assertFalse((self.state / "lock").exists())
 
     def test_single_mode_cleans_partial_output_when_conversion_command_fails(self):
-        with patch.object(pod2m4b, "STATE", self.state), \\
-             patch.object(pod2m4b, "probe", return_value=self.info), \\
+        with patch.object(pod2m4b, "STATE", self.state), \
+             patch.object(pod2m4b, "probe", return_value=self.info), \
              patch.object(pod2m4b, "run",
                           side_effect=subprocess.CalledProcessError(1, ["ffmpeg"])):
             with self.assertRaises(subprocess.CalledProcessError):
