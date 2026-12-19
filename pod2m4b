@@ -427,8 +427,13 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     for start, title in items:
         by_start[start] = title
     subchapters = sorted(by_start.items())
+    chapter_title = episode["title"]
+    if subchapters and subchapters[0][0] == 0:
+        # A sidecar may intentionally name the opening chapter at zero.
+        chapter_title = subchapters[0][1]
+        subchapters = subchapters[1:]
     chapter_episode = {
-        "title": episode["title"],
+        "title": chapter_title,
         "duration_ms": episode["duration_ms"],
         "subchapters": subchapters,
     }
