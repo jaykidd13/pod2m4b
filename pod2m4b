@@ -352,10 +352,227 @@ def _pod2m4b_single(args):
         except OSError:
             pass
 
+
+def _pod2m4b_html_content(html_path):
+    """Return readable HTML show-note text and unique links."""
+    from html.parser import HTMLParser
+
+    if not html_path.is_file():
+        return "", []
+
+    class Extractor(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.parts = []
+            self.links = []
+
+        def handle_starttag(self, tag, attrs):
+            tag = tag.lower()
+            if tag == "a":
+                href = dict(attrs).get("href", "").strip()
+                if href and href not in self.links:
+                    self.links.append(href)
+            if tag in ("p", "div", "li", "br", "tr", "h1", "h2", "h3"):
+                self.parts.append("\n")
+
+        def handle_endtag(self, tag):
+            if tag.lower() in ("p", "div", "li", "tr", "h1", "h2", "h3"):
+                self.parts.append("\n")
+
+        def handle_data(self, data):
+            value = " ".join(data.split())
+            if value:
+                self.parts.append(value)
+
+    parser = Extractor()
+    parser.feed(html_path.read_text(encoding="utf-8", errors="replace"))
+    body = "\n".join(
+        item.strip() for item in "".join(parser.parts).splitlines()
+        if item.strip()
+    )
+    return body, parser.links
+
+
+def _pod2m4b_safe_stem(value):
+    value = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(value))
+    value = re.sub(r"\s+", " ", value).strip(" .")
+    return (value[:150] or "episode")
+
+
+def _pod2m4b_episode_meta(episode, html_paths, sidecar):
+    """Build episode-local chapters; HTML and embedded timestamps share one timeline."""
+    note_blob = episode["notes"]
+    html_sections = []
+    all_links = []
+    for html_path in html_paths:
+        body, links = _pod2m4b_html_content(html_path)
+        if body:
+            html_sections.append(body)
+        for link in links:
+            if link not in all_links:
+                all_links.append(link)
+
+    if html_sections:
+        note_blob += "\n\n[HTML SHOW NOTES]\n" + "\n\n".join(html_sections)
+    if all_links:
+        note_blob += "\n\n[HTML LINKS]\n" + "\n".join(all_links)
+
+    items = timestamp_items(note_blob, episode["duration_ms"] / 1000)
+    if sidecar.is_file():
+        parsed = _pod2m4b_read_sidecar(sidecar, episode["duration_ms"])
+        items.extend((start, title) for start, _end, title in parsed)
+    # Explicit sidecar and note timestamps are both retained; exact-start duplicates
+    # prefer the explicit sidecar title because it is appended last.
+    by_start = {}
+    for start, title in items:
+        by_start[start] = title
+    subchapters = sorted(by_start.items())
+    chapter_episode = {
+        "title": episode["title"],
+        "duration_ms": episode["duration_ms"],
+        "subchapters": subchapters,
+    }
+    meta, chapters, total_ms = ffmeta_text(
+        episode["title"], [chapter_episode], 0
+    )
+    return meta, chapters, total_ms, note_blob, len(subchapters)
+
+
+def _pod2m4b_build_episode(args, show, episode, notes_root):
+    """Create one validated M4B per source episode, without changing its source."""
+    show_dir = args.output / _pod2m4b_safe_stem(show)
+    show_dir.mkdir(parents=True, exist_ok=True)
+    stem = _pod2m4b_safe_stem(episode["title"] or episode["path"].stem)
+    output = show_dir / (stem + ".m4b")
+    notes_out = show_dir / (stem + ".txt")
+    if output.exists() or notes_out.exists():
+        if not args.force:
+            print(f"SKIP_EXISTS: {output}")
+            return "skipped"
+        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        for old in (output, notes_out):
+            if old.exists():
+                backup = old.with_name(old.name + f".backup-{stamp}")
+                if backup.exists():
+                    raise RuntimeError(f"backup already exists: {backup}")
+                old.rename(backup)
+
+    html_paths = [
+        notes_root / f"{show}.html",
+        notes_root / _pod2m4b_safe_stem(show) / (episode["path"].stem + ".html"),
+        notes_root / (episode["path"].stem + ".html"),
+    ]
+    # Preserve order while removing duplicate paths.
+    html_paths = list(dict.fromkeys(html_paths))
+    sidecar_candidates = [
+        notes_root / _pod2m4b_safe_stem(show) / (episode["path"].stem + ".ffmeta"),
+        notes_root / (episode["path"].stem + ".ffmeta"),
+    ]
+    sidecar = next((p for p in sidecar_candidates if p.is_file()),
+                   sidecar_candidates[0])
+
+    meta, chapters, total_ms, note_blob, sub_count = _pod2m4b_episode_meta(
+        episode, html_paths, sidecar
+    )
+    if not note_blob.strip():
+        note_blob = "[No embedded or external show notes found]\n"
+    note_blob = (
+        f"{show}\n{episode['title']}\n"
+        f"Source: {episode['path'].name}\n"
+        f"Duration: {episode['duration_ms'] / 1000:.3f}s\n\n"
+        + note_blob.rstrip() + "\n"
+    )
+
+    print(
+        f"EPISODE: {show} / {episode['title']} | "
+        f"chapters={len(chapters)} | note_timestamps={sub_count}"
+    )
+    print(f"OUTPUT: {output}")
+    if args.dry_run:
+        print(f"WOULD_CREATE: {output}")
+        print(f"WOULD_CREATE: {notes_out}")
+        return "dry-run"
+
+    work = Path(tempfile.mkdtemp(prefix="pod2m4b.episode.", dir=str(STATE)))
+    tmpout = None
+    tmpnotes = None
+    try:
+        (work / "chapters.ffmeta").write_text(meta, encoding="utf-8")
+        fd, name = tempfile.mkstemp(
+            prefix="." + stem + ".", suffix=".partial.m4b", dir=str(show_dir)
+        )
+        os.close(fd)
+        tmpout = Path(name)
+        fd, name = tempfile.mkstemp(
+            prefix="." + stem + ".", suffix=".partial.txt", dir=str(show_dir)
+        )
+        os.close(fd)
+        tmpnotes = Path(name)
+        Path(tmpnotes).write_text(note_blob, encoding="utf-8")
+
+        cmd = [
+            "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+            "-i", episode["path"],
+            "-f", "ffmetadata", "-i", work / "chapters.ffmeta",
+            "-map", "0:a:0", "-vn", "-sn", "-dn",
+            "-map_metadata", "0", "-map_chapters", "1",
+            "-metadata", f"title={episode['title']}",
+            "-metadata", f"album={show}",
+            "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+            "-movflags", "+faststart", "-f", "ipod", tmpout,
+        ]
+        run(cmd)
+
+        check = probe(tmpout)
+        n_audio = sum(s.get("codec_type") == "audio"
+                      for s in check.get("streams", []))
+        n_chapters = len(check.get("chapters", []))
+        actual_ms = duration_ms(check)
+        if (n_audio != 1 or n_chapters != len(chapters)
+                or abs(actual_ms - total_ms) > 5000):
+            raise RuntimeError(
+                f"validation failed: audio={n_audio}, "
+                f"chapters={n_chapters}/{len(chapters)}, "
+                f"duration={actual_ms}ms expected={total_ms}ms"
+            )
+
+        decode = subprocess.run(
+            ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error",
+             "-i", str(tmpout), "-map", "0:a:0", "-f", "null", "-"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
+        )
+        if decode.returncode:
+            raise RuntimeError(
+                "full audio decode failed: " + decode.stderr[-2000:]
+            )
+
+        if output.exists() or notes_out.exists():
+            raise RuntimeError("output appeared during conversion; refusing publish")
+        os.rename(tmpout, output)
+        tmpout = None
+        os.rename(tmpnotes, notes_out)
+        tmpnotes = None
+        print(f"SUCCESS: {output}")
+        print(
+            f"VALIDATED: one audio stream, {n_chapters} chapters, "
+            "full decode passed"
+        )
+        return "built"
+    finally:
+        for path in (tmpout, tmpnotes):
+            if path is not None:
+                try:
+                    path.unlink()
+                except FileNotFoundError:
+                    pass
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--dry-run',action='store_true')
     ap.add_argument('--force',action='store_true')
+    ap.add_argument('--combine-show', action='store_true', help='legacy mode: combine all episodes in each show into one M4B')
     ap.add_argument('--show',help='process only this exact show-folder name')
     ap.add_argument('--source',type=Path,default=SRC)
     ap.add_argument('--output',type=Path,default=OUT)
@@ -429,6 +646,25 @@ def main():
                 continue
             episodes.sort(key=lambda e:(e['sort'],e['path'].name.lower()))
             shows+=1
+            show=sd.name
+            if not args.combine_show:
+                notes_root = args.output / 'Podcast-Notes'
+                for episode in episodes:
+                    try:
+                        result = _pod2m4b_build_episode(
+                            args, show, episode, notes_root
+                        )
+                        if result == "built":
+                            built += 1
+                        elif result == "skipped":
+                            skipped += 1
+                    except Exception as ex:
+                        print(
+                            f'FAILED: {show} / {episode["title"]}: {ex}',
+                            file=__import__('sys').stderr
+                        )
+                        failed += 1
+                continue
             show=sd.name
             output=args.output/f'{show}.m4b'
             notes_out=args.output/f'{show}.txt'
