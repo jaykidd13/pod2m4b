@@ -427,6 +427,7 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     for start, title in items:
         by_start[start] = title
     subchapters = sorted(by_start.items())
+    chapter_marker_count = len(subchapters)
     chapter_title = episode["title"]
     if subchapters and subchapters[0][0] == 0:
         # A sidecar may intentionally name the opening chapter at zero.
@@ -440,7 +441,7 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     meta, chapters, total_ms = ffmeta_text(
         episode["title"], [chapter_episode], 0
     )
-    return meta, chapters, total_ms, note_blob, len(subchapters)
+    return meta, chapters, total_ms, note_blob, chapter_marker_count
 
 
 def _pod2m4b_build_episode(
