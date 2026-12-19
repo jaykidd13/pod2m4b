@@ -54,9 +54,14 @@ timestamps are merged with timestamp markers from show notes. The companion
 text file retains the embedded notes, extracted HTML text, and links.
 
 External HTML note lookup supports:
-- `AUDIOS/Podcast-Notes/Show Name.html` (show-level notes)
+- `AUDIOS/Podcast-Notes/Show Name.html` (used when the show folder has one episode)
 - `AUDIOS/Podcast-Notes/Show Name/EpisodeFileStem.html`
 - `AUDIOS/Podcast-Notes/EpisodeFileStem.html`
+
+Episode-specific HTML takes precedence in multi-episode shows; a single
+show-level HTML file is not blindly applied to every episode's local timeline.
+If two episodes have the same title, their output filenames include the source
+filename stem to prevent one episode from hiding or replacing the other.
 
 External FFmetadata chapter sidecars are episode-specific:
 - `AUDIOS/Podcast-Notes/Show Name/EpisodeFileStem.ffmeta`
