@@ -449,7 +449,8 @@ def _pod2m4b_build_episode(
 ):
     """Create one validated M4B per source episode, without changing its source."""
     show_dir = args.output / _pod2m4b_safe_stem(show)
-    show_dir.mkdir(parents=True, exist_ok=True)
+    if not args.dry_run:
+        show_dir.mkdir(parents=True, exist_ok=True)
     stem = _pod2m4b_safe_stem(
         episode.get("output_stem") or episode["title"] or episode["path"].stem
     )
