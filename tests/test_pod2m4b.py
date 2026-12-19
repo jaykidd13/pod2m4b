@@ -403,7 +403,12 @@ class MultiShowPipelineTests(unittest.TestCase):
             def fake_probe(path):
                 if str(path).endswith(".partial.m4b"):
                     return valid_output_info
-                return source_info
+                info = dict(source_info)
+                info["format"] = {
+                    "duration": "10.0",
+                    "tags": {"title": Path(path).stem},
+                }
+                return info
 
             def fake_ffmpeg(command):
                 Path(command[-1]).write_bytes(b"mock-conversion-output")
@@ -436,7 +441,7 @@ class MultiShowPipelineTests(unittest.TestCase):
             )
             for show in ("Show Alpha", "Show Beta"):
                 for index in (1, 2):
-                    stem = f"Episode"  # metadata title from the fixture
+                    stem = f"episode-{index:02d}"
                     self.assertTrue(
                         (output_root / show / f"{stem}.m4b").is_file()
                     )
