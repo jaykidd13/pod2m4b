@@ -436,6 +436,19 @@ class EpisodeFirstChapterTests(unittest.TestCase):
         self.assertTrue(stem)
         self.assertFalse(stem.endswith("\ufffd"))
 
+    def test_show_output_name_only_adds_suffix_for_sanitization_collisions(self):
+        self.assertEqual(
+            pod2m4b._pod2m4b_show_output_name("Normal Show", False),
+            "Normal Show",
+        )
+        left = pod2m4b._pod2m4b_show_output_name("A:B", True)
+        right = pod2m4b._pod2m4b_show_output_name("A_B", True)
+        self.assertNotEqual(left, right)
+        self.assertTrue(left.startswith("A_B - "))
+        self.assertTrue(right.startswith("A_B - "))
+        self.assertLessEqual(len(left.encode("utf-8")), 220)
+        self.assertLessEqual(len(right.encode("utf-8")), 220)
+
     def test_duplicate_episode_titles_include_source_extension(self):
         mp3 = pod2m4b._pod2m4b_episode_output_stem(
             "Same title", Path("episode.mp3"), True
