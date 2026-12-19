@@ -93,7 +93,7 @@ class MetadataTests(unittest.TestCase):
 
     def test_extract_notes_reads_podcast_addict_lyrics_eng(self):
         notes, links = pod2m4b.extract_notes({
-            "lyrics-eng": "(00:00) Intro\\n(01:15) Main discussion"
+            "lyrics-eng": "(00:00) Intro\n(01:15) Main discussion"
         })
         self.assertEqual(
             notes,
