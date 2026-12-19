@@ -357,10 +357,10 @@ class EpisodeFirstChapterTests(unittest.TestCase):
                     episode, [html], sidecar
                 )
             )
-        self.assertEqual(count, 2)
+        self.assertEqual(count, 3)
         self.assertEqual(
             [(start, title) for start, _end, title in chapters],
-            [(0, "Episode B"), (20000, "From show notes"),
+            [(0, "Sidecar opening"), (20000, "From show notes"),
              (30000, "Sidecar section")],
         )
 
