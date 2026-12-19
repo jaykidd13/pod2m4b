@@ -364,6 +364,40 @@ class EpisodeFirstChapterTests(unittest.TestCase):
              (30000, "Sidecar section")],
         )
 
+    def test_adjacent_timestamp_links_are_split_into_distinct_lines(self):
+        with tempfile.TemporaryDirectory() as directory:
+            html = Path(directory) / "episode.html"
+            html.write_text(
+                '<a href="https://example.test/one">00:10 First</a>'
+                '<a href="https://example.test/two">00:20 Second</a>',
+                encoding="utf-8",
+            )
+            body, links = pod2m4b._pod2m4b_html_content(html)
+        self.assertEqual(
+            pod2m4b.timestamp_items(body, 60),
+            [(10000, "First"), (20000, "Second")],
+        )
+        self.assertEqual(len(links), 2)
+
+    def test_episode_dry_run_does_not_create_output_directories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "episode.mp3"
+            source.write_bytes(b"source-fixture")
+            output = root / "not-created"
+            episode = {
+                "path": source,
+                "title": "Episode",
+                "duration_ms": 10000,
+                "notes": "00:02 Intro",
+            }
+            args = SimpleNamespace(output=output, force=False, dry_run=True)
+            result = pod2m4b._pod2m4b_build_episode(
+                args, "Show", episode, root / "Podcast-Notes"
+            )
+        self.assertEqual(result, "dry-run")
+        self.assertFalse(output.exists())
+
     def test_safe_stem_removes_path_and_platform_reserved_characters(self):
         self.assertEqual(
             pod2m4b._pod2m4b_safe_stem("../A:B? Episode"),
