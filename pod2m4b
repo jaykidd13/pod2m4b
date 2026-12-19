@@ -10,8 +10,7 @@ STATE = Path(os.environ.get('PREFIX', '/data/data/com.termux/files/usr')) / 'tmp
 EXTS = {'.mp3','.m4a','.m4b','.aac','.ogg','.opus','.flac','.wav','.wma'}
 NOTE_KEYS = ('description','comment','synopsis','summary','lyrics','long_description','subtitle','notes')
 LINK_KEYS = ('url','purl','website','link','podcast_url')
-TS_RE = re.compile(r'^\s*(?:\(\s*)?(?:\[)?(?P<t>(?:\d{1,3}:)?\d{1,2}:\d{2}(?:\.\d{1,3})?)(?:\])?(?:\s*\))?\s*(?:[-–—:|]\s*)?(?P<label>\S.*)?\s*
-
+TS_RE = re.compile(r'^\s*(?:\(\s*)?(?:\[)?(?P<t>(?:\d{1,3}:)?\d{1,2}:\d{2}(?:\.\d{1,3})?)(?:\])?(?:\s*\))?\s*(?:[-–—:|]\s*)?(?P<label>\S.*)?\s*$')
 def run(cmd):
     return subprocess.run([str(x) for x in cmd], check=True)
 
