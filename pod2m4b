@@ -438,11 +438,15 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     return meta, chapters, total_ms, note_blob, len(subchapters)
 
 
-def _pod2m4b_build_episode(args, show, episode, notes_root):
+def _pod2m4b_build_episode(
+    args, show, episode, notes_root, include_show_html=False
+):
     """Create one validated M4B per source episode, without changing its source."""
     show_dir = args.output / _pod2m4b_safe_stem(show)
     show_dir.mkdir(parents=True, exist_ok=True)
-    stem = _pod2m4b_safe_stem(episode["title"] or episode["path"].stem)
+    stem = _pod2m4b_safe_stem(
+        episode.get("output_stem") or episode["title"] or episode["path"].stem
+    )
     output = show_dir / (stem + ".m4b")
     notes_out = show_dir / (stem + ".txt")
     if (output.exists() or notes_out.exists()) and not args.force:
@@ -450,10 +454,11 @@ def _pod2m4b_build_episode(args, show, episode, notes_root):
         return "skipped"
 
     html_paths = [
-        notes_root / f"{show}.html",
         notes_root / _pod2m4b_safe_stem(show) / (episode["path"].stem + ".html"),
         notes_root / (episode["path"].stem + ".html"),
     ]
+    if include_show_html:
+        html_paths.insert(0, notes_root / f"{show}.html")
     # Preserve order while removing duplicate paths.
     html_paths = list(dict.fromkeys(html_paths))
     sidecar_candidates = [
@@ -667,10 +672,27 @@ def main():
             show=sd.name
             if not args.combine_show:
                 notes_root = args.output / 'Podcast-Notes'
+                name_counts = {}
                 for episode in episodes:
+                    base_stem = _pod2m4b_safe_stem(
+                        episode["title"] or episode["path"].stem
+                    )
+                    name_counts[base_stem.casefold()] = (
+                        name_counts.get(base_stem.casefold(), 0) + 1
+                    )
+                for episode in episodes:
+                    base_stem = _pod2m4b_safe_stem(
+                        episode["title"] or episode["path"].stem
+                    )
+                    episode["output_stem"] = (
+                        f"{base_stem} - {episode['path'].stem}"
+                        if name_counts[base_stem.casefold()] > 1
+                        else base_stem
+                    )
                     try:
                         result = _pod2m4b_build_episode(
-                            args, show, episode, notes_root
+                            args, show, episode, notes_root,
+                            include_show_html=(len(episodes) == 1)
                         )
                         if result == "built":
                             built += 1
