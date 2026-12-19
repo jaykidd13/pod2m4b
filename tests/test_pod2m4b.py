@@ -108,13 +108,13 @@ class MetadataTests(unittest.TestCase):
     def test_real_60_songs_lyrics_eng_html_yields_six_subchapters(self):
         notes, links = pod2m4b.extract_notes({
             "lyrics-eng": (
-                "<p>Show description.</p>\\n"
-                "<p>(00:00) Intro: Watching ‘SNL’ in the middle of the night</p>\\n"
-                "<p>(23:08) This week’s song: “Dick in a Box” by The Lonely Island and Justin Timberlake</p>\\n"
-                "<p>(27:41) Andy Samberg and Co.’s early internet videos</p>\\n"
-                "<p>(31:52) “Lazy Sunday” and the dawn of the SNL digital short</p>\\n"
-                "<p>(46:37) The three steps of “Dick In A Box”</p>\\n"
-                "<p>(54:07) Interview with Josh Gondelman</p>\\n"
+                "<p>Show description.</p>\n"
+                "<p>(00:00) Intro: Watching ‘SNL’ in the middle of the night</p>\n"
+                "<p>(23:08) This week’s song: “Dick in a Box” by The Lonely Island and Justin Timberlake</p>\n"
+                "<p>(27:41) Andy Samberg and Co.’s early internet videos</p>\n"
+                "<p>(31:52) “Lazy Sunday” and the dawn of the SNL digital short</p>\n"
+                "<p>(46:37) The three steps of “Dick In A Box”</p>\n"
+                "<p>(54:07) Interview with Josh Gondelman</p>\n"
                 "<p>(01:23:40) Outro</p>"
             )
         })
