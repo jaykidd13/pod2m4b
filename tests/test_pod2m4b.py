@@ -97,7 +97,7 @@ class MetadataTests(unittest.TestCase):
         })
         self.assertEqual(
             notes,
-            [("lyrics-eng", "(00:00) Intro\\n(01:15) Main discussion")],
+            [("lyrics-eng", "(00:00) Intro\n(01:15) Main discussion")],
         )
         self.assertEqual(links, [])
         self.assertEqual(
