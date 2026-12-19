@@ -2,7 +2,7 @@ name: Python regression tests
 
 on:
   push:
-    branches: [main, "test/**"]
+    branches: [main, "test/**", "feat/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
