@@ -398,6 +398,23 @@ class EpisodeFirstChapterTests(unittest.TestCase):
         self.assertEqual(result, "dry-run")
         self.assertFalse(output.exists())
 
+    def test_safe_stem_respects_utf8_filename_byte_limit(self):
+        stem = pod2m4b._pod2m4b_safe_stem("é" * 200, max_bytes=220)
+        self.assertLessEqual(len(stem.encode("utf-8")), 220)
+        self.assertTrue(stem)
+        self.assertFalse(stem.endswith("\ufffd"))
+
+    def test_duplicate_episode_titles_include_source_extension(self):
+        mp3 = pod2m4b._pod2m4b_episode_output_stem(
+            "Same title", Path("episode.mp3"), True
+        )
+        m4a = pod2m4b._pod2m4b_episode_output_stem(
+            "Same title", Path("episode.m4a"), True
+        )
+        self.assertNotEqual(mp3, m4a)
+        self.assertIn("episode.mp3", mp3)
+        self.assertIn("episode.m4a", m4a)
+
     def test_safe_stem_removes_path_and_platform_reserved_characters(self):
         self.assertEqual(
             pod2m4b._pod2m4b_safe_stem("../A:B? Episode"),
