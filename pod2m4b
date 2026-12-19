@@ -301,7 +301,7 @@ def _pod2m4b_single(args):
         cmd = [
             "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
             "-i", source, "-f", "ffmetadata", "-i", work / "chapters.ffmeta",
-            "-map", "0:a:0", "-vn", "-sn", "-dn",
+            "-map", "0:a:0", "-map", "0:v?",
             "-map_metadata", "0", "-map_chapters", "1",
             "-metadata", f"title={title}", "-metadata", "album=Cinephobe",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
@@ -445,17 +445,9 @@ def _pod2m4b_build_episode(args, show, episode, notes_root):
     stem = _pod2m4b_safe_stem(episode["title"] or episode["path"].stem)
     output = show_dir / (stem + ".m4b")
     notes_out = show_dir / (stem + ".txt")
-    if output.exists() or notes_out.exists():
-        if not args.force:
-            print(f"SKIP_EXISTS: {output}")
-            return "skipped"
-        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-        for old in (output, notes_out):
-            if old.exists():
-                backup = old.with_name(old.name + f".backup-{stamp}")
-                if backup.exists():
-                    raise RuntimeError(f"backup already exists: {backup}")
-                old.rename(backup)
+    if (output.exists() or notes_out.exists()) and not args.force:
+        print(f"SKIP_EXISTS: {output}")
+        return "skipped"
 
     html_paths = [
         notes_root / f"{show}.html",
@@ -519,6 +511,7 @@ def _pod2m4b_build_episode(args, show, episode, notes_root):
             "-metadata", f"title={episode['title']}",
             "-metadata", f"album={show}",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+            "-c:v", "copy", "-disposition:v:0", "attached_pic",
             "-movflags", "+faststart", "-f", "ipod", tmpout,
         ]
         run(cmd)
@@ -546,12 +539,35 @@ def _pod2m4b_build_episode(args, show, episode, notes_root):
                 "full audio decode failed: " + decode.stderr[-2000:]
             )
 
-        if output.exists() or notes_out.exists():
-            raise RuntimeError("output appeared during conversion; refusing publish")
-        os.rename(tmpout, output)
-        tmpout = None
-        os.rename(tmpnotes, notes_out)
-        tmpnotes = None
+        backups = []
+        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        try:
+            for old in (output, notes_out):
+                if old.exists():
+                    if not args.force:
+                        raise RuntimeError(
+                            "output appeared during conversion; refusing publish"
+                        )
+                    backup = old.with_name(old.name + f".backup-{stamp}")
+                    if backup.exists():
+                        raise RuntimeError(f"backup already exists: {backup}")
+                    old.rename(backup)
+                    backups.append((backup, old))
+            os.rename(tmpout, output)
+            tmpout = None
+            os.rename(tmpnotes, notes_out)
+            tmpnotes = None
+        except Exception:
+            for published in (output, notes_out):
+                if published.exists() and any(old == published for _, old in backups):
+                    try:
+                        published.unlink()
+                    except OSError:
+                        pass
+            for backup, old in backups:
+                if backup.exists() and not old.exists():
+                    backup.rename(old)
+            raise
         print(f"SUCCESS: {output}")
         print(
             f"VALIDATED: one audio stream, {n_chapters} chapters, "
