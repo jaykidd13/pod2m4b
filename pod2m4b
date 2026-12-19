@@ -213,7 +213,7 @@ def _pod2m4b_append_html_notes(note_blob, html_path):
                 self.parts.append("\n")
 
         def handle_endtag(self, tag):
-            if tag.lower() in ("p", "div", "li", "tr", "h1", "h2", "h3"):
+            if tag.lower() in ("p", "div", "li", "tr", "h1", "h2", "h3", "a"):
                 self.parts.append("\n")
 
         def handle_data(self, data):
@@ -372,7 +372,7 @@ def _pod2m4b_html_content(html_path):
                 href = dict(attrs).get("href", "").strip()
                 if href and href not in self.links:
                     self.links.append(href)
-            if tag in ("p", "div", "li", "br", "tr", "h1", "h2", "h3"):
+            if tag in ("p", "div", "li", "br", "tr", "h1", "h2", "h3", "a"):
                 self.parts.append("\n")
 
         def handle_endtag(self, tag):
