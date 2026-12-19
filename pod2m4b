@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build per-show M4B files from Podcast Addict downloads, preserving notes."""
 from __future__ import annotations
-import argparse, datetime as dt, json, os, re, shutil, subprocess, tempfile
+import argparse, hashlib, datetime as dt, json, os, re, shutil, subprocess, tempfile
 from pathlib import Path
 
 SRC = Path('/sdcard/Android/media/com.bambuna.podcastaddict/podcast')
@@ -430,6 +430,18 @@ def _pod2m4b_safe_stem(value, max_bytes=220):
     return value or "episode"
 
 
+def _pod2m4b_show_output_name(show, collision=False):
+    """Keep readable show folders; disambiguate names that sanitize identically."""
+    safe = _pod2m4b_safe_stem(show)
+    if not collision:
+        return safe
+    suffix = hashlib.sha256(str(show).encode("utf-8")).hexdigest()[:10]
+    suffix_text = " - " + suffix
+    budget = 220 - len(suffix_text.encode("utf-8"))
+    prefix = safe.encode("utf-8")[:budget].decode("utf-8", errors="ignore").rstrip(" .")
+    return f"{prefix or 'show'}{suffix_text}"
+
+
 def _pod2m4b_episode_output_stem(title, source_path, duplicate_title):
     source_path = Path(source_path)
     base_stem = _pod2m4b_safe_stem(title or source_path.stem)
@@ -497,10 +509,10 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
 
 
 def _pod2m4b_build_episode(
-    args, show, episode, notes_root, include_show_html=False
+    args, show, episode, notes_root, include_show_html=False, output_show=None
 ):
     """Create one validated M4B per source episode, without changing its source."""
-    show_dir = args.output / _pod2m4b_safe_stem(show)
+    show_dir = args.output / (output_show or _pod2m4b_safe_stem(show))
     if not args.dry_run:
         show_dir.mkdir(parents=True, exist_ok=True)
     stem = _pod2m4b_safe_stem(
@@ -688,8 +700,13 @@ def main():
         (lock/'pid').write_text(str(os.getpid()))
 
     built=skipped=failed=shows=0
+    source_dirs = sorted(p for p in args.source.iterdir() if p.is_dir())
+    sanitized_show_counts = {}
+    for source_dir in source_dirs:
+        key = _pod2m4b_safe_stem(source_dir.name).casefold()
+        sanitized_show_counts[key] = sanitized_show_counts.get(key, 0) + 1
     try:
-        for sd in sorted(p for p in args.source.iterdir() if p.is_dir()):
+        for sd in source_dirs:
             if args.show and sd.name != args.show:
                 continue
             sources=sorted(
@@ -752,7 +769,13 @@ def main():
                     try:
                         result = _pod2m4b_build_episode(
                             args, show, episode, notes_root,
-                            include_show_html=(len(episodes) == 1)
+                            include_show_html=(len(episodes) == 1),
+                            output_show=_pod2m4b_show_output_name(
+                                show,
+                                sanitized_show_counts[
+                                    _pod2m4b_safe_stem(show).casefold()
+                                ] > 1,
+                            ),
                         )
                         if result == "built":
                             built += 1
