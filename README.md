@@ -30,3 +30,51 @@ credentials, or private device data.
 
 The initial source is preserved as migrated. Refactoring and behavior
 changes should be made in separate branches with regression tests.
+
+
+## Chapter-first conversion (current development branch)
+
+The default conversion mode now creates **one M4B per episode**, grouped into
+one folder per show:
+
+```text
+AUDIOS/
+  Show Name/
+    Episode One.m4b
+    Episode One.txt
+    Episode Two.m4b
+    Episode Two.txt
+```
+
+This keeps every episode's timestamp markers on that episode's own timeline.
+Timestamped headings found in embedded description/comment/synopsis/summary
+metadata and external HTML show notes are converted into M4B chapters. External
+episode FFmetadata sidecars can contribute additional chapter entries; their
+timestamps are merged with timestamp markers from show notes. The companion
+text file retains the embedded notes, extracted HTML text, and links.
+
+External HTML note lookup supports:
+- `AUDIOS/Podcast-Notes/Show Name.html` (show-level notes)
+- `AUDIOS/Podcast-Notes/Show Name/EpisodeFileStem.html`
+- `AUDIOS/Podcast-Notes/EpisodeFileStem.html`
+
+External FFmetadata chapter sidecars are episode-specific:
+- `AUDIOS/Podcast-Notes/Show Name/EpisodeFileStem.ffmeta`
+- `AUDIOS/Podcast-Notes/EpisodeFileStem.ffmeta`
+
+The legacy one-file-per-show compilation remains available with
+`--combine-show`. Its sidecar format and behavior remain separate from the
+episode-first default.
+
+Safety remains unchanged: source downloads are read-only, existing outputs are
+not overwritten unless `--force` is supplied, and each new M4B is checked for
+one audio stream, expected chapter count, duration, and full audio decode before
+publication. Forced replacement keeps timestamped backups and rolls back if
+publishing the M4B and notes file fails.
+
+A dry run can preview the default episode-first output without converting audio:
+
+```sh
+python pod2m4b --dry-run
+```
+
