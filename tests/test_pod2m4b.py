@@ -415,6 +415,19 @@ class EpisodeFirstChapterTests(unittest.TestCase):
         self.assertIn("episode.mp3", mp3)
         self.assertIn("episode.m4a", m4a)
 
+    def test_duplicate_episode_suffix_survives_long_title_truncation(self):
+        mp3 = pod2m4b._pod2m4b_episode_output_stem(
+            "Very long title " * 40, Path("episode.mp3"), True
+        )
+        m4a = pod2m4b._pod2m4b_episode_output_stem(
+            "Very long title " * 40, Path("episode.m4a"), True
+        )
+        self.assertNotEqual(mp3, m4a)
+        self.assertTrue(mp3.endswith("episode.mp3"))
+        self.assertTrue(m4a.endswith("episode.m4a"))
+        self.assertLessEqual(len(mp3.encode("utf-8")), 220)
+        self.assertLessEqual(len(m4a.encode("utf-8")), 220)
+
     def test_safe_stem_removes_path_and_platform_reserved_characters(self):
         self.assertEqual(
             pod2m4b._pod2m4b_safe_stem("../A:B? Episode"),
