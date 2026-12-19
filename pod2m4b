@@ -506,7 +506,7 @@ def _pod2m4b_build_episode(args, show, episode, notes_root):
             "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
             "-i", episode["path"],
             "-f", "ffmetadata", "-i", work / "chapters.ffmeta",
-            "-map", "0:a:0", "-vn", "-sn", "-dn",
+            "-map", "0:a:0", "-map", "0:v?",
             "-map_metadata", "0", "-map_chapters", "1",
             "-metadata", f"title={episode['title']}",
             "-metadata", f"album={show}",
@@ -540,6 +540,7 @@ def _pod2m4b_build_episode(args, show, episode, notes_root):
             )
 
         backups = []
+        published = []
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         try:
             for old in (output, notes_out):
@@ -554,16 +555,17 @@ def _pod2m4b_build_episode(args, show, episode, notes_root):
                     old.rename(backup)
                     backups.append((backup, old))
             os.rename(tmpout, output)
+            published.append(output)
             tmpout = None
             os.rename(tmpnotes, notes_out)
+            published.append(notes_out)
             tmpnotes = None
         except Exception:
-            for published in (output, notes_out):
-                if published.exists() and any(old == published for _, old in backups):
-                    try:
-                        published.unlink()
-                    except OSError:
-                        pass
+            for path in published:
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
             for backup, old in backups:
                 if backup.exists() and not old.exists():
                     backup.rename(old)
