@@ -367,7 +367,7 @@ class EpisodeFirstChapterTests(unittest.TestCase):
     def test_safe_stem_removes_path_and_platform_reserved_characters(self):
         self.assertEqual(
             pod2m4b._pod2m4b_safe_stem("../A:B? Episode"),
-            ".._A_B_ Episode",
+            "_A_B_ Episode",
         )
 
 
