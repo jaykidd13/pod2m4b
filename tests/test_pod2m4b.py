@@ -91,6 +91,20 @@ class MetadataTests(unittest.TestCase):
         ])
         self.assertEqual(links, ["https://example.test/episode"])
 
+    def test_extract_notes_reads_podcast_addict_lyrics_eng(self):
+        notes, links = pod2m4b.extract_notes({
+            "lyrics-eng": "(00:00) Intro\\n(01:15) Main discussion"
+        })
+        self.assertEqual(
+            notes,
+            [("lyrics-eng", "(00:00) Intro\\n(01:15) Main discussion")],
+        )
+        self.assertEqual(links, [])
+        self.assertEqual(
+            pod2m4b.timestamp_items(notes[0][1], 120),
+            [(75000, "Main discussion")],
+        )
+
     def test_ffmeta_text_builds_episode_and_subchapter_boundaries(self):
         episodes = [
             {"title": "Episode One", "duration_ms": 10000,
