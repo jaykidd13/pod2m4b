@@ -105,6 +105,62 @@ class MetadataTests(unittest.TestCase):
             [(75000, "Main discussion")],
         )
 
+    def test_real_60_songs_lyrics_eng_html_yields_six_subchapters(self):
+        notes, links = pod2m4b.extract_notes({
+            "lyrics-eng": (
+                "<p>Show description.</p>\\n"
+                "<p>(00:00) Intro: Watching ‘SNL’ in the middle of the night</p>\\n"
+                "<p>(23:08) This week’s song: “Dick in a Box” by The Lonely Island and Justin Timberlake</p>\\n"
+                "<p>(27:41) Andy Samberg and Co.’s early internet videos</p>\\n"
+                "<p>(31:52) “Lazy Sunday” and the dawn of the SNL digital short</p>\\n"
+                "<p>(46:37) The three steps of “Dick In A Box”</p>\\n"
+                "<p>(54:07) Interview with Josh Gondelman</p>\\n"
+                "<p>(01:23:40) Outro</p>"
+            )
+        })
+        self.assertEqual(links, [])
+        self.assertEqual(len(notes), 1)
+        chapters = pod2m4b.timestamp_items(notes[0][1], 5326.785)
+        self.assertEqual(len(chapters), 6)
+        self.assertEqual(chapters[0], (
+            1388000,
+            "This week’s song: “Dick in a Box” by The Lonely Island and Justin Timberlake",
+        ))
+        self.assertEqual(chapters[-1], (5020000, "Outro"))
+
+    def test_real_cinephobe_lyrics_eng_br_html_yields_28_subchapters(self):
+        labels = [
+            "Ep 106: American Ninja", "Ep 65: Jiu Jitsu", "Ep 45: Catwoman",
+            "Ep 121: The Five Heartbeats", "Ep 171: Waterboy",
+            "Ep 26: 6 Underground", "Ep 117: Cobra", "Ep 189: MIB 2",
+            "Ep 185: Hard Rain", "Ep 107: Eddie", "Ep 2: Next",
+            "Ep 40: Along Came Polly", "Ep 88: Nick Fury: Agent of Shield",
+            "Ep 155: Supertroopers", "Ep 110: Sister Act 2: Back in the Habit",
+            "Ep 126: White Man's Burden", "Ep 104: Bloodsport",
+            "Ep 165: Taken 2", "Ep 89: Blankman", "Ep 48: After Earth",
+            "Ep 177: Bringing Down the House", "Ep 103: Road House",
+            "Ep 6: Never Back Down", "Ep 27: Wild Wild West",
+            "Halloween Special: Leprechaun in the Hood",
+            "Ep 154: The Slammin' Salmon", "Ep 190: Congo",
+            "Ep 97: Cocktail", "Ep 133: Taxi",
+        ]
+        times = [
+            "0:00", "4:25", "7:31", "10:41", "13:32", "14:41", "15:07",
+            "17:17", "18:28", "19:48", "20:38", "30:43", "35:26", "37:47",
+            "40:23", "44:25", "45:49", "55:01", "58:00", "63:34", "65:21",
+            "70:14", "71:17", "74:06", "76:06", "79:23", "80:50", "91:29",
+            "92:57",
+        ]
+        html = "<p>" + "<br>".join(
+            f"{stamp} - {label}" for stamp, label in zip(times, labels)
+        ) + "</p>"
+        notes, links = pod2m4b.extract_notes({"lyrics-eng": html})
+        self.assertEqual(links, [])
+        chapters = pod2m4b.timestamp_items(notes[0][1], 6000)
+        self.assertEqual(len(chapters), 28)
+        self.assertEqual(chapters[0], (265000, "Ep 65: Jiu Jitsu"))
+        self.assertEqual(chapters[-1], (5577000, "Ep 133: Taxi"))
+
     def test_ffmeta_text_builds_episode_and_subchapter_boundaries(self):
         episodes = [
             {"title": "Episode One", "duration_ms": 10000,
