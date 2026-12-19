@@ -37,6 +37,38 @@ not a timestamp
             [(1500, "Opening"), (62000, "Second section")],
         )
 
+    def test_timestamp_items_parses_parenthesized_html_description_markers(self):
+        notes = """<p>(00:00) Intro</p>
+<p>(23:08) This week’s song</p>
+<p>(27:41) Andy Samberg and Co.’s early internet videos</p>
+<p>(31:52) Lazy Sunday</p>
+<p>(46:37) Three steps</p>
+<p>(54:07) Interview</p>
+<p>(01:23:40) Outro</p>"""
+        self.assertEqual(
+            pod2m4b.timestamp_items(notes, 5326.8),
+            [(1388000, "This week’s song"),
+             (1661000, "Andy Samberg and Co.’s early internet videos"),
+             (1912000, "Lazy Sunday"),
+             (2797000, "Three steps"),
+             (3247000, "Interview"),
+             (5020000, "Outro")],
+        )
+
+    def test_timestamp_items_parses_br_separated_cinephobe_html(self):
+        notes = (
+            "<p>0:00 - Ep 106: American Ninja<br>"
+            "4:25 - Ep 65: Jiu Jitsu<br>"
+            "7:31 - Ep 45: Catwoman<br>"
+            "10:41 - Ep 121: The Five Heartbeats</p>"
+        )
+        self.assertEqual(
+            pod2m4b.timestamp_items(notes, 5893.9),
+            [(265000, "Ep 65: Jiu Jitsu"),
+             (451000, "Ep 45: Catwoman"),
+             (641000, "Ep 121: The Five Heartbeats")],
+        )
+
     def test_timestamp_items_ignores_malformed_values(self):
         self.assertEqual(
             pod2m4b.timestamp_items("00:xx Broken\n01:00 Valid", 120),
