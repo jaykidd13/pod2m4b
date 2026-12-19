@@ -301,7 +301,7 @@ def _pod2m4b_single(args):
         cmd = [
             "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
             "-i", source, "-f", "ffmetadata", "-i", work / "chapters.ffmeta",
-            "-map", "0:a:0", "-map", "0:v?",
+            "-map", "0:a:0", "-vn", "-sn", "-dn",
             "-map_metadata", "0", "-map_chapters", "1",
             "-metadata", f"title={title}", "-metadata", "album=Cinephobe",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
