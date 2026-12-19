@@ -403,6 +403,16 @@ def _pod2m4b_safe_stem(value, max_bytes=220):
     return value or "episode"
 
 
+def _pod2m4b_episode_output_stem(title, source_path, duplicate_title):
+    source_path = Path(source_path)
+    base_stem = _pod2m4b_safe_stem(title or source_path.stem)
+    if duplicate_title:
+        return _pod2m4b_safe_stem(
+            f"{base_stem} - {source_path.name}", max_bytes=220
+        )
+    return base_stem
+
+
 def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     """Build episode-local chapters; HTML and embedded timestamps share one timeline."""
     note_blob = episode["notes"]
@@ -692,16 +702,14 @@ def main():
                         name_counts.get(base_stem.casefold(), 0) + 1
                     )
                 for episode in episodes:
-                    base_stem = _pod2m4b_safe_stem(
-                        episode["title"] or episode["path"].stem
-                    )
-                    episode["output_stem"] = (
-                        _pod2m4b_safe_stem(
-                            f"{base_stem} - {episode['path'].name}",
-                            max_bytes=220,
-                        )
-                        if name_counts[base_stem.casefold()] > 1
-                        else base_stem
+                    episode["output_stem"] = _pod2m4b_episode_output_stem(
+                        episode["title"],
+                        episode["path"],
+                        name_counts[
+                            _pod2m4b_safe_stem(
+                                episode["title"] or episode["path"].stem
+                            ).casefold()
+                        ] > 1,
                     )
                     try:
                         result = _pod2m4b_build_episode(
