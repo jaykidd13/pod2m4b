@@ -760,5 +760,89 @@ class MuxedChapterTimingTests(unittest.TestCase):
 
 
 
+class LockAndOptionalNotesTests(unittest.TestCase):
+    def test_stale_lock_is_quarantined_and_reacquired(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lock = Path(directory) / "lock"
+            lock.mkdir()
+            (lock / "pid").write_text("987654", encoding="ascii")
+            with patch.object(pod2m4b.os, "kill", side_effect=ProcessLookupError):
+                pod2m4b._pod2m4b_acquire_lock(lock)
+            self.assertEqual(
+                (lock / "pid").read_text(encoding="ascii"),
+                str(pod2m4b.os.getpid()),
+            )
+            self.assertFalse(list(Path(directory).glob("lock.stale-*")))
+
+    def test_active_lock_is_preserved_and_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lock = Path(directory) / "lock"
+            lock.mkdir()
+            (lock / "pid").write_text("12345", encoding="ascii")
+            with patch.object(pod2m4b.os, "kill", return_value=None):
+                with self.assertRaisesRegex(RuntimeError, "active process"):
+                    pod2m4b._pod2m4b_acquire_lock(lock)
+            self.assertEqual(
+                (lock / "pid").read_text(encoding="ascii"), "12345"
+            )
+
+    def test_unverifiable_lock_is_not_removed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lock = Path(directory) / "lock"
+            lock.mkdir()
+            with self.assertRaisesRegex(RuntimeError, "cannot be verified"):
+                pod2m4b._pod2m4b_acquire_lock(lock)
+            self.assertTrue(lock.is_dir())
+
+    def test_no_txt_build_publishes_m4b_without_companion_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "episode.mp3"
+            source.write_bytes(b"read-only-source")
+            output_root = root / "output"
+            state_root = root / "state"
+            args = SimpleNamespace(
+                output=output_root, force=False, dry_run=False, no_txt=True
+            )
+            episode = {
+                "path": source, "title": "Episode", "duration_ms": 10000,
+                "notes": "", "subchapters": [],
+            }
+            valid_output_info = {
+                "format": {"duration": "10.0", "tags": {}},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [{
+                    "start_time": "0.000", "end_time": "10.000",
+                    "tags": {"title": "Episode"},
+                }],
+            }
+
+            def fake_ffmpeg(command):
+                Path(command[-1]).write_bytes(b"mock-m4b-output")
+
+            with (
+                patch.object(pod2m4b, "STATE", state_root),
+                patch.object(pod2m4b, "probe", return_value=valid_output_info),
+                patch.object(pod2m4b, "run", side_effect=fake_ffmpeg),
+                patch.object(
+                    pod2m4b.subprocess, "run",
+                    return_value=subprocess.CompletedProcess(
+                        ["ffmpeg"], 0, "", ""
+                    ),
+                ),
+            ):
+                result = pod2m4b._pod2m4b_build_episode(
+                    args, "Show", episode, root / "Podcast-Notes"
+                )
+
+            self.assertEqual(result, "built")
+            self.assertTrue((output_root / "Show" / "Episode.m4b").is_file())
+            self.assertFalse((output_root / "Show" / "Episode.txt").exists())
+            self.assertEqual(source.read_bytes(), b"read-only-source")
+            self.assertFalse((state_root / "lock").exists())
+
+
+
+
 if __name__ == "__main__":
     unittest.main()
