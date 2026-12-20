@@ -119,6 +119,54 @@ def _pod2m4b_acquire_lock(lock):
         raise
 
 
+def _pod2m4b_cleanup_stale_partials(directory, stem, max_age_seconds=86400):
+    """Remove only this tool's clearly named partials older than one day."""
+    directory = Path(directory)
+    if not directory.is_dir():
+        return 0
+    prefix = "." + str(stem) + "."
+    pattern = re.compile(
+        "^" + re.escape(prefix) + r".+\\.partial\\.(?:m4b|txt)$"
+    )
+    now = dt.datetime.now().timestamp()
+    removed = 0
+    for candidate in directory.iterdir():
+        if (candidate.is_symlink() or not candidate.is_file()
+                or not pattern.match(candidate.name)):
+            continue
+        try:
+            if now - candidate.stat().st_mtime < max_age_seconds:
+                continue
+            candidate.unlink()
+            removed += 1
+        except FileNotFoundError:
+            continue
+    return removed
+
+
+def _pod2m4b_existing_output_valid(path, expected_chapters, expected_duration_ms):
+    """Check a completed M4B before treating it as an idempotent skip."""
+    try:
+        info = probe(path)
+        audio_count = sum(
+            stream.get("codec_type") == "audio"
+            for stream in info.get("streams", [])
+        )
+        if audio_count != 1:
+            return False
+        if abs(duration_ms(info) - expected_duration_ms) > 5000:
+            return False
+        _pod2m4b_validate_chapters(info.get("chapters", []), expected_chapters)
+        decoded = subprocess.run(
+            ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error",
+             "-i", str(path), "-map", "0:a:0", "-f", "null", "-"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
+        )
+        return decoded.returncode == 0
+    except Exception:
+        return False
+
+
 def duration_ms(info):
     return round(float(info['format']['duration'])*1000)
 
@@ -403,6 +451,7 @@ def _pod2m4b_single(args):
         output = args.output / output_name
         if output.exists():
             raise RuntimeError(f"refusing to overwrite existing output: {output}")
+        _pod2m4b_cleanup_stale_partials(args.output, output.stem)
 
         work = Path(tempfile.mkdtemp(prefix="pod2m4b.single.", dir=str(STATE)))
         (work / "chapters.ffmeta").write_text(meta, encoding="utf-8")
@@ -611,6 +660,11 @@ def _pod2m4b_build_episode(
     show_dir = args.output / (output_show or _pod2m4b_safe_stem(show))
     if not args.dry_run:
         show_dir.mkdir(parents=True, exist_ok=True)
+        _pod2m4b_cleanup_stale_partials(
+            show_dir, _pod2m4b_safe_stem(
+                episode.get("output_stem") or episode["title"] or episode["path"].stem
+            )
+        )
     stem = _pod2m4b_safe_stem(
         episode.get("output_stem") or episode["title"] or episode["path"].stem
     )
@@ -637,8 +691,14 @@ def _pod2m4b_build_episode(
         episode, html_paths, sidecar
     )
     write_txt = not no_txt and bool(note_blob.strip())
-    if (output.exists() or (notes_out.exists() and write_txt)) and not args.force:
-        print(f"SKIP_EXISTS: {output}")
+    if output.exists() and not args.force:
+        if _pod2m4b_existing_output_valid(output, chapters, total_ms):
+            print(f"SKIP_VALIDATED: {output}")
+        else:
+            print(f"SKIP_UNVERIFIED_EXISTING: {output} (use --force to replace)")
+        return "skipped"
+    if notes_out.exists() and write_txt and not args.force:
+        print(f"SKIP_EXISTS: {notes_out}")
         return "skipped"
     note_blob = (
         f"{show}\n{episode['title']}\n"
@@ -889,8 +949,15 @@ def main():
             output=args.output/f'{show}.m4b'
             notes_out=args.output/f'{show}.txt'
 
-            if (output.exists() or (notes_out.exists() and not args.no_txt)) and not args.force:
-                print(f'SKIP_EXISTS: {output} (use --force to replace)')
+            if output.exists() and not args.force:
+                if _pod2m4b_existing_output_valid(output, chapters, total_ms):
+                    print(f'SKIP_VALIDATED: {output}')
+                else:
+                    print(f'SKIP_UNVERIFIED_EXISTING: {output} (use --force to replace)')
+                skipped+=1
+                continue
+            if notes_out.exists() and not args.no_txt and not args.force:
+                print(f'SKIP_EXISTS: {notes_out} (use --force to replace)')
                 skipped+=1
                 continue
 
@@ -922,6 +989,7 @@ def main():
                     print(f'WOULD_CREATE: {notes_out}')
                 continue
 
+            _pod2m4b_cleanup_stale_partials(args.output, _pod2m4b_safe_stem(show))
             work=Path(tempfile.mkdtemp(prefix='pod2m4b.',dir=str(STATE)))
             fd,name=tempfile.mkstemp(
                 prefix=f'.{show}.',suffix='.partial.m4b',dir=str(args.output))
