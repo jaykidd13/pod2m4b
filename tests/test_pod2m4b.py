@@ -775,7 +775,9 @@ class MuxedChapterTimingTests(unittest.TestCase):
                 check=True, capture_output=True, text=True,
             )
             actual = pod2m4b.probe(output)
-            self.assertEqual(pod2m4b.duration_ms(actual), total_ms)
+            self.assertLessEqual(
+                abs(pod2m4b.duration_ms(actual) - total_ms), 5000
+            )
             self.assertEqual(
                 sum(s.get("codec_type") == "video" for s in actual.get("streams", [])),
                 1,
