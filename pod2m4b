@@ -718,6 +718,12 @@ def _pod2m4b_build_episode(
         episode, html_paths, sidecar
     )
     write_txt = not no_txt and bool(note_blob.strip())
+    note_blob = (
+        f"{show}\n{episode['title']}\n"
+        f"Source: {episode['path'].name}\n"
+        f"Duration: {episode['duration_ms'] / 1000:.3f}s\n\n"
+        + note_blob.rstrip() + "\n"
+    )
     if output.exists() and not args.force:
         if _pod2m4b_existing_output_valid(output, chapters, total_ms):
             if write_txt and not notes_out.exists():
@@ -727,12 +733,6 @@ def _pod2m4b_build_episode(
             print(f"SKIP_UNVERIFIED_EXISTING: {output} (use --force to replace)")
         return "skipped"
     should_write_txt = write_txt and (args.force or not notes_out.exists())
-    note_blob = (
-        f"{show}\n{episode['title']}\n"
-        f"Source: {episode['path'].name}\n"
-        f"Duration: {episode['duration_ms'] / 1000:.3f}s\n\n"
-        + note_blob.rstrip() + "\n"
-    )
 
     print(
         f"EPISODE: {show} / {episode['title']} | "
