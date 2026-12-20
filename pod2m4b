@@ -856,7 +856,7 @@ def main():
         lock=STATE/'lock'
         _pod2m4b_acquire_lock(lock)
 
-    built=skipped=failed=shows=0
+    built=skipped=failed=shows=processed=total=0
     source_dirs = sorted(p for p in args.source.iterdir() if p.is_dir())
     sanitized_show_counts = {}
     for source_dir in source_dirs:
@@ -901,6 +901,7 @@ def main():
             if not episodes:
                 continue
             episodes.sort(key=lambda e:(e['sort'],e['path'].name.lower()))
+            total += 1 if args.combine_show else len(episodes)
             shows+=1
             show=sd.name
             if not args.combine_show:
@@ -938,12 +939,14 @@ def main():
                             built += 1
                         elif result == "skipped":
                             skipped += 1
+                        processed += 1
                     except Exception as ex:
                         print(
                             f'FAILED: {show} / {episode["title"]}: {ex}',
                             file=__import__('sys').stderr
                         )
                         failed += 1
+                        processed += 1
                 continue
             show=sd.name
             output=args.output/f'{show}.m4b'
@@ -952,6 +955,7 @@ def main():
             if notes_out.exists() and not args.no_txt and not args.force:
                 print(f'SKIP_EXISTS: {notes_out} (use --force to replace)')
                 skipped+=1
+                processed+=1
                 continue
 
             note_lines=[f'{show}\n'+'='*len(show),
@@ -979,6 +983,7 @@ def main():
                 else:
                     print(f'SKIP_UNVERIFIED_EXISTING: {output} (use --force to replace)')
                 skipped+=1
+                processed+=1
                 continue
             print(f'SHOW: {show} | episodes={len(episodes)} | '
                   f'timestamp_subchapters={sub_count} | chapters={len(chapters)}')
@@ -987,6 +992,7 @@ def main():
                 print(f'WOULD_CREATE: {output}')
                 if not args.no_txt:
                     print(f'WOULD_CREATE: {notes_out}')
+                processed+=1
                 continue
 
             _pod2m4b_cleanup_stale_partials(args.output, _pod2m4b_safe_stem(show))
@@ -1110,9 +1116,11 @@ def main():
                     print(f'NOTES: {notes_out}')
                 print(f'CHAPTERS: {n_ch} (episode starts + {sub_count} timestamp markers)')
                 built+=1
+                processed+=1
             except Exception as ex:
                 print(f'FAILED: {show}: {ex}',file=__import__('sys').stderr)
                 failed+=1
+                processed+=1
             finally:
                 for p in (tmpout,tmpnotes):
                     if p is not None:
@@ -1122,7 +1130,7 @@ def main():
                             pass
                 shutil.rmtree(work,ignore_errors=True)
 
-        print(f'SUMMARY: shows={shows} built={built} skipped={skipped} failed={failed}')
+        print(f'SUMMARY: shows={shows} built={built} skipped={skipped} failed={failed} processed={processed} remaining={max(0, total - processed)}')
         return 1 if failed else 0
     finally:
         if lock is not None:
