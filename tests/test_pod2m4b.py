@@ -801,6 +801,7 @@ class LockAndOptionalNotesTests(unittest.TestCase):
             source.write_bytes(b"read-only-source")
             output_root = root / "output"
             state_root = root / "state"
+            state_root.mkdir(parents=True)
             args = SimpleNamespace(
                 output=output_root, force=False, dry_run=False, no_txt=True
             )
