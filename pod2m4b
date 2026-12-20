@@ -151,12 +151,11 @@ def _pod2m4b_cleanup_stale_partials(directory, stem, max_age_seconds=86400):
 
 
 def _pod2m4b_extract_attached_cover(source, source_info, work):
-    """Extract cover art to a standalone image before the M4B mux.
+    """Extract cover art to a still image before the M4B mux.
 
-    Some MP3 files expose attached artwork as a video-like stream with an
-    unreliable duration. Mapping that stream directly into the M4B can
-    interfere with chapter muxing on some FFmpeg builds. Re-mux the image as
-    a separate still-image input instead.
+    The device sample reported invalid-duration warnings for its attached-art
+    stream. Re-using that stream's timestamps in the output is unnecessary for
+    a still image, so mux the extracted image as a separate input instead.
     """
     attached = [
         stream for stream in source_info.get("streams", [])
