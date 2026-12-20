@@ -150,6 +150,27 @@ def _pod2m4b_cleanup_stale_partials(directory, stem, max_age_seconds=86400):
     return removed
 
 
+def _pod2m4b_write_notes_if_missing(path, content):
+    """Restore a missing companion TXT without replacing an existing file."""
+    path = Path(path)
+    if path.exists():
+        return False
+    fd, name = tempfile.mkstemp(
+        prefix="." + path.stem + ".", suffix=".partial.txt", dir=str(path.parent)
+    )
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        if path.exists():
+            return False
+        os.rename(temporary, path)
+        return True
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
 def _pod2m4b_existing_output_valid(path, expected_chapters, expected_duration_ms):
     """Check a completed M4B before treating it as an idempotent skip."""
     try:
@@ -699,13 +720,13 @@ def _pod2m4b_build_episode(
     write_txt = not no_txt and bool(note_blob.strip())
     if output.exists() and not args.force:
         if _pod2m4b_existing_output_valid(output, chapters, total_ms):
+            if write_txt and not notes_out.exists():
+                _pod2m4b_write_notes_if_missing(notes_out, note_blob)
             print(f"SKIP_VALIDATED: {output}")
         else:
             print(f"SKIP_UNVERIFIED_EXISTING: {output} (use --force to replace)")
         return "skipped"
-    if notes_out.exists() and write_txt and not args.force:
-        print(f"SKIP_EXISTS: {notes_out}")
-        return "skipped"
+    should_write_txt = write_txt and (args.force or not notes_out.exists())
     note_blob = (
         f"{show}\n{episode['title']}\n"
         f"Source: {episode['path'].name}\n"
@@ -734,7 +755,7 @@ def _pod2m4b_build_episode(
         )
         os.close(fd)
         tmpout = Path(name)
-        if write_txt:
+        if should_write_txt:
             fd, name = tempfile.mkstemp(
                 prefix="." + stem + ".", suffix=".partial.txt", dir=str(show_dir)
             )
@@ -784,7 +805,7 @@ def _pod2m4b_build_episode(
         published = []
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         try:
-            publish_paths = [output] + ([] if not write_txt else [notes_out])
+            publish_paths = [output] + ([] if tmpnotes is None else [notes_out])
             for old in publish_paths:
                 if old.exists():
                     if not args.force:
