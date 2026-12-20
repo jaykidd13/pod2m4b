@@ -126,7 +126,7 @@ def _pod2m4b_cleanup_stale_partials(directory, stem, max_age_seconds=86400):
         return 0
     prefix = "." + str(stem) + "."
     pattern = re.compile(
-        "^" + re.escape(prefix) + r".+\\.partial\\.(?:m4b|txt)$"
+        "^" + re.escape(prefix) + r".+\.partial\.(?:m4b|txt)$"
     )
     now = dt.datetime.now().timestamp()
     removed = 0
@@ -949,13 +949,6 @@ def main():
             output=args.output/f'{show}.m4b'
             notes_out=args.output/f'{show}.txt'
 
-            if output.exists() and not args.force:
-                if _pod2m4b_existing_output_valid(output, chapters, total_ms):
-                    print(f'SKIP_VALIDATED: {output}')
-                else:
-                    print(f'SKIP_UNVERIFIED_EXISTING: {output} (use --force to replace)')
-                skipped+=1
-                continue
             if notes_out.exists() and not args.no_txt and not args.force:
                 print(f'SKIP_EXISTS: {notes_out} (use --force to replace)')
                 skipped+=1
@@ -980,6 +973,13 @@ def main():
             sub_count=sum(len(e['subchapters']) for e in episodes)
             if sidecar_chapter_count:
                 sub_count = max(0, sidecar_chapter_count - len(episodes))
+            if output.exists() and not args.force:
+                if _pod2m4b_existing_output_valid(output, chapters, total_ms):
+                    print(f'SKIP_VALIDATED: {output}')
+                else:
+                    print(f'SKIP_UNVERIFIED_EXISTING: {output} (use --force to replace)')
+                skipped+=1
+                continue
             print(f'SHOW: {show} | episodes={len(episodes)} | '
                   f'timestamp_subchapters={sub_count} | chapters={len(chapters)}')
 
