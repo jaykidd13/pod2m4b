@@ -1,0 +1,1064 @@
+"""Regression tests for the preserved pod2m4b implementation."""
+import importlib.machinery
+import io
+import sys
+import importlib.util
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+LOADER = importlib.machinery.SourceFileLoader("pod2m4b_under_test", str(ROOT / "pod2m4b"))
+SPEC = importlib.util.spec_from_loader(LOADER.name, LOADER)
+pod2m4b = importlib.util.module_from_spec(SPEC)
+LOADER.exec_module(pod2m4b)
+
+
+class TimestampTests(unittest.TestCase):
+    def test_ts_seconds_supports_mm_ss_and_hh_mm_ss(self):
+        self.assertEqual(pod2m4b.ts_seconds("02:03.500"), 123.5)
+        self.assertEqual(pod2m4b.ts_seconds("01:02:03"), 3723)
+
+    def test_timestamp_items_keeps_valid_unique_in_range_markers(self):
+        notes = """00:01.500 - Opening
+[01:02] Second section
+00:01.500 Duplicate timestamp
+100:00 Beyond duration
+not a timestamp
+00:00 At zero
+"""
+        self.assertEqual(
+            pod2m4b.timestamp_items(notes, 100),
+            [(1500, "Opening"), (62000, "Second section"), (0, "At zero")],
+        )
+
+    def test_timestamp_items_parses_parenthesized_html_description_markers(self):
+        notes = """<p>(00:00) Intro</p>
+<p>(23:08) This week’s song</p>
+<p>(27:41) Andy Samberg and Co.’s early internet videos</p>
+<p>(31:52) Lazy Sunday</p>
+<p>(46:37) Three steps</p>
+<p>(54:07) Interview</p>
+<p>(01:23:40) Outro</p>"""
+        self.assertEqual(
+            pod2m4b.timestamp_items(notes, 5326.8),
+            [(0, "Intro"),
+             (1388000, "This week’s song"),
+             (1661000, "Andy Samberg and Co.’s early internet videos"),
+             (1912000, "Lazy Sunday"),
+             (2797000, "Three steps"),
+             (3247000, "Interview"),
+             (5020000, "Outro")],
+        )
+
+    def test_timestamp_items_parses_br_separated_cinephobe_html(self):
+        notes = (
+            "<p>0:00 - Ep 106: American Ninja<br>"
+            "4:25 - Ep 65: Jiu Jitsu<br>"
+            "7:31 - Ep 45: Catwoman<br>"
+            "10:41 - Ep 121: The Five Heartbeats</p>"
+        )
+        self.assertEqual(
+            pod2m4b.timestamp_items(notes, 5893.9),
+            [(0, "Ep 106: American Ninja"),
+             (265000, "Ep 65: Jiu Jitsu"),
+             (451000, "Ep 45: Catwoman"),
+             (641000, "Ep 121: The Five Heartbeats")],
+        )
+
+    def test_timestamp_items_ignores_malformed_values(self):
+        self.assertEqual(
+            pod2m4b.timestamp_items("00:xx Broken\n01:00 Valid", 120),
+            [(60000, "Valid")],
+        )
+
+
+class MetadataTests(unittest.TestCase):
+    def test_extract_notes_and_links_deduplicates_values(self):
+        notes, links = pod2m4b.extract_notes({
+            "description": "Show notes",
+            "summary": "Show notes",
+            "comment": "Episode details",
+            "url": "https://example.test/episode",
+            "website": "https://example.test/episode",
+        })
+        self.assertEqual(notes, [
+            ("description", "Show notes"),
+            ("comment", "Episode details"),
+        ])
+        self.assertEqual(links, ["https://example.test/episode"])
+
+    def test_extract_notes_reads_podcast_addict_lyrics_eng(self):
+        notes, links = pod2m4b.extract_notes({
+            "lyrics-eng": "(00:00) Intro\n(01:15) Main discussion"
+        })
+        self.assertEqual(
+            notes,
+            [("lyrics-eng", "(00:00) Intro\n(01:15) Main discussion")],
+        )
+        self.assertEqual(links, [])
+        self.assertEqual(
+            pod2m4b.timestamp_items(notes[0][1], 120),
+            [(0, "Intro"), (75000, "Main discussion")],
+        )
+
+    def test_real_60_songs_lyrics_eng_html_yields_six_subchapters(self):
+        notes, links = pod2m4b.extract_notes({
+            "lyrics-eng": (
+                "<p>Show description.</p>\n"
+                "<p>(00:00) Intro: Watching ‘SNL’ in the middle of the night</p>\n"
+                "<p>(23:08) This week’s song: “Dick in a Box” by The Lonely Island and Justin Timberlake</p>\n"
+                "<p>(27:41) Andy Samberg and Co.’s early internet videos</p>\n"
+                "<p>(31:52) “Lazy Sunday” and the dawn of the SNL digital short</p>\n"
+                "<p>(46:37) The three steps of “Dick In A Box”</p>\n"
+                "<p>(54:07) Interview with Josh Gondelman</p>\n"
+                "<p>(01:23:40) Outro</p>"
+            )
+        })
+        self.assertEqual(links, [])
+        self.assertEqual(len(notes), 1)
+        chapters = pod2m4b.timestamp_items(notes[0][1], 5326.785)
+        self.assertEqual(len(chapters), 7)
+        self.assertEqual(chapters[0], (
+            0, "Intro: Watching ‘SNL’ in the middle of the night",
+        ))
+        self.assertEqual(chapters[1], (
+            1388000,
+            "This week’s song: “Dick in a Box” by The Lonely Island and Justin Timberlake",
+        ))
+        self.assertEqual(chapters[-1], (5020000, "Outro"))
+
+    def test_real_cinephobe_lyrics_eng_br_html_yields_28_subchapters(self):
+        labels = [
+            "Ep 106: American Ninja", "Ep 65: Jiu Jitsu", "Ep 45: Catwoman",
+            "Ep 121: The Five Heartbeats", "Ep 171: Waterboy",
+            "Ep 26: 6 Underground", "Ep 117: Cobra", "Ep 189: MIB 2",
+            "Ep 185: Hard Rain", "Ep 107: Eddie", "Ep 2: Next",
+            "Ep 40: Along Came Polly", "Ep 88: Nick Fury: Agent of Shield",
+            "Ep 155: Supertroopers", "Ep 110: Sister Act 2: Back in the Habit",
+            "Ep 126: White Man's Burden", "Ep 104: Bloodsport",
+            "Ep 165: Taken 2", "Ep 89: Blankman", "Ep 48: After Earth",
+            "Ep 177: Bringing Down the House", "Ep 103: Road House",
+            "Ep 6: Never Back Down", "Ep 27: Wild Wild West",
+            "Halloween Special: Leprechaun in the Hood",
+            "Ep 154: The Slammin' Salmon", "Ep 190: Congo",
+            "Ep 97: Cocktail", "Ep 133: Taxi",
+        ]
+        times = [
+            "0:00", "4:25", "7:31", "10:41", "13:32", "14:41", "15:07",
+            "17:17", "18:28", "19:48", "20:38", "30:43", "35:26", "37:47",
+            "40:23", "44:25", "45:49", "55:01", "58:00", "63:34", "65:21",
+            "70:14", "71:17", "74:06", "76:06", "79:23", "80:50", "91:29",
+            "92:57",
+        ]
+        html = "<p>" + "<br>".join(
+            f"{stamp} - {label}" for stamp, label in zip(times, labels)
+        ) + "</p>"
+        notes, links = pod2m4b.extract_notes({"lyrics-eng": html})
+        self.assertEqual(links, [])
+        chapters = pod2m4b.timestamp_items(notes[0][1], 6000)
+        self.assertEqual(len(chapters), 29)
+        self.assertEqual(chapters[0], (0, "Ep 106: American Ninja"))
+        self.assertEqual(chapters[1], (265000, "Ep 65: Jiu Jitsu"))
+        self.assertEqual(chapters[-1], (5577000, "Ep 133: Taxi"))
+
+    def test_ffmeta_text_builds_episode_and_subchapter_boundaries(self):
+        episodes = [
+            {"title": "Episode One", "duration_ms": 10000,
+             "subchapters": [(0, "Opening intro"), (2000, "First segment")]},
+            {"title": "Episode Two", "duration_ms": 8000,
+             "subchapters": [(3000, "Second segment")]},
+        ]
+        meta, chapters, total_ms = pod2m4b.ffmeta_text("A Show", episodes, 2000)
+        self.assertIn("title=A Show", meta)
+        self.assertEqual(total_ms, 20000)
+        self.assertEqual(
+            [(start, title) for start, _end, title in chapters],
+            [(0, "Opening intro"), (2000, "First segment"),
+             (12000, "Episode Two"), (15000, "Second segment")],
+        )
+        self.assertEqual(chapters[-1][1], total_ms)
+
+    def test_ffmeta_escapes_ffmetadata_reserved_characters(self):
+        self.assertEqual(
+            pod2m4b.esc(r"A\\B=C;D#E"),
+            r"A\\\\B\=C\;D\#E",
+        )
+
+
+class SidecarTests(unittest.TestCase):
+    def write_sidecar(self, directory, text):
+        path = Path(directory) / "chapters.ffmeta"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_reads_valid_chapter_sidecar_and_normalizes_final_end(self):
+        source = """;FFMETADATA1
+[CHAPTER]
+TIMEBASE=1/1000
+START=0
+END=5000
+title=Opening
+[CHAPTER]
+TIMEBASE=1/1000
+START=5000
+END=9800
+title=Main\\; Topic
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            sidecar = self.write_sidecar(directory, source)
+            parsed = pod2m4b._pod2m4b_read_sidecar(sidecar, 10000)
+        self.assertEqual(parsed, [
+            (0, 5000, "Opening"),
+            (5000, 10000, "Main; Topic"),
+        ])
+
+    def test_rejects_overlapping_chapters(self):
+        source = """[CHAPTER]
+TIMEBASE=1/1000
+START=0
+END=6000
+title=One
+[CHAPTER]
+TIMEBASE=1/1000
+START=5000
+END=10000
+title=Two
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            sidecar = self.write_sidecar(directory, source)
+            with self.assertRaisesRegex(RuntimeError, "overlap"):
+                pod2m4b._pod2m4b_read_sidecar(sidecar, 10000)
+
+    def test_rejects_sidecar_duration_mismatch_over_five_seconds(self):
+        source = """[CHAPTER]
+TIMEBASE=1/1000
+START=0
+END=10000
+title=One
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            sidecar = self.write_sidecar(directory, source)
+            with self.assertRaisesRegex(RuntimeError, "differs"):
+                pod2m4b._pod2m4b_read_sidecar(sidecar, 20000)
+
+    def test_rejects_empty_sidecar(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sidecar = self.write_sidecar(directory, ";FFMETADATA1\n")
+            with self.assertRaisesRegex(RuntimeError, "No chapters"):
+                pod2m4b._pod2m4b_read_sidecar(sidecar, 10000)
+
+
+class HtmlNotesTests(unittest.TestCase):
+    def test_appends_text_and_unique_links_from_html_sidecar(self):
+        with tempfile.TemporaryDirectory() as directory:
+            html = Path(directory) / "show.html"
+            html.write_text(
+                '<h2>Show notes</h2><p>Details here.</p>'
+                '<a href="https://example.test/a">A</a>'
+                '<a href="https://example.test/a">Duplicate</a>',
+                encoding="utf-8",
+            )
+            result = pod2m4b._pod2m4b_append_html_notes("Existing notes\n", html)
+        self.assertIn("[HTML SHOW NOTES]", result)
+        self.assertIn("Show notes", result)
+        self.assertIn("Details here.", result)
+        self.assertEqual(result.count("https://example.test/a"), 1)
+
+    def test_missing_html_sidecar_leaves_notes_unchanged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory) / "missing.html"
+            self.assertEqual(
+                pod2m4b._pod2m4b_append_html_notes("Existing notes", missing),
+                "Existing notes",
+            )
+
+
+
+class SingleModeExecutionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        root = Path(self.temp.name)
+        self.source = root / "episode.mp3"
+        self.source.write_bytes(b"source-fixture")
+        self.output = root / "output"
+        self.state = root / "state"
+        self.args = SimpleNamespace(
+            single_source=self.source,
+            single_title=None,
+            single_output_name=None,
+            output=self.output,
+            dry_run=False,
+        )
+        self.info = {
+            "format": {"duration": "10.0", "tags": {"title": "Episode"}},
+            "streams": [{"codec_type": "audio", "tags": {}}],
+            "chapters": [],
+        }
+        self.valid_output_info = {
+            "format": {"duration": "10.0", "tags": {}},
+            "streams": [{"codec_type": "audio", "tags": {}}],
+            "chapters": [{"start_time": "0", "end_time": "10"}],
+        }
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _fake_ffmpeg(self, commands):
+        def run(command):
+            commands.append([str(part) for part in command])
+            Path(command[-1]).write_bytes(b"mock-m4b-output")
+        return run
+
+    def test_single_mode_publishes_only_after_structure_and_decode_validation(self):
+        commands = []
+        with patch.object(pod2m4b, "STATE", self.state), \
+             patch.object(pod2m4b, "probe", side_effect=[self.info, self.valid_output_info]), \
+             patch.object(pod2m4b, "run", side_effect=self._fake_ffmpeg(commands)), \
+             patch.object(pod2m4b.subprocess, "run",
+                          return_value=subprocess.CompletedProcess(["ffmpeg"], 0, "", "")) as decode:
+            result = pod2m4b._pod2m4b_single(self.args)
+
+        final = self.output / "episode.m4b"
+        self.assertEqual(result, 0)
+        self.assertEqual(final.read_bytes(), b"mock-m4b-output")
+        self.assertEqual(len(commands), 1)
+        self.assertIn("-map_chapters", commands[0])
+        self.assertIn("1", commands[0])
+        self.assertTrue(any(part.endswith(".partial.m4b") for part in commands[0]))
+        self.assertEqual(decode.call_count, 1)
+        self.assertFalse((self.state / "lock").exists())
+        self.assertFalse(list(self.output.glob("*.partial.m4b")))
+
+    def test_single_mode_removes_partial_output_when_full_decode_fails(self):
+        commands = []
+        failed_decode = subprocess.CompletedProcess(
+            ["ffmpeg"], 1, "", "synthetic decode failure"
+        )
+        with patch.object(pod2m4b, "STATE", self.state), \
+             patch.object(pod2m4b, "probe", side_effect=[self.info, self.valid_output_info]), \
+             patch.object(pod2m4b, "run", side_effect=self._fake_ffmpeg(commands)), \
+             patch.object(pod2m4b.subprocess, "run", return_value=failed_decode):
+            with self.assertRaisesRegex(RuntimeError, "full audio decode failed"):
+                pod2m4b._pod2m4b_single(self.args)
+
+        self.assertFalse((self.output / "episode.m4b").exists())
+        self.assertFalse(list(self.output.glob("*.partial.m4b")))
+        self.assertFalse((self.state / "lock").exists())
+
+    def test_single_mode_rejects_invalid_structure_before_decode_or_publish(self):
+        commands = []
+        invalid_output = {
+            "format": {"duration": "10.0", "tags": {}},
+            "streams": [{"codec_type": "audio", "tags": {}}],
+            "chapters": [],
+        }
+        with patch.object(pod2m4b, "STATE", self.state), \
+             patch.object(pod2m4b, "probe", side_effect=[self.info, invalid_output]), \
+             patch.object(pod2m4b, "run", side_effect=self._fake_ffmpeg(commands)), \
+             patch.object(pod2m4b.subprocess, "run") as decode:
+            with self.assertRaisesRegex(RuntimeError, "structure validation failed"):
+                pod2m4b._pod2m4b_single(self.args)
+
+        decode.assert_not_called()
+        self.assertFalse((self.output / "episode.m4b").exists())
+        self.assertFalse(list(self.output.glob("*.partial.m4b")))
+        self.assertFalse((self.state / "lock").exists())
+
+    def test_single_mode_dry_run_does_not_invoke_ffmpeg_or_publish(self):
+        self.args.dry_run = True
+        with patch.object(pod2m4b, "STATE", self.state), \
+             patch.object(pod2m4b, "probe", return_value=self.info), \
+             patch.object(pod2m4b, "run") as ffmpeg, \
+             patch.object(pod2m4b.subprocess, "run") as decode:
+            result = pod2m4b._pod2m4b_single(self.args)
+
+        self.assertEqual(result, 0)
+        ffmpeg.assert_not_called()
+        decode.assert_not_called()
+        self.assertFalse((self.output / "episode.m4b").exists())
+        self.assertFalse(list(self.output.glob("*.partial.m4b")))
+        self.assertFalse((self.state / "lock").exists())
+
+    def test_single_mode_refuses_existing_output_without_conversion(self):
+        self.output.mkdir(parents=True)
+        final = self.output / "episode.m4b"
+        final.write_bytes(b"preserve-existing")
+        with patch.object(pod2m4b, "STATE", self.state), \
+             patch.object(pod2m4b, "probe", return_value=self.info), \
+             patch.object(pod2m4b, "run") as ffmpeg:
+            with self.assertRaisesRegex(RuntimeError, "refusing to overwrite"):
+                pod2m4b._pod2m4b_single(self.args)
+
+        ffmpeg.assert_not_called()
+        self.assertEqual(final.read_bytes(), b"preserve-existing")
+        self.assertFalse((self.state / "lock").exists())
+
+    def test_single_mode_cleans_partial_output_when_conversion_command_fails(self):
+        with patch.object(pod2m4b, "STATE", self.state), \
+             patch.object(pod2m4b, "probe", return_value=self.info), \
+             patch.object(pod2m4b, "run",
+                          side_effect=subprocess.CalledProcessError(1, ["ffmpeg"])):
+            with self.assertRaises(subprocess.CalledProcessError):
+                pod2m4b._pod2m4b_single(self.args)
+
+        self.assertFalse((self.output / "episode.m4b").exists())
+        self.assertFalse(list(self.output.glob("*.partial.m4b")))
+        self.assertFalse((self.state / "lock").exists())
+
+
+class EpisodeFirstChapterTests(unittest.TestCase):
+    def test_html_show_notes_timestamps_become_episode_local_chapters(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            html = root / "episode.html"
+            html.write_text(
+                "<h2>Segments</h2><p>00:12 Intro</p>"
+                "<p>01:05 Main discussion</p>"
+                "<a href='https://example.test'>Source</a>",
+                encoding="utf-8",
+            )
+            episode = {
+                "title": "Episode A",
+                "duration_ms": 120000,
+                "notes": "[DESCRIPTION]\nEmbedded details",
+            }
+            meta, chapters, total, notes, count = (
+                pod2m4b._pod2m4b_episode_meta(
+                    episode, [html], root / "missing.ffmeta"
+                )
+            )
+        self.assertEqual(total, 120000)
+        self.assertEqual(
+            [(start, title) for start, _end, title in chapters],
+            [(0, "Episode A"), (12000, "Intro"), (65000, "Main discussion")],
+        )
+        self.assertEqual(count, 2)
+        self.assertIn("Embedded details", notes)
+        self.assertIn("https://example.test", notes)
+
+    def test_episode_sidecar_and_show_note_timestamps_are_both_retained(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            html = root / "episode.html"
+            html.write_text("<p>00:20 From show notes</p>", encoding="utf-8")
+            sidecar = root / "episode.ffmeta"
+            sidecar.write_text(
+                ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\n"
+                "START=0\nEND=30000\ntitle=Sidecar opening\n"
+                "[CHAPTER]\nTIMEBASE=1/1000\nSTART=30000\n"
+                "END=120000\ntitle=Sidecar section\n",
+                encoding="utf-8",
+            )
+            episode = {
+                "title": "Episode B",
+                "duration_ms": 120000,
+                "notes": "",
+            }
+            _meta, chapters, _total, _notes, count = (
+                pod2m4b._pod2m4b_episode_meta(
+                    episode, [html], sidecar
+                )
+            )
+        self.assertEqual(count, 3)
+        self.assertEqual(
+            [(start, title) for start, _end, title in chapters],
+            [(0, "Sidecar opening"), (20000, "From show notes"),
+             (30000, "Sidecar section")],
+        )
+
+    def test_adjacent_timestamp_links_are_split_into_distinct_lines(self):
+        with tempfile.TemporaryDirectory() as directory:
+            html = Path(directory) / "episode.html"
+            html.write_text(
+                '<a href="https://example.test/one">00:10 First</a>'
+                '<a href="https://example.test/two">00:20 Second</a>',
+                encoding="utf-8",
+            )
+            body, links = pod2m4b._pod2m4b_html_content(html)
+        self.assertEqual(
+            pod2m4b.timestamp_items(body, 60),
+            [(10000, "First"), (20000, "Second")],
+        )
+        self.assertEqual(len(links), 2)
+
+    def test_episode_dry_run_does_not_create_output_directories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "episode.mp3"
+            source.write_bytes(b"source-fixture")
+            output = root / "not-created"
+            episode = {
+                "path": source,
+                "title": "Episode",
+                "duration_ms": 10000,
+                "notes": "00:02 Intro",
+            }
+            args = SimpleNamespace(output=output, force=False, dry_run=True)
+            result = pod2m4b._pod2m4b_build_episode(
+                args, "Show", episode, root / "Podcast-Notes"
+            )
+        self.assertEqual(result, "dry-run")
+        self.assertFalse(output.exists())
+
+    def test_safe_stem_respects_utf8_filename_byte_limit(self):
+        stem = pod2m4b._pod2m4b_safe_stem("é" * 200, max_bytes=220)
+        self.assertLessEqual(len(stem.encode("utf-8")), 220)
+        self.assertTrue(stem)
+        self.assertFalse(stem.endswith("\ufffd"))
+
+    def test_show_output_name_only_adds_suffix_for_sanitization_collisions(self):
+        self.assertEqual(
+            pod2m4b._pod2m4b_show_output_name("Normal Show", False),
+            "Normal Show",
+        )
+        left = pod2m4b._pod2m4b_show_output_name("A:B", True)
+        right = pod2m4b._pod2m4b_show_output_name("A_B", True)
+        self.assertNotEqual(left, right)
+        self.assertTrue(left.startswith("A_B - "))
+        self.assertTrue(right.startswith("A_B - "))
+        self.assertLessEqual(len(left.encode("utf-8")), 220)
+        self.assertLessEqual(len(right.encode("utf-8")), 220)
+
+    def test_duplicate_episode_titles_include_source_extension(self):
+        mp3 = pod2m4b._pod2m4b_episode_output_stem(
+            "Same title", Path("episode.mp3"), True
+        )
+        m4a = pod2m4b._pod2m4b_episode_output_stem(
+            "Same title", Path("episode.m4a"), True
+        )
+        self.assertNotEqual(mp3, m4a)
+        self.assertIn("episode.mp3", mp3)
+        self.assertIn("episode.m4a", m4a)
+
+    def test_duplicate_episode_suffix_survives_long_title_truncation(self):
+        mp3 = pod2m4b._pod2m4b_episode_output_stem(
+            "Very long title " * 40, Path("episode.mp3"), True
+        )
+        m4a = pod2m4b._pod2m4b_episode_output_stem(
+            "Very long title " * 40, Path("episode.m4a"), True
+        )
+        self.assertNotEqual(mp3, m4a)
+        self.assertTrue(mp3.endswith("episode.mp3"))
+        self.assertTrue(m4a.endswith("episode.m4a"))
+        self.assertLessEqual(len(mp3.encode("utf-8")), 220)
+        self.assertLessEqual(len(m4a.encode("utf-8")), 220)
+
+    def test_safe_stem_removes_path_and_platform_reserved_characters(self):
+        self.assertEqual(
+            pod2m4b._pod2m4b_safe_stem("../A:B? Episode"),
+            "_A_B_ Episode",
+        )
+
+
+
+class MultiShowPipelineTests(unittest.TestCase):
+    def test_default_builds_one_episode_file_per_source_and_preserves_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_root = root / "source"
+            output_root = root / "output"
+            state_root = root / "state"
+            originals = {}
+            for show in ("Show Alpha", "Show Beta"):
+                folder = source_root / show
+                folder.mkdir(parents=True)
+                for index in (1, 2):
+                    episode = folder / f"episode-{index:02d}.mp3"
+                    payload = f"fixture:{show}:{index}".encode()
+                    episode.write_bytes(payload)
+                    originals[episode] = payload
+
+            source_info = {
+                "format": {"duration": "10.0", "tags": {"title": "Episode"}},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [],
+            }
+            valid_output_info = {
+                "format": {"duration": "10.0", "tags": {}},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [{"start_time": "0", "end_time": "10"}],
+            }
+
+            def fake_probe(path):
+                if str(path).endswith(".partial.m4b"):
+                    return valid_output_info
+                info = dict(source_info)
+                info["format"] = {
+                    "duration": "10.0",
+                    "tags": {
+                        "title": Path(path).stem,
+                        "lyrics-eng": "Useful episode notes",
+                    },
+                }
+                return info
+
+            def fake_ffmpeg(command):
+                Path(command[-1]).write_bytes(b"mock-conversion-output")
+
+            stdout = io.StringIO()
+            argv = [
+                "pod2m4b", "--source", str(source_root),
+                "--output", str(output_root),
+            ]
+            with (
+                patch.object(pod2m4b, "STATE", state_root),
+                patch.object(pod2m4b, "probe", side_effect=fake_probe),
+                patch.object(pod2m4b, "run", side_effect=fake_ffmpeg),
+                patch.object(
+                    pod2m4b.subprocess, "run",
+                    return_value=subprocess.CompletedProcess(
+                        ["ffmpeg"], 0, "", ""
+                    ),
+                ),
+                patch.object(pod2m4b.shutil, "which", return_value="/usr/bin/ffmpeg"),
+                patch.object(sys, "argv", argv),
+                redirect_stdout(stdout),
+            ):
+                result = pod2m4b.main()
+
+            self.assertEqual(result, 0)
+            self.assertIn(
+                "SUMMARY: shows=2 built=4 skipped=0 failed=0",
+                stdout.getvalue(),
+            )
+            for show in ("Show Alpha", "Show Beta"):
+                for index in (1, 2):
+                    stem = f"episode-{index:02d}"
+                    self.assertTrue(
+                        (output_root / show / f"{stem}.m4b").is_file()
+                    )
+                    self.assertTrue(
+                        (output_root / show / f"{stem}.txt").is_file()
+                    )
+            self.assertFalse((state_root / "lock").exists())
+            for episode, payload in originals.items():
+                self.assertEqual(episode.read_bytes(), payload)
+
+
+class LegacyCombinedModeTests(unittest.TestCase):
+    def test_combine_show_flag_keeps_legacy_compilation_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_root = root / "source"
+            output_root = root / "output"
+            state_root = root / "state"
+            folder = source_root / "Show"
+            folder.mkdir(parents=True)
+            for index in (1, 2):
+                (folder / f"episode-{index}.mp3").write_bytes(b"fixture")
+
+            source_info = {
+                "format": {"duration": "10.0", "tags": {}},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [],
+            }
+            valid_output_info = {
+                "format": {"duration": "22.0", "tags": {}},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [
+                    {"start_time": "0", "end_time": "10"},
+                    {"start_time": "12", "end_time": "22"},
+                ],
+            }
+
+            def fake_probe(path):
+                return valid_output_info if str(path).endswith(".partial.m4b") else source_info
+
+            def fake_ffmpeg(command):
+                Path(command[-1]).write_bytes(b"mock-combined-output")
+
+            argv = [
+                "pod2m4b", "--combine-show",
+                "--source", str(source_root), "--output", str(output_root),
+                "--dry-run",
+            ]
+            with (
+                patch.object(pod2m4b, "STATE", state_root),
+                patch.object(pod2m4b, "probe", side_effect=fake_probe),
+                patch.object(pod2m4b, "run", side_effect=fake_ffmpeg),
+                patch.object(pod2m4b.shutil, "which", return_value="/usr/bin/ffmpeg"),
+                patch.object(sys, "argv", argv),
+                redirect_stdout(io.StringIO()),
+            ):
+                result = pod2m4b.main()
+            self.assertEqual(result, 0)
+
+
+
+
+class MuxedChapterTimingTests(unittest.TestCase):
+    def test_validator_rejects_collapsed_chapter_boundaries(self):
+        expected = [
+            (0, 1388000, "Episode"),
+            (1388000, 1661000, "Chapter two"),
+            (1661000, 1912000, "Chapter three"),
+            (1912000, 2797000, "Chapter four"),
+        ]
+        actual = [
+            {"start_time": "0", "end_time": "0.000001", "tags": {"title": "Episode"}},
+            {"start_time": "0.000001", "end_time": "0.000002", "tags": {"title": "Chapter two"}},
+            {"start_time": "0.000002", "end_time": "0.000003", "tags": {"title": "Chapter three"}},
+            {"start_time": "0.000003", "end_time": "2.797", "tags": {"title": "Chapter four"}},
+        ]
+        with self.assertRaisesRegex(RuntimeError, "chapter 1 timing mismatch"):
+            pod2m4b._pod2m4b_validate_chapters(actual, expected)
+
+    def test_validator_accepts_boundaries_within_one_second(self):
+        expected = [
+            (0, 5000, "Episode"),
+            (5000, 12000, "Second section"),
+        ]
+        actual = [
+            {"start_time": "0.000", "end_time": "5.250"},
+            {"start_time": "5.250", "end_time": "12.000"},
+        ]
+        pod2m4b._pod2m4b_validate_chapters(actual, expected)
+
+    @unittest.skipUnless(
+        __import__("shutil").which("ffmpeg") and __import__("shutil").which("ffprobe"),
+        "FFmpeg and ffprobe are required for the muxer integration test",
+    )
+    def test_real_ffmpeg_m4b_mux_preserves_multiple_chapter_boundaries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_audio = root / "source-audio.mp3"
+            cover = root / "cover.jpg"
+            source = root / "source-with-art.mp3"
+            metadata = root / "chapters.ffmeta"
+            output = root / "output.m4b"
+            subprocess.run(
+                ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
+                 "-f", "lavfi", "-i", "sine=frequency=440:duration=12",
+                 "-c:a", "libmp3lame", "-q:a", "5", str(source_audio)],
+                check=True, capture_output=True, text=True,
+            )
+            subprocess.run(
+                ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
+                 "-f", "lavfi", "-i", "color=c=red:s=64x64",
+                 "-frames:v", "1", str(cover)],
+                check=True, capture_output=True, text=True,
+            )
+            subprocess.run(
+                ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                 "-i", str(source_audio), "-i", str(cover),
+                 "-map", "0:a:0", "-map", "1:v:0", "-c:a", "copy",
+                 "-c:v", "copy", "-disposition:v:0", "attached_pic",
+                 "-id3v2_version", "3", str(source)],
+                check=True, capture_output=True, text=True,
+            )
+            source_info = pod2m4b.probe(source)
+            source_duration_ms = pod2m4b.duration_ms(source_info)
+            episode = {
+                "title": "Fixture episode",
+                "duration_ms": source_duration_ms,
+                "subchapters": [
+                    (1388, "Chapter two"),
+                    (1661, "Chapter three"),
+                    (1912, "Chapter four"),
+                    (2797, "Chapter five"),
+                    (3247, "Chapter six"),
+                    (5020, "Outro"),
+                ],
+            }
+            meta, expected, total_ms = pod2m4b.ffmeta_text(
+                "Fixture show", [episode], 0
+            )
+            metadata.write_text(meta, encoding="utf-8")
+            work = root / "work"
+            work.mkdir()
+            extracted_cover = pod2m4b._pod2m4b_extract_attached_cover(
+                source, source_info, work
+            )
+            self.assertIsNotNone(extracted_cover)
+            subprocess.run(
+                ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                 "-i", str(source), "-f", "ffmetadata", "-i", str(metadata),
+                 "-i", str(extracted_cover), "-map", "0:a:0", "-map", "2:v:0",
+                 "-map_metadata", "0", "-map_chapters", "1",
+                 "-metadata", "title=Fixture episode",
+                 "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+                 "-c:v", "copy", "-disposition:v:0", "attached_pic",
+                 "-movflags", "+faststart", "-f", "ipod", str(output)],
+                check=True, capture_output=True, text=True,
+            )
+            actual = pod2m4b.probe(output)
+            self.assertLessEqual(
+                abs(pod2m4b.duration_ms(actual) - total_ms), 5000
+            )
+            self.assertEqual(
+                sum(s.get("codec_type") == "video" for s in actual.get("streams", [])),
+                1,
+            )
+            pod2m4b._pod2m4b_validate_chapters(
+                actual.get("chapters", []), expected
+            )
+
+
+
+class LockAndOptionalNotesTests(unittest.TestCase):
+    def test_stale_lock_is_quarantined_and_reacquired(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lock = Path(directory) / "lock"
+            lock.mkdir()
+            (lock / "pid").write_text("987654", encoding="ascii")
+            with patch.object(pod2m4b.os, "kill", side_effect=ProcessLookupError):
+                pod2m4b._pod2m4b_acquire_lock(lock)
+            self.assertEqual(
+                (lock / "pid").read_text(encoding="ascii"),
+                str(pod2m4b.os.getpid()),
+            )
+            self.assertFalse(list(Path(directory).glob("lock.stale-*")))
+
+    def test_active_lock_is_preserved_and_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lock = Path(directory) / "lock"
+            lock.mkdir()
+            (lock / "pid").write_text("12345", encoding="ascii")
+            with patch.object(pod2m4b.os, "kill", return_value=None):
+                with self.assertRaisesRegex(RuntimeError, "active process"):
+                    pod2m4b._pod2m4b_acquire_lock(lock)
+            self.assertEqual(
+                (lock / "pid").read_text(encoding="ascii"), "12345"
+            )
+
+    def test_lock_with_unexpected_content_is_not_recovered(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lock = Path(directory) / "lock"
+            lock.mkdir()
+            (lock / "pid").write_text("987654", encoding="ascii")
+            protected = lock / "user-data"
+            protected.write_text("preserve", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "unexpected content"):
+                pod2m4b._pod2m4b_acquire_lock(lock)
+            self.assertEqual(protected.read_text(encoding="utf-8"), "preserve")
+
+    def test_stale_partial_cleanup_removes_only_old_tool_owned_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stale = root / ".Episode.abc.partial.m4b"
+            fresh = root / ".Episode.def.partial.txt"
+            unrelated = root / ".Other.abc.partial.m4b"
+            stale.write_bytes(b"stale")
+            fresh.write_bytes(b"fresh")
+            unrelated.write_bytes(b"unrelated")
+            old_time = __import__("time").time() - 90000
+            __import__("os").utime(stale, (old_time, old_time))
+            removed = pod2m4b._pod2m4b_cleanup_stale_partials(root, "Episode")
+            self.assertEqual(removed, 1)
+            self.assertFalse(stale.exists())
+            self.assertTrue(fresh.exists())
+            self.assertTrue(unrelated.exists())
+
+    def test_unverifiable_lock_is_not_removed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lock = Path(directory) / "lock"
+            lock.mkdir()
+            with self.assertRaisesRegex(RuntimeError, "unexpected content"):
+                pod2m4b._pod2m4b_acquire_lock(lock)
+            self.assertTrue(lock.is_dir())
+
+    def test_valid_existing_m4b_restores_missing_companion_notes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "episode.mp3"
+            source.write_bytes(b"read-only-source")
+            show_dir = root / "output" / "Show"
+            show_dir.mkdir(parents=True)
+            output = show_dir / "Episode.m4b"
+            output.write_bytes(b"validated-existing-m4b")
+            state_root = root / "state"
+            state_root.mkdir()
+            args = SimpleNamespace(
+                output=root / "output", force=False, dry_run=False, no_txt=False
+            )
+            episode = {
+                "path": source, "title": "Episode", "duration_ms": 10000,
+                "notes": "Useful embedded notes", "subchapters": [],
+            }
+            valid_info = {
+                "format": {"duration": "10.0", "tags": {}},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [{
+                    "start_time": "0.000", "end_time": "10.000",
+                    "tags": {"title": "Episode"},
+                }],
+            }
+            with (
+                patch.object(pod2m4b, "STATE", state_root),
+                patch.object(pod2m4b, "probe", return_value=valid_info),
+                patch.object(
+                    pod2m4b.subprocess, "run",
+                    return_value=subprocess.CompletedProcess(
+                        ["ffmpeg"], 0, "", ""
+                    ),
+                ),
+                patch.object(pod2m4b, "run") as encode,
+            ):
+                result = pod2m4b._pod2m4b_build_episode(
+                    args, "Show", episode, root / "Podcast-Notes"
+                )
+            notes = show_dir / "Episode.txt"
+            self.assertEqual(result, "skipped")
+            self.assertTrue(notes.is_file())
+            self.assertIn("Useful embedded notes", notes.read_text(encoding="utf-8"))
+            self.assertEqual(output.read_bytes(), b"validated-existing-m4b")
+            encode.assert_not_called()
+
+    def test_orphaned_notes_do_not_block_missing_m4b_recovery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "episode.mp3"
+            source.write_bytes(b"read-only-source")
+            show_dir = root / "output" / "Show"
+            show_dir.mkdir(parents=True)
+            notes = show_dir / "Episode.txt"
+            notes.write_text("preserve existing notes", encoding="utf-8")
+            state_root = root / "state"
+            state_root.mkdir()
+            args = SimpleNamespace(
+                output=root / "output", force=False, dry_run=False, no_txt=False
+            )
+            episode = {
+                "path": source, "title": "Episode", "duration_ms": 10000,
+                "notes": "New notes", "subchapters": [],
+            }
+            valid_info = {
+                "format": {"duration": "10.0", "tags": {}},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [{
+                    "start_time": "0.000", "end_time": "10.000",
+                    "tags": {"title": "Episode"},
+                }],
+            }
+
+            def fake_ffmpeg(command):
+                Path(command[-1]).write_bytes(b"recovered-m4b")
+
+            with (
+                patch.object(pod2m4b, "STATE", state_root),
+                patch.object(pod2m4b, "probe", return_value=valid_info),
+                patch.object(pod2m4b, "run", side_effect=fake_ffmpeg),
+                patch.object(
+                    pod2m4b.subprocess, "run",
+                    return_value=subprocess.CompletedProcess(
+                        ["ffmpeg"], 0, "", ""
+                    ),
+                ),
+            ):
+                result = pod2m4b._pod2m4b_build_episode(
+                    args, "Show", episode, root / "Podcast-Notes"
+                )
+            self.assertEqual(result, "built")
+            self.assertTrue((show_dir / "Episode.m4b").is_file())
+            self.assertEqual(notes.read_text(encoding="utf-8"), "preserve existing notes")
+
+
+    def test_default_omits_companion_txt_when_no_notes_exist(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "episode.mp3"
+            source.write_bytes(b"read-only-source")
+            output_root = root / "output"
+            state_root = root / "state"
+            state_root.mkdir(parents=True)
+            args = SimpleNamespace(
+                output=output_root, force=False, dry_run=False, no_txt=False
+            )
+            episode = {
+                "path": source, "title": "Episode", "duration_ms": 10000,
+                "notes": "", "subchapters": [],
+            }
+            valid_output_info = {
+                "format": {"duration": "10.0", "tags": {}},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [{
+                    "start_time": "0.000", "end_time": "10.000",
+                    "tags": {"title": "Episode"},
+                }],
+            }
+
+            def fake_ffmpeg(command):
+                Path(command[-1]).write_bytes(b"mock-m4b-output")
+
+            with (
+                patch.object(pod2m4b, "STATE", state_root),
+                patch.object(pod2m4b, "probe", return_value=valid_output_info),
+                patch.object(pod2m4b, "run", side_effect=fake_ffmpeg),
+                patch.object(
+                    pod2m4b.subprocess, "run",
+                    return_value=subprocess.CompletedProcess(
+                        ["ffmpeg"], 0, "", ""
+                    ),
+                ),
+            ):
+                result = pod2m4b._pod2m4b_build_episode(
+                    args, "Show", episode, root / "Podcast-Notes"
+                )
+
+            self.assertEqual(result, "built")
+            self.assertTrue((output_root / "Show" / "Episode.m4b").is_file())
+            self.assertFalse((output_root / "Show" / "Episode.txt").exists())
+
+
+    def test_no_txt_build_publishes_m4b_without_companion_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "episode.mp3"
+            source.write_bytes(b"read-only-source")
+            output_root = root / "output"
+            state_root = root / "state"
+            state_root.mkdir(parents=True)
+            existing_notes = output_root / "Show" / "Episode.txt"
+            existing_notes.parent.mkdir(parents=True)
+            existing_notes.write_text("user notes to preserve", encoding="utf-8")
+            args = SimpleNamespace(
+                output=output_root, force=False, dry_run=False, no_txt=True
+            )
+            episode = {
+                "path": source, "title": "Episode", "duration_ms": 10000,
+                "notes": "[LYRICS-ENG]\\nUseful episode notes", "subchapters": [],
+            }
+            valid_output_info = {
+                "format": {"duration": "10.0", "tags": {}},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [{
+                    "start_time": "0.000", "end_time": "10.000",
+                    "tags": {"title": "Episode"},
+                }],
+            }
+
+            def fake_ffmpeg(command):
+                Path(command[-1]).write_bytes(b"mock-m4b-output")
+
+            with (
+                patch.object(pod2m4b, "STATE", state_root),
+                patch.object(pod2m4b, "probe", return_value=valid_output_info),
+                patch.object(pod2m4b, "run", side_effect=fake_ffmpeg),
+                patch.object(
+                    pod2m4b.subprocess, "run",
+                    return_value=subprocess.CompletedProcess(
+                        ["ffmpeg"], 0, "", ""
+                    ),
+                ),
+            ):
+                result = pod2m4b._pod2m4b_build_episode(
+                    args, "Show", episode, root / "Podcast-Notes"
+                )
+
+            self.assertEqual(result, "built")
+            self.assertTrue((output_root / "Show" / "Episode.m4b").is_file())
+            self.assertEqual(existing_notes.read_text(encoding="utf-8"), "user notes to preserve")
+            self.assertEqual(source.read_bytes(), b"read-only-source")
+            self.assertFalse((state_root / "lock").exists())
+
+
+
+
+if __name__ == "__main__":
+    unittest.main()
