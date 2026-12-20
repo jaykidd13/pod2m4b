@@ -683,5 +683,82 @@ class LegacyCombinedModeTests(unittest.TestCase):
 
 
 
+class MuxedChapterTimingTests(unittest.TestCase):
+    def test_validator_rejects_collapsed_chapter_boundaries(self):
+        expected = [
+            (0, 1388000, "Episode"),
+            (1388000, 1661000, "Chapter two"),
+            (1661000, 1912000, "Chapter three"),
+            (1912000, 2797000, "Chapter four"),
+        ]
+        actual = [
+            {"start_time": "0", "end_time": "0.000001", "tags": {"title": "Episode"}},
+            {"start_time": "0.000001", "end_time": "0.000002", "tags": {"title": "Chapter two"}},
+            {"start_time": "0.000002", "end_time": "0.000003", "tags": {"title": "Chapter three"}},
+            {"start_time": "0.000003", "end_time": "2.797", "tags": {"title": "Chapter four"}},
+        ]
+        with self.assertRaisesRegex(RuntimeError, "chapter 1 timing mismatch"):
+            pod2m4b._pod2m4b_validate_chapters(actual, expected)
+
+    def test_validator_accepts_boundaries_within_one_second(self):
+        expected = [
+            (0, 5000, "Episode"),
+            (5000, 12000, "Second section"),
+        ]
+        actual = [
+            {"start_time": "0.000", "end_time": "5.250"},
+            {"start_time": "5.250", "end_time": "12.000"},
+        ]
+        pod2m4b._pod2m4b_validate_chapters(actual, expected)
+
+    @unittest.skipUnless(
+        __import__("shutil").which("ffmpeg") and __import__("shutil").which("ffprobe"),
+        "FFmpeg and ffprobe are required for the muxer integration test",
+    )
+    def test_real_ffmpeg_m4b_mux_preserves_multiple_chapter_boundaries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.wav"
+            metadata = root / "chapters.ffmeta"
+            output = root / "output.m4b"
+            subprocess.run(
+                ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
+                 "-f", "lavfi", "-i", "sine=frequency=440:duration=12",
+                 "-c:a", "pcm_s16le", str(source)],
+                check=True, capture_output=True, text=True,
+            )
+            episode = {
+                "title": "Fixture episode",
+                "duration_ms": 12000,
+                "subchapters": [
+                    (1388, "Chapter two"),
+                    (1661, "Chapter three"),
+                    (1912, "Chapter four"),
+                    (2797, "Chapter five"),
+                    (3247, "Chapter six"),
+                    (5020, "Outro"),
+                ],
+            }
+            meta, expected, total_ms = pod2m4b.ffmeta_text(
+                "Fixture show", [episode], 0
+            )
+            metadata.write_text(meta, encoding="utf-8")
+            subprocess.run(
+                ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                 "-i", str(source), "-f", "ffmetadata", "-i", str(metadata),
+                 "-map", "0:a:0", "-map_chapters", "1",
+                 "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+                 "-movflags", "+faststart", "-f", "ipod", str(output)],
+                check=True, capture_output=True, text=True,
+            )
+            actual = pod2m4b.probe(output)
+            self.assertEqual(pod2m4b.duration_ms(actual), total_ms)
+            pod2m4b._pod2m4b_validate_chapters(
+                actual.get("chapters", []), expected
+            )
+
+
+
+
 if __name__ == "__main__":
     unittest.main()
