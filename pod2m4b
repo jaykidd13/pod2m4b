@@ -21,6 +21,44 @@ def probe(path):
         text=True, capture_output=True, check=True)
     return json.loads(r.stdout)
 
+def _pod2m4b_validate_chapters(actual_chapters, expected_chapters, tolerance_ms=1000):
+    """Reject muxed chapter boundaries that differ materially from the plan.
+
+    FFmpeg's chapter count alone is not sufficient: malformed MP4 chapter
+    timebases can preserve the count while collapsing several boundaries.
+    Start and end points are compared in milliseconds with a 1-second muxer
+    tolerance.
+    """
+    if len(actual_chapters) != len(expected_chapters):
+        raise RuntimeError(
+            f"chapter count mismatch: {len(actual_chapters)} "
+            f"!= {len(expected_chapters)}"
+        )
+
+    for index, (actual, expected) in enumerate(
+        zip(actual_chapters, expected_chapters), start=1
+    ):
+        try:
+            actual_start = round(float(actual["start_time"]) * 1000)
+            actual_end = round(float(actual["end_time"]) * 1000)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RuntimeError(
+                f"chapter {index} has invalid ffprobe timing: {actual!r}"
+            ) from exc
+        expected_start, expected_end, _title = expected
+        start_delta = abs(actual_start - expected_start)
+        end_delta = abs(actual_end - expected_end)
+        if start_delta > tolerance_ms or end_delta > tolerance_ms:
+            title = actual.get("tags", {}).get("title", "")
+            raise RuntimeError(
+                f"chapter {index} timing mismatch ({title!r}): "
+                f"start={actual_start}ms expected={expected_start}ms "
+                f"(delta={start_delta}ms), "
+                f"end={actual_end}ms expected={expected_end}ms "
+                f"(delta={end_delta}ms); tolerance={tolerance_ms}ms"
+            )
+
+
 def duration_ms(info):
     return round(float(info['format']['duration'])*1000)
 
@@ -346,6 +384,7 @@ def _pod2m4b_single(args):
                 f"chapters={n_chapters}/{len(chapters)}, "
                 f"duration={actual_ms}ms expected={duration}ms"
             )
+        _pod2m4b_validate_chapters(check.get("chapters", []), chapters)
 
         decode = subprocess.run(
             ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error",
@@ -604,6 +643,7 @@ def _pod2m4b_build_episode(
                 f"chapters={n_chapters}/{len(chapters)}, "
                 f"duration={actual_ms}ms expected={total_ms}ms"
             )
+        _pod2m4b_validate_chapters(check.get("chapters", []), chapters)
 
         decode = subprocess.run(
             ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error",
