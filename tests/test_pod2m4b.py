@@ -850,6 +850,102 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 pod2m4b._pod2m4b_acquire_lock(lock)
             self.assertTrue(lock.is_dir())
 
+    def test_valid_existing_m4b_restores_missing_companion_notes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "episode.mp3"
+            source.write_bytes(b"read-only-source")
+            show_dir = root / "output" / "Show"
+            show_dir.mkdir(parents=True)
+            output = show_dir / "Episode.m4b"
+            output.write_bytes(b"validated-existing-m4b")
+            state_root = root / "state"
+            state_root.mkdir()
+            args = SimpleNamespace(
+                output=root / "output", force=False, dry_run=False, no_txt=False
+            )
+            episode = {
+                "path": source, "title": "Episode", "duration_ms": 10000,
+                "notes": "Useful embedded notes", "subchapters": [],
+            }
+            valid_info = {
+                "format": {"duration": "10.0", "tags": {}},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [{
+                    "start_time": "0.000", "end_time": "10.000",
+                    "tags": {"title": "Episode"},
+                }],
+            }
+            with (
+                patch.object(pod2m4b, "STATE", state_root),
+                patch.object(pod2m4b, "probe", return_value=valid_info),
+                patch.object(
+                    pod2m4b.subprocess, "run",
+                    return_value=subprocess.CompletedProcess(
+                        ["ffmpeg"], 0, "", ""
+                    ),
+                ),
+                patch.object(pod2m4b, "run") as encode,
+            ):
+                result = pod2m4b._pod2m4b_build_episode(
+                    args, "Show", episode, root / "Podcast-Notes"
+                )
+            notes = show_dir / "Episode.txt"
+            self.assertEqual(result, "skipped")
+            self.assertTrue(notes.is_file())
+            self.assertIn("Useful embedded notes", notes.read_text(encoding="utf-8"))
+            self.assertEqual(output.read_bytes(), b"validated-existing-m4b")
+            encode.assert_not_called()
+
+    def test_orphaned_notes_do_not_block_missing_m4b_recovery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "episode.mp3"
+            source.write_bytes(b"read-only-source")
+            show_dir = root / "output" / "Show"
+            show_dir.mkdir(parents=True)
+            notes = show_dir / "Episode.txt"
+            notes.write_text("preserve existing notes", encoding="utf-8")
+            state_root = root / "state"
+            state_root.mkdir()
+            args = SimpleNamespace(
+                output=root / "output", force=False, dry_run=False, no_txt=False
+            )
+            episode = {
+                "path": source, "title": "Episode", "duration_ms": 10000,
+                "notes": "New notes", "subchapters": [],
+            }
+            valid_info = {
+                "format": {"duration": "10.0", "tags": {}},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [{
+                    "start_time": "0.000", "end_time": "10.000",
+                    "tags": {"title": "Episode"},
+                }],
+            }
+
+            def fake_ffmpeg(command):
+                Path(command[-1]).write_bytes(b"recovered-m4b")
+
+            with (
+                patch.object(pod2m4b, "STATE", state_root),
+                patch.object(pod2m4b, "probe", return_value=valid_info),
+                patch.object(pod2m4b, "run", side_effect=fake_ffmpeg),
+                patch.object(
+                    pod2m4b.subprocess, "run",
+                    return_value=subprocess.CompletedProcess(
+                        ["ffmpeg"], 0, "", ""
+                    ),
+                ),
+            ):
+                result = pod2m4b._pod2m4b_build_episode(
+                    args, "Show", episode, root / "Podcast-Notes"
+                )
+            self.assertEqual(result, "built")
+            self.assertTrue((show_dir / "Episode.m4b").is_file())
+            self.assertEqual(notes.read_text(encoding="utf-8"), "preserve existing notes")
+
+
     def test_default_omits_companion_txt_when_no_notes_exist(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
