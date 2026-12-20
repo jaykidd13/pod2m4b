@@ -979,12 +979,6 @@ def main():
             output=args.output/f'{show}.m4b'
             notes_out=args.output/f'{show}.txt'
 
-            if notes_out.exists() and not args.no_txt and not args.force:
-                print(f'SKIP_EXISTS: {notes_out} (use --force to replace)')
-                skipped+=1
-                processed+=1
-                continue
-
             note_lines=[f'{show}\n'+'='*len(show),
                         'Original embedded show notes; episode order matches the M4B.']
             for i,e in enumerate(episodes,1):
@@ -1004,8 +998,12 @@ def main():
             sub_count=sum(len(e['subchapters']) for e in episodes)
             if sidecar_chapter_count:
                 sub_count = max(0, sidecar_chapter_count - len(episodes))
+            note_blob = _pod2m4b_append_html_notes(note_blob, sidecar_html)
+            should_write_notes = not args.no_txt and (args.force or not notes_out.exists())
             if output.exists() and not args.force:
                 if _pod2m4b_existing_output_valid(output, chapters, total_ms):
+                    if not args.no_txt and not notes_out.exists():
+                        _pod2m4b_write_notes_if_missing(notes_out, note_blob)
                     print(f'SKIP_VALIDATED: {output}')
                 else:
                     print(f'SKIP_UNVERIFIED_EXISTING: {output} (use --force to replace)')
@@ -1017,7 +1015,7 @@ def main():
 
             if args.dry_run:
                 print(f'WOULD_CREATE: {output}')
-                if not args.no_txt:
+                if should_write_notes:
                     print(f'WOULD_CREATE: {notes_out}')
                 processed+=1
                 continue
@@ -1030,7 +1028,7 @@ def main():
             tmpout=Path(name)
             tmpout.unlink()
             tmpnotes = None
-            if not args.no_txt:
+            if should_write_notes:
                 fd,name=tempfile.mkstemp(
                     prefix=f'.{show}.',suffix='.partial.txt',dir=str(args.output))
                 os.close(fd)
@@ -1039,7 +1037,6 @@ def main():
 
             try:
                 (work/'chapters.ffmeta').write_text(meta,encoding='utf-8')
-                note_blob = _pod2m4b_append_html_notes(note_blob, sidecar_html)
                 (work/'notes.txt').write_text(note_blob,encoding='utf-8')
                 concat=work/'concat.txt'
                 cover=work/'cover.jpg'
@@ -1109,7 +1106,7 @@ def main():
                 if args.force:
                     stamp=dt.datetime.now().strftime('%Y%m%d-%H%M%S')
                     try:
-                        publish_paths = [output] + ([] if args.no_txt else [notes_out])
+                        publish_paths = [output] + ([] if tmpnotes is None else [notes_out])
                         for old in publish_paths:
                             if old.exists():
                                 bak=old.with_name(old.name+f'.backup-{stamp}')
@@ -1127,7 +1124,7 @@ def main():
                     if tmpnotes is not None:
                         os.replace(tmpnotes,notes_out)
                 except Exception:
-                    for newfile in ([output] + ([] if args.no_txt else [notes_out])):
+                    for newfile in ([output] + ([] if tmpnotes is None else [notes_out])):
                         if newfile.exists():
                             try:
                                 newfile.unlink()
