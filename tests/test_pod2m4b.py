@@ -814,6 +814,17 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 (lock / "pid").read_text(encoding="ascii"), "12345"
             )
 
+    def test_lock_with_unexpected_content_is_not_recovered(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lock = Path(directory) / "lock"
+            lock.mkdir()
+            (lock / "pid").write_text("987654", encoding="ascii")
+            protected = lock / "user-data"
+            protected.write_text("preserve", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "unexpected content"):
+                pod2m4b._pod2m4b_acquire_lock(lock)
+            self.assertEqual(protected.read_text(encoding="utf-8"), "preserve")
+
     def test_stale_partial_cleanup_removes_only_old_tool_owned_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -894,6 +905,9 @@ class LockAndOptionalNotesTests(unittest.TestCase):
             output_root = root / "output"
             state_root = root / "state"
             state_root.mkdir(parents=True)
+            existing_notes = output_root / "Show" / "Episode.txt"
+            existing_notes.parent.mkdir(parents=True)
+            existing_notes.write_text("user notes to preserve", encoding="utf-8")
             args = SimpleNamespace(
                 output=output_root, force=False, dry_run=False, no_txt=True
             )
@@ -930,7 +944,7 @@ class LockAndOptionalNotesTests(unittest.TestCase):
 
             self.assertEqual(result, "built")
             self.assertTrue((output_root / "Show" / "Episode.m4b").is_file())
-            self.assertFalse((output_root / "Show" / "Episode.txt").exists())
+            self.assertEqual(existing_notes.read_text(encoding="utf-8"), "user notes to preserve")
             self.assertEqual(source.read_bytes(), b"read-only-source")
             self.assertFalse((state_root / "lock").exists())
 
