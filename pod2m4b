@@ -68,6 +68,12 @@ def _pod2m4b_acquire_lock(lock):
     except FileExistsError:
         if lock.is_symlink():
             raise RuntimeError(f"lock is a symlink; refusing unsafe recovery: {lock}")
+        children = list(lock.iterdir())
+        if (len(children) != 1 or children[0].name != "pid"
+                or children[0].is_symlink() or not children[0].is_file()):
+            raise RuntimeError(
+                f"lock contains unexpected content; refusing recovery: {lock}"
+            )
         pid_file = lock / "pid"
         try:
             raw_pid = pid_file.read_text(encoding="ascii").strip()
