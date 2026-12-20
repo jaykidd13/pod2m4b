@@ -764,11 +764,18 @@ class MuxedChapterTimingTests(unittest.TestCase):
                 "Fixture show", [episode], 0
             )
             metadata.write_text(meta, encoding="utf-8")
+            work = root / "work"
+            work.mkdir()
+            extracted_cover = pod2m4b._pod2m4b_extract_attached_cover(
+                source, source_info, work
+            )
+            self.assertIsNotNone(extracted_cover)
             subprocess.run(
                 ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                  "-i", str(source), "-f", "ffmetadata", "-i", str(metadata),
-                 "-map", "0:a:0", "-map", "0:v?", "-map_metadata", "0",
-                 "-map_chapters", "1", "-metadata", "title=Fixture episode",
+                 "-i", str(extracted_cover), "-map", "0:a:0", "-map", "2:v:0",
+                 "-map_metadata", "0", "-map_chapters", "1",
+                 "-metadata", "title=Fixture episode",
                  "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
                  "-c:v", "copy", "-disposition:v:0", "attached_pic",
                  "-movflags", "+faststart", "-f", "ipod", str(output)],
