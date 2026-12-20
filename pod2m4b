@@ -150,6 +150,35 @@ def _pod2m4b_cleanup_stale_partials(directory, stem, max_age_seconds=86400):
     return removed
 
 
+def _pod2m4b_extract_attached_cover(source, source_info, work):
+    """Extract cover art to a standalone image before the M4B mux.
+
+    Some MP3 files expose attached artwork as a video-like stream with an
+    unreliable duration. Mapping that stream directly into the M4B can
+    interfere with chapter muxing on some FFmpeg builds. Re-mux the image as
+    a separate still-image input instead.
+    """
+    attached = [
+        stream for stream in source_info.get("streams", [])
+        if stream.get("codec_type") == "video"
+        and stream.get("disposition", {}).get("attached_pic")
+    ]
+    if not attached:
+        return None
+    stream_index = attached[0].get("index")
+    if stream_index is None:
+        raise RuntimeError("attached cover stream has no ffprobe index")
+    cover = Path(work) / "cover.jpg"
+    run([
+        "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+        "-i", source, "-map", f"0:{stream_index}",
+        "-frames:v", "1", "-q:v", "3", cover,
+    ])
+    if not cover.is_file() or cover.stat().st_size == 0:
+        raise RuntimeError("could not extract attached Podcast Addict cover art")
+    return cover
+
+
 def _pod2m4b_write_notes_if_missing(path, content):
     """Restore a missing companion TXT without replacing an existing file."""
     path = Path(path)
@@ -763,18 +792,30 @@ def _pod2m4b_build_episode(
             tmpnotes = Path(name)
             tmpnotes.write_text(note_blob, encoding="utf-8")
 
+        source_info = episode.get("info")
+        cover = (
+            _pod2m4b_extract_attached_cover(episode["path"], source_info, work)
+            if source_info else None
+        )
         cmd = [
             "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
             "-i", episode["path"],
             "-f", "ffmetadata", "-i", work / "chapters.ffmeta",
-            "-map", "0:a:0", "-map", "0:v?",
+        ]
+        if cover is not None:
+            cmd += ["-i", cover]
+        cmd += ["-map", "0:a:0"]
+        if cover is not None:
+            cmd += ["-map", "2:v:0"]
+        cmd += [
             "-map_metadata", "0", "-map_chapters", "1",
             "-metadata", f"title={episode['title']}",
             "-metadata", f"album={show}",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
-            "-c:v", "copy", "-disposition:v:0", "attached_pic",
-            "-movflags", "+faststart", "-f", "ipod", tmpout,
         ]
+        if cover is not None:
+            cmd += ["-c:v", "copy", "-disposition:v:0", "attached_pic"]
+        cmd += ["-movflags", "+faststart", "-f", "ipod", tmpout]
         run(cmd)
 
         check = probe(tmpout)
