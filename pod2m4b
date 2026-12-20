@@ -59,6 +59,66 @@ def _pod2m4b_validate_chapters(actual_chapters, expected_chapters, tolerance_ms=
             )
 
 
+def _pod2m4b_acquire_lock(lock):
+    """Acquire the run lock, recovering only a verifiably stale PID lock."""
+    lock = Path(lock)
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        lock.mkdir()
+    except FileExistsError:
+        if lock.is_symlink():
+            raise RuntimeError(f"lock is a symlink; refusing unsafe recovery: {lock}")
+        pid_file = lock / "pid"
+        try:
+            raw_pid = pid_file.read_text(encoding="ascii").strip()
+            pid = int(raw_pid)
+            if pid <= 1:
+                raise ValueError("PID must be greater than 1")
+        except (OSError, UnicodeError, ValueError) as exc:
+            raise RuntimeError(
+                f"lock exists but its owner cannot be verified: {lock}; "
+                "inspect it manually before removing it"
+            ) from exc
+
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            stale = lock.with_name(
+                f"{lock.name}.stale-{pid}-{os.getpid()}"
+            )
+            try:
+                lock.rename(stale)
+            except OSError as exc:
+                raise RuntimeError(
+                    f"stale lock changed during recovery; retry safely: {lock}"
+                ) from exc
+            shutil.rmtree(stale)
+            try:
+                lock.mkdir()
+            except FileExistsError as exc:
+                raise RuntimeError(
+                    f"another process acquired the lock during recovery: {lock}"
+                ) from exc
+        except PermissionError:
+            raise RuntimeError(
+                f"lock is owned by a live or inaccessible process (pid {pid}): {lock}"
+            )
+        else:
+            raise RuntimeError(
+                f"lock is owned by an active process (pid {pid}): {lock}"
+            )
+
+    try:
+        (lock / "pid").write_text(str(os.getpid()), encoding="ascii")
+    except Exception:
+        try:
+            (lock / "pid").unlink()
+            lock.rmdir()
+        except OSError:
+            pass
+        raise
+
+
 def duration_ms(info):
     return round(float(info['format']['duration'])*1000)
 
@@ -317,10 +377,7 @@ def _pod2m4b_single(args):
     args.output.mkdir(parents=True, exist_ok=True)
     STATE.mkdir(parents=True, exist_ok=True)
     lock = STATE / "lock"
-    try:
-        lock.mkdir()
-    except FileExistsError:
-        raise RuntimeError(f"lock exists: {lock}; verify no run is active")
+    _pod2m4b_acquire_lock(lock)
 
     work = None
     tmpout = None
@@ -559,7 +616,8 @@ def _pod2m4b_build_episode(
     )
     output = show_dir / (stem + ".m4b")
     notes_out = show_dir / (stem + ".txt")
-    if (output.exists() or notes_out.exists()) and not args.force:
+    no_txt = getattr(args, "no_txt", False)
+    if (output.exists() or (notes_out.exists() and not no_txt)) and not args.force:
         print(f"SKIP_EXISTS: {output}")
         return "skipped"
 
@@ -597,7 +655,8 @@ def _pod2m4b_build_episode(
     print(f"OUTPUT: {output}")
     if args.dry_run:
         print(f"WOULD_CREATE: {output}")
-        print(f"WOULD_CREATE: {notes_out}")
+        if not getattr(args, "no_txt", False):
+            print(f"WOULD_CREATE: {notes_out}")
         return "dry-run"
 
     work = Path(tempfile.mkdtemp(prefix="pod2m4b.episode.", dir=str(STATE)))
@@ -610,12 +669,13 @@ def _pod2m4b_build_episode(
         )
         os.close(fd)
         tmpout = Path(name)
-        fd, name = tempfile.mkstemp(
-            prefix="." + stem + ".", suffix=".partial.txt", dir=str(show_dir)
-        )
-        os.close(fd)
-        tmpnotes = Path(name)
-        Path(tmpnotes).write_text(note_blob, encoding="utf-8")
+        if not no_txt:
+            fd, name = tempfile.mkstemp(
+                prefix="." + stem + ".", suffix=".partial.txt", dir=str(show_dir)
+            )
+            os.close(fd)
+            tmpnotes = Path(name)
+            tmpnotes.write_text(note_blob, encoding="utf-8")
 
         cmd = [
             "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
@@ -659,7 +719,8 @@ def _pod2m4b_build_episode(
         published = []
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         try:
-            for old in (output, notes_out):
+            publish_paths = [output] + ([] if no_txt else [notes_out])
+            for old in publish_paths:
                 if old.exists():
                     if not args.force:
                         raise RuntimeError(
@@ -673,9 +734,10 @@ def _pod2m4b_build_episode(
             os.rename(tmpout, output)
             published.append(output)
             tmpout = None
-            os.rename(tmpnotes, notes_out)
-            published.append(notes_out)
-            tmpnotes = None
+            if tmpnotes is not None:
+                os.rename(tmpnotes, notes_out)
+                published.append(notes_out)
+                tmpnotes = None
         except Exception:
             for path in published:
                 try:
@@ -706,6 +768,7 @@ def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--dry-run',action='store_true')
     ap.add_argument('--force',action='store_true')
+    ap.add_argument('--no-txt', action='store_true', help='do not write companion episode TXT files')
     ap.add_argument('--combine-show', action='store_true', help='legacy mode: combine all episodes in each show into one M4B')
     ap.add_argument('--show',help='process only this exact show-folder name')
     ap.add_argument('--source',type=Path,default=SRC)
@@ -732,12 +795,7 @@ def main():
         args.output.mkdir(parents=True,exist_ok=True)
         STATE.mkdir(parents=True,exist_ok=True)
         lock=STATE/'lock'
-        try:
-            lock.mkdir()
-        except FileExistsError:
-            raise RuntimeError(
-                f'lock exists: {lock}; verify no run is active before removing it')
-        (lock/'pid').write_text(str(os.getpid()))
+        _pod2m4b_acquire_lock(lock)
 
     built=skipped=failed=shows=0
     source_dirs = sorted(p for p in args.source.iterdir() if p.is_dir())
