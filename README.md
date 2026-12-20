@@ -73,9 +73,37 @@ episode-first default.
 
 Safety remains unchanged: source downloads are read-only, existing outputs are
 not overwritten unless `--force` is supplied, and each new M4B is checked for
-one audio stream, expected chapter count, duration, and full audio decode before
-publication. Forced replacement keeps timestamped backups and rolls back if
-publishing the M4B and notes file fails.
+one audio stream, expected chapter count, actual chapter start/end boundaries,
+duration, and full audio decode before publication. Chapter boundaries are
+compared with a one-second tolerance; a file with collapsed or shifted chapters
+is rejected before publication.
+
+Companion TXT files are written by default when embedded or external notes are
+available. Empty TXT files are omitted. Use `--no-txt` to suppress companion
+TXT output even when notes are present; this does not remove or replace an
+existing TXT file. The M4B conversion and chapter metadata are still produced.
+
+The converter also retains source metadata in the M4B where the input format
+and FFmpeg muxer support it. Player support for fields such as Podcast Addict's
+`lyrics-eng` is inconsistent, so the companion TXT is the portable notes
+fallback when notes are available.
+
+The batch lock records its owner PID. A lock is recovered only when its recorded
+process is verifiably gone; missing or unverifiable lock ownership is left for
+manual inspection. Clearly named partial files older than 24 hours are eligible
+for cleanup after the converter has acquired its lock. Other files are never
+removed as part of recovery. Existing M4Bs are checked for stream, duration,
+chapter boundaries, and full audio decode before being treated as completed
+resume skips.
+
+Forced replacement keeps timestamped backups and rolls back if publishing the
+M4B and notes file fails.
+
+To omit companion TXT output:
+
+```sh
+python pod2m4b --no-txt
+```
 
 A dry run can preview the default episode-first output without converting audio:
 

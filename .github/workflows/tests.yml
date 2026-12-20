@@ -2,7 +2,7 @@ name: Python regression tests
 
 on:
   push:
-    branches: [main, "test/**", "feat/**"]
+    branches: [main, "test/**", "feat/**", "fix/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -24,6 +24,10 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Install FFmpeg for muxer integration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
       - name: Compile source and tests
         run: python -m compileall -q pod2m4b tests
       - name: Run regression tests
