@@ -34,7 +34,7 @@ not a timestamp
 """
         self.assertEqual(
             pod2m4b.timestamp_items(notes, 100),
-            [(1500, "Opening"), (62000, "Second section")],
+            [(1500, "Opening"), (62000, "Second section"), (0, "At zero")],
         )
 
     def test_timestamp_items_parses_parenthesized_html_description_markers(self):
@@ -47,7 +47,8 @@ not a timestamp
 <p>(01:23:40) Outro</p>"""
         self.assertEqual(
             pod2m4b.timestamp_items(notes, 5326.8),
-            [(1388000, "This week’s song"),
+            [(0, "Intro"),
+             (1388000, "This week’s song"),
              (1661000, "Andy Samberg and Co.’s early internet videos"),
              (1912000, "Lazy Sunday"),
              (2797000, "Three steps"),
@@ -64,7 +65,8 @@ not a timestamp
         )
         self.assertEqual(
             pod2m4b.timestamp_items(notes, 5893.9),
-            [(265000, "Ep 65: Jiu Jitsu"),
+            [(0, "Ep 106: American Ninja"),
+             (265000, "Ep 65: Jiu Jitsu"),
              (451000, "Ep 45: Catwoman"),
              (641000, "Ep 121: The Five Heartbeats")],
         )
@@ -102,7 +104,7 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(links, [])
         self.assertEqual(
             pod2m4b.timestamp_items(notes[0][1], 120),
-            [(75000, "Main discussion")],
+            [(0, "Intro"), (75000, "Main discussion")],
         )
 
     def test_real_60_songs_lyrics_eng_html_yields_six_subchapters(self):
@@ -121,8 +123,11 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(links, [])
         self.assertEqual(len(notes), 1)
         chapters = pod2m4b.timestamp_items(notes[0][1], 5326.785)
-        self.assertEqual(len(chapters), 6)
+        self.assertEqual(len(chapters), 7)
         self.assertEqual(chapters[0], (
+            0, "Intro: Watching ‘SNL’ in the middle of the night",
+        ))
+        self.assertEqual(chapters[1], (
             1388000,
             "This week’s song: “Dick in a Box” by The Lonely Island and Justin Timberlake",
         ))
@@ -157,14 +162,15 @@ class MetadataTests(unittest.TestCase):
         notes, links = pod2m4b.extract_notes({"lyrics-eng": html})
         self.assertEqual(links, [])
         chapters = pod2m4b.timestamp_items(notes[0][1], 6000)
-        self.assertEqual(len(chapters), 28)
-        self.assertEqual(chapters[0], (265000, "Ep 65: Jiu Jitsu"))
+        self.assertEqual(len(chapters), 29)
+        self.assertEqual(chapters[0], (0, "Ep 106: American Ninja"))
+        self.assertEqual(chapters[1], (265000, "Ep 65: Jiu Jitsu"))
         self.assertEqual(chapters[-1], (5577000, "Ep 133: Taxi"))
 
     def test_ffmeta_text_builds_episode_and_subchapter_boundaries(self):
         episodes = [
             {"title": "Episode One", "duration_ms": 10000,
-             "subchapters": [(2000, "First segment")]},
+             "subchapters": [(0, "Opening intro"), (2000, "First segment")]},
             {"title": "Episode Two", "duration_ms": 8000,
              "subchapters": [(3000, "Second segment")]},
         ]
@@ -173,7 +179,7 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(total_ms, 20000)
         self.assertEqual(
             [(start, title) for start, _end, title in chapters],
-            [(0, "Episode One"), (2000, "First segment"),
+            [(0, "Opening intro"), (2000, "First segment"),
              (12000, "Episode Two"), (15000, "Second segment")],
         )
         self.assertEqual(chapters[-1][1], total_ms)
