@@ -846,7 +846,7 @@ class LockAndOptionalNotesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             lock = Path(directory) / "lock"
             lock.mkdir()
-            with self.assertRaisesRegex(RuntimeError, "cannot be verified"):
+            with self.assertRaisesRegex(RuntimeError, "unexpected content"):
                 pod2m4b._pod2m4b_acquire_lock(lock)
             self.assertTrue(lock.is_dir())
 
