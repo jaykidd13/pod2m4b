@@ -789,6 +789,23 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 (lock / "pid").read_text(encoding="ascii"), "12345"
             )
 
+    def test_stale_partial_cleanup_removes_only_old_tool_owned_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stale = root / ".Episode.abc.partial.m4b"
+            fresh = root / ".Episode.def.partial.txt"
+            unrelated = root / ".Other.abc.partial.m4b"
+            stale.write_bytes(b"stale")
+            fresh.write_bytes(b"fresh")
+            unrelated.write_bytes(b"unrelated")
+            old_time = __import__("time").time() - 90000
+            __import__("os").utime(stale, (old_time, old_time))
+            removed = pod2m4b._pod2m4b_cleanup_stale_partials(root, "Episode")
+            self.assertEqual(removed, 1)
+            self.assertFalse(stale.exists())
+            self.assertTrue(fresh.exists())
+            self.assertTrue(unrelated.exists())
+
     def test_unverifiable_lock_is_not_removed(self):
         with tempfile.TemporaryDirectory() as directory:
             lock = Path(directory) / "lock"
