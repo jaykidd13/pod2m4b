@@ -741,7 +741,7 @@ def _pod2m4b_build_episode(
     print(f"OUTPUT: {output}")
     if args.dry_run:
         print(f"WOULD_CREATE: {output}")
-        if write_txt:
+        if should_write_txt:
             print(f"WOULD_CREATE: {notes_out}")
         return "dry-run"
 
