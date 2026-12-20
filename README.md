@@ -83,6 +83,11 @@ available. Empty TXT files are omitted. Use `--no-txt` to suppress companion
 TXT output even when notes are present; this does not remove or replace an
 existing TXT file. The M4B conversion and chapter metadata are still produced.
 
+The converter also retains source metadata in the M4B where the input format
+and FFmpeg muxer support it. Player support for fields such as Podcast Addict's
+`lyrics-eng` is inconsistent, so the companion TXT is the portable notes
+fallback when notes are available.
+
 The batch lock records its owner PID. A lock is recovered only when its recorded
 process is verifiably gone; missing or unverifiable lock ownership is left for
 manual inspection. Clearly named partial files older than 24 hours are eligible
