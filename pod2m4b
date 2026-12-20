@@ -617,9 +617,6 @@ def _pod2m4b_build_episode(
     output = show_dir / (stem + ".m4b")
     notes_out = show_dir / (stem + ".txt")
     no_txt = getattr(args, "no_txt", False)
-    if (output.exists() or (notes_out.exists() and write_txt)) and not args.force:
-        print(f"SKIP_EXISTS: {output}")
-        return "skipped"
 
     html_paths = [
         notes_root / _pod2m4b_safe_stem(show) / (episode["path"].stem + ".html"),
@@ -640,6 +637,9 @@ def _pod2m4b_build_episode(
         episode, html_paths, sidecar
     )
     write_txt = not no_txt and bool(note_blob.strip())
+    if (output.exists() or (notes_out.exists() and write_txt)) and not args.force:
+        print(f"SKIP_EXISTS: {output}")
+        return "skipped"
     note_blob = (
         f"{show}\n{episode['title']}\n"
         f"Source: {episode['path'].name}\n"
