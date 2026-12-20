@@ -3,11 +3,14 @@
 A Termux/Android Python utility for building audiobook-style M4B files
 from Podcast Addict downloads.
 
-## Migration status
+## Release status
 
-This repository begins with a preserved copy of the existing installed
-implementation. The production executable on the Android device is not
-modified by this migration.
+The episode-first converter and reliability improvements are merged into
+`main`. The production Termux executable was updated on 2026-12-20 and
+verified against the released source blob
+`d090c1616ca0d113503cc137e57686d80d0030ad`. The previous executable was
+backed up before installation. The installed CLI help check passed and all
+46 post-install unit tests passed.
 
 ## Runtime
 
@@ -28,13 +31,9 @@ Review and parameterize paths in a later, separately tested change.
 Do not commit podcast downloads, audiobook media, personal inventories,
 credentials, or private device data.
 
-The initial source is preserved as migrated. Refactoring and behavior
-changes should be made in separate branches with regression tests.
+## Chapter-first conversion (released)
 
-
-## Chapter-first conversion (current development branch)
-
-The default conversion mode now creates **one M4B per episode**, grouped into
+The default conversion mode creates **one M4B per episode**, grouped into
 one folder per show:
 
 ```text
@@ -48,10 +47,12 @@ AUDIOS/
 
 This keeps every episode's timestamp markers on that episode's own timeline.
 Timestamped headings found in embedded description/comment/synopsis/summary
-metadata and external HTML show notes are converted into M4B chapters. External
-episode FFmetadata sidecars can contribute additional chapter entries; their
+metadata and external HTML show notes are converted into M4B chapters. Podcast
+Addict's `lyrics-eng` metadata is supported, including the timestamp formats
+verified with the 60 Songs and Cinephobe acceptance samples. External episode
+FFmetadata sidecars can contribute additional chapter entries; their
 timestamps are merged with timestamp markers from show notes. The companion
-text file retains the embedded notes, extracted HTML text, and links.
+text file retains embedded notes, extracted HTML text, and links.
 
 External HTML note lookup supports:
 - `AUDIOS/Podcast-Notes/Show Name.html` (used when the show folder has one episode)
@@ -110,4 +111,3 @@ A dry run can preview the default episode-first output without converting audio:
 ```sh
 python pod2m4b --dry-run
 ```
-
