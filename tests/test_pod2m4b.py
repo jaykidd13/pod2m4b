@@ -721,18 +721,36 @@ class MuxedChapterTimingTests(unittest.TestCase):
     def test_real_ffmpeg_m4b_mux_preserves_multiple_chapter_boundaries(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            source = root / "source.wav"
+            source_audio = root / "source-audio.mp3"
+            cover = root / "cover.jpg"
+            source = root / "source-with-art.mp3"
             metadata = root / "chapters.ffmeta"
             output = root / "output.m4b"
             subprocess.run(
                 ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
                  "-f", "lavfi", "-i", "sine=frequency=440:duration=12",
-                 "-c:a", "pcm_s16le", str(source)],
+                 "-c:a", "libmp3lame", "-q:a", "5", str(source_audio)],
                 check=True, capture_output=True, text=True,
             )
+            subprocess.run(
+                ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
+                 "-f", "lavfi", "-i", "color=c=red:s=64x64",
+                 "-frames:v", "1", str(cover)],
+                check=True, capture_output=True, text=True,
+            )
+            subprocess.run(
+                ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                 "-i", str(source_audio), "-i", str(cover),
+                 "-map", "0:a:0", "-map", "1:v:0", "-c:a", "copy",
+                 "-c:v", "copy", "-disposition:v:0", "attached_pic",
+                 "-id3v2_version", "3", str(source)],
+                check=True, capture_output=True, text=True,
+            )
+            source_info = pod2m4b.probe(source)
+            source_duration_ms = pod2m4b.duration_ms(source_info)
             episode = {
                 "title": "Fixture episode",
-                "duration_ms": 12000,
+                "duration_ms": source_duration_ms,
                 "subchapters": [
                     (1388, "Chapter two"),
                     (1661, "Chapter three"),
@@ -749,17 +767,22 @@ class MuxedChapterTimingTests(unittest.TestCase):
             subprocess.run(
                 ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                  "-i", str(source), "-f", "ffmetadata", "-i", str(metadata),
-                 "-map", "0:a:0", "-map_chapters", "1",
+                 "-map", "0:a:0", "-map", "0:v?", "-map_metadata", "0",
+                 "-map_chapters", "1", "-metadata", "title=Fixture episode",
                  "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+                 "-c:v", "copy", "-disposition:v:0", "attached_pic",
                  "-movflags", "+faststart", "-f", "ipod", str(output)],
                 check=True, capture_output=True, text=True,
             )
             actual = pod2m4b.probe(output)
             self.assertEqual(pod2m4b.duration_ms(actual), total_ms)
+            self.assertEqual(
+                sum(s.get("codec_type") == "video" for s in actual.get("streams", [])),
+                1,
+            )
             pod2m4b._pod2m4b_validate_chapters(
                 actual.get("chapters", []), expected
             )
-
 
 
 
