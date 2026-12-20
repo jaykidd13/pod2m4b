@@ -305,7 +305,7 @@ def timestamp_items(note_text,duration):
             sec=ts_seconds(m.group('t'))
         except (ValueError,IndexError):
             continue
-        if 0 < sec < duration-0.25:
+        if 0 <= sec < duration-0.25:
             label=m.group('label').strip()
             if label:
                 found.append((round(sec*1000),label))
@@ -329,7 +329,11 @@ def ffmeta_text(show,episodes,gap_ms):
     starts=[]
     for i,e in enumerate(episodes):
         start=pos
-        starts.append((start,e['title']))
+        opening_title = next(
+            (label for rel, label in e['subchapters'] if rel == 0),
+            e['title'],
+        )
+        starts.append((start, opening_title))
         for rel,label in e['subchapters']:
             if 0 < rel < e['duration_ms']:
                 starts.append((start+rel,label))
