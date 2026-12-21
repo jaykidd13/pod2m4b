@@ -1421,9 +1421,15 @@ def _pod2m4b_preview_rss_matches(feed_url, episode_titles, timeout=20,
                 for _event, element in parser.read_events():
                     if element.tag.rsplit("}", 1)[-1].split(":")[-1].casefold() in ("item", "entry"):
                         fields = {}
+                        has_chapters = False
                         for child in element:
                             name = child.tag.rsplit("}", 1)[-1].split(":")[-1].casefold()
                             value = "".join(child.itertext()).strip()
+                            if name == "chapters":
+                                chapter_url = str(child.attrib.get("url") or "").strip()
+                                chapter_type = str(child.attrib.get("type") or "").casefold()
+                                has_chapters = bool(chapter_url and
+                                    (not chapter_type or "json" in chapter_type))
                             if value and name not in fields:
                                 fields[name] = value
                         normalized = " ".join(fields.get("title", "").split()).casefold()
@@ -1432,7 +1438,8 @@ def _pod2m4b_preview_rss_matches(feed_url, episode_titles, timeout=20,
                                 "title": fields.get("title", ""),
                                 "has_notes": bool(next((fields[k].strip() for k in
                                     ("encoded", "description", "summary", "content")
-                                    if fields.get(k, "").strip()), "")),
+                                    if fields[k].strip()), "")),
+                                "has_chapters": has_chapters,
                             })
                         element.clear()
             except ET.ParseError as exc:
@@ -1494,8 +1501,8 @@ def _pod2m4b_rss_match_preview_from_audit(report_path, show_limit=2,
                     candidate["feed_url"], missing[show["show"]], timeout=timeout))
                 preview["status"] = (
                     "EXACT_TITLE_MATCH_REQUIRES_HUMAN_REVIEW"
-                    if any(item["has_notes"] for item in preview["matched"])
-                    else "EXACT_TITLE_MATCH_WITHOUT_NOTES"
+                    if any(item["has_notes"] or item.get("has_chapters") for item in preview["matched"])
+                    else "EXACT_TITLE_MATCH_WITHOUT_NOTES_OR_CHAPTERS"
                     if preview["matched"] else "NO_EXACT_TITLE_MATCH"
                 )
             except Exception as exc:
