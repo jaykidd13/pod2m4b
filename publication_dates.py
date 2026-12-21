@@ -125,27 +125,62 @@ def _fetch(url, *, headers=None, timeout=TIMEOUT, max_bytes=MAX_BYTES):
     return data
 
 
-def _rss_date_for_exact_title(feed_url, title):
+def _rss_date_for_exact_title(feed_url, title, *, guid="", enclosure_url=""):
+    """Resolve one RSS/Atom episode, preferring stable GUID/enclosure identity."""
     wanted = normalize_title(title)
+    wanted_guid = str(guid or "").strip()
+    wanted_enclosure = str(enclosure_url or "").strip()
     if not wanted:
         return None
     root = ET.fromstring(_fetch(feed_url, headers={"Accept": "application/rss+xml, application/atom+xml, application/xml"}))
-    matches = []
+    items = []
     for item in root.iter():
         if item.tag.rsplit("}", 1)[-1].casefold() not in ("item", "entry"):
             continue
         fields = {}
+        item_guid = ""
+        item_enclosure = ""
         for child in item:
             key = child.tag.rsplit("}", 1)[-1].casefold()
             fields.setdefault(key, "".join(child.itertext()).strip())
-        if normalize_title(fields.get("title")) != wanted:
-            continue
+            if key == "guid":
+                item_guid = "".join(child.itertext()).strip()
+            if key == "enclosure":
+                item_enclosure = child.attrib.get("url", "").strip()
+            if key == "link":
+                rel = child.attrib.get("rel", "alternate").casefold()
+                if rel == "enclosure" and child.attrib.get("href"):
+                    item_enclosure = child.attrib["href"].strip()
         raw = next((fields.get(k) for k in ("pubdate", "published", "date", "dc:date") if fields.get(k)), "")
         parsed = parse_full_date(raw)
         if parsed:
-            matches.append((parsed, raw))
+            items.append({
+                "date": parsed, "raw": raw, "title": fields.get("title", ""),
+                "guid": item_guid, "enclosure": item_enclosure,
+            })
+
+    # A supplied stable identifier takes precedence over title matching.
+    if wanted_guid:
+        identified = [item for item in items if item["guid"] == wanted_guid]
+        if len(identified) == 1:
+            item = identified[0]
+            return {"date": item["date"], "source": "rss", "raw": item["raw"],
+                    "url": feed_url, "match": "exact_guid"}
+        if len(identified) > 1:
+            return None
+    if wanted_enclosure:
+        identified = [item for item in items if item["enclosure"] == wanted_enclosure]
+        if len(identified) == 1:
+            item = identified[0]
+            return {"date": item["date"], "source": "rss", "raw": item["raw"],
+                    "url": feed_url, "match": "exact_enclosure"}
+        if len(identified) > 1:
+            return None
+
+    matches = [item for item in items if normalize_title(item["title"]) == wanted]
     if len(matches) == 1:
-        return {"date": matches[0][0], "source": "rss", "raw": matches[0][1],
+        item = matches[0]
+        return {"date": item["date"], "source": "rss", "raw": item["raw"],
                 "url": feed_url, "match": "unique_exact_title"}
     return None
 
@@ -300,7 +335,7 @@ def resolve_publication_date(*, tags, title, show):
     # Source 2: original RSS/Atom feed.
     for feed in feed_urls:
         try:
-            found = _rss_date_for_exact_title(feed, title)
+            found = _rss_date_for_exact_title(\n                feed, title, guid=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_guid", "episode_guid", "guid") if tags.get(k)), ""),\n                enclosure_url=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_url", "enclosure_url") if tags.get(k)), ""),\n            )
             if found:
                 return {**found, "status": "VERIFIED", "corroboration": evidence}
         except Exception:
@@ -351,7 +386,7 @@ def resolve_publication_date(*, tags, title, show):
     try:
         feed = _apple_feed_for_show(show)
         if feed and feed not in feed_urls:
-            found = _rss_date_for_exact_title(feed, title)
+            found = _rss_date_for_exact_title(\n                feed, title, guid=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_guid", "episode_guid", "guid") if tags.get(k)), ""),\n                enclosure_url=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_url", "enclosure_url") if tags.get(k)), ""),\n            )
             if found:
                 return {**found, "source": "apple_discovered_rss",
                         "status": "VERIFIED", "corroboration": evidence}
