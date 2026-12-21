@@ -1,0 +1,44 @@
+import importlib.machinery
+import importlib.util
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+LOADER = importlib.machinery.SourceFileLoader("pod2m4b_under_test", str(ROOT / "pod2m4b"))
+SPEC = importlib.util.spec_from_loader(LOADER.name, LOADER)
+POD2M4B = importlib.util.module_from_spec(SPEC)
+LOADER.exec_module(POD2M4B)
+
+
+class FilenameMetadataTests(unittest.TestCase):
+    def test_recovers_explicit_podcast_addict_download_date(self):
+        title, date_value = POD2M4B._pod2m4b_filename_metadata(
+            pathlib.Path("8196393_2026-04-12-200733_881480.mp3")
+        )
+        self.assertEqual(date_value, "2026-04-12")
+        self.assertEqual(title, "8196393_2026-04-12-200733")
+
+    def test_hides_opaque_default_mp3_identifier(self):
+        title, date_value = POD2M4B._pod2m4b_filename_metadata(
+            pathlib.Path(
+                "default_mp3_ywr3ahjkcgo_f3f222afd6072da88da91d17c34e35fd_31502059_881562.mp3"
+            )
+        )
+        self.assertEqual(title, "Episode")
+        self.assertEqual(date_value, "Unknown Date")
+
+    def test_strips_trailing_numeric_download_id_from_readable_title(self):
+        title, _date_value = POD2M4B._pod2m4b_filename_metadata(
+            pathlib.Path("Locked On SEC Episode 31502059_881562.mp3")
+        )
+        self.assertEqual(title, "Locked On SEC Episode 31502059")
+
+    def test_rejects_invalid_calendar_date(self):
+        _title, date_value = POD2M4B._pod2m4b_filename_metadata(
+            pathlib.Path("episode_2026-02-31-200733.mp3")
+        )
+        self.assertEqual(date_value, "Unknown Date")
+
+
+if __name__ == "__main__":
+    unittest.main()
