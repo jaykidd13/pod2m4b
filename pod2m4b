@@ -331,7 +331,7 @@ def timestamp_items(note_text,duration):
     return sorted(found, key=lambda item: item[0])
 
 def esc(value):
-    return (str(value).replace('\\','\\\\').replace('=','\\=')
+    return (str(value).replace('\\','\\').replace('=','\\=')
             .replace(';','\\;').replace('#','\\#')
             .replace('\r',' ').replace('\n',' '))
 
