@@ -680,8 +680,8 @@ class EpisodeFirstChapterTests(unittest.TestCase):
             "Same title", Path("episode.m4a"), True
         )
         self.assertNotEqual(mp3, m4a)
-        self.assertIn("episode.mp3", mp3)
-        self.assertIn("episode.m4a", m4a)
+        self.assertRegex(mp3, r" - [0-9a-f]{10}$")
+        self.assertRegex(m4a, r" - [0-9a-f]{10}$")
 
     def test_duplicate_episode_suffix_survives_long_title_truncation(self):
         mp3 = pod2m4b._pod2m4b_episode_output_stem(
@@ -691,8 +691,8 @@ class EpisodeFirstChapterTests(unittest.TestCase):
             "Very long title " * 40, Path("episode.m4a"), True
         )
         self.assertNotEqual(mp3, m4a)
-        self.assertTrue(mp3.endswith("episode.mp3"))
-        self.assertTrue(m4a.endswith("episode.m4a"))
+        self.assertRegex(mp3, r" - [0-9a-f]{10}$")
+        self.assertRegex(m4a, r" - [0-9a-f]{10}$")
         self.assertLessEqual(len(mp3.encode("utf-8")), 220)
         self.assertLessEqual(len(m4a.encode("utf-8")), 220)
 
@@ -776,7 +776,11 @@ class MultiShowPipelineTests(unittest.TestCase):
             )
             for show in ("Show Alpha", "Show Beta"):
                 for index in (1, 2):
-                    stem = f"Unknown Date - {show} - episode-{index:02d}"
+                    episode_path = source_root / show / f"episode-{index:02d}.mp3"
+                    download_date = pod2m4b._pod2m4b_download_date(
+                        episode_path, episode_path.stat().st_mtime
+                    )[0]
+                    stem = f"{download_date} - {show} - episode-{index:02d}"
                     self.assertTrue(
                         (output_root / show / f"{stem}.m4b").is_file()
                     )
@@ -923,8 +927,11 @@ class LockAndOptionalNotesTests(unittest.TestCase):
             lock = Path(directory) / "lock"
             lock.mkdir()
             (lock / "pid").write_text("12345", encoding="ascii")
-            with patch.object(pod2m4b.os, "kill", return_value=None):
-                with self.assertRaisesRegex(RuntimeError, "active process"):
+            with (
+                patch.object(pod2m4b.os, "kill", return_value=None),
+                patch.object(Path, "read_bytes", return_value=b"python pod2m4b --run"),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "active.*process"):
                     pod2m4b._pod2m4b_acquire_lock(lock)
             self.assertEqual(
                 (lock / "pid").read_text(encoding="ascii"), "12345"
@@ -1217,18 +1224,18 @@ class DateFirstFilenameTests(unittest.TestCase):
         self.assertEqual(source, "embedded:date")
         stem = pod2m4b._pod2m4b_episode_output_stem(
             "Championship Preview", Path("/podcasts/Cover 3/episode.mp3"),
-            False, show="Cover 3", publication_date=date,
+            False, show="Cover 3", download_date="2026-12-21",
         )
-        self.assertEqual(stem, "2026-12-20 - Cover 3 - Championship Preview")
+        self.assertEqual(stem, "2026-12-21 - Cover 3 - Championship Preview")
 
-    def test_missing_publication_date_is_explicit_not_download_mtime(self):
+    def test_missing_publication_date_stays_unknown_and_download_date_is_omitted(self):
         date, source = pod2m4b._pod2m4b_publication_date({})
         self.assertEqual((date, source), ("Unknown Date", "unavailable"))
         stem = pod2m4b._pod2m4b_episode_output_stem(
             "Episode", Path("/podcasts/Show/episode.mp3"), False,
-            show="Show", publication_date=date,
+            show="Show", download_date="Unknown Date",
         )
-        self.assertEqual(stem, "Unknown Date - Show - Episode")
+        self.assertEqual(stem, "Show - Episode")
 
     def test_year_only_metadata_is_not_fabricated_into_january_first(self):
         self.assertEqual(
@@ -1249,11 +1256,12 @@ class DateFirstFilenameTests(unittest.TestCase):
     def test_filename_sanitizes_components_and_disambiguates_duplicates(self):
         stem = pod2m4b._pod2m4b_episode_output_stem(
             "A/B: Episode", Path("/podcasts/Show/a-b.mp3"), True,
-            show="Show? Name", publication_date="2026-12-20",
+            show="Show? Name", download_date="2026-12-20",
         )
         self.assertNotIn("/", stem)
         self.assertNotIn(":", stem)
-        self.assertIn("2026-12-20 - Show_ Name - A_B_ Episode - a-b.mp3", stem)
+        self.assertTrue(stem.startswith("2026-12-20 - Show_ Name - A_B_ Episode - "))
+        self.assertRegex(stem, r" - [0-9a-f]{10}$")
 
 
 class DownloadOrderTests(unittest.TestCase):
