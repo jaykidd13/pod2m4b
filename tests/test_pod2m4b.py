@@ -1105,5 +1105,59 @@ class DownloadOrderTests(unittest.TestCase):
                 [("Alpha", "same-a.mp3"), ("Zulu", "same-b.mp3")],
             )
 
+
+    def test_main_processes_real_multi_show_queue_newest_first(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_root = root / "source"
+            output_root = root / "output"
+            state_root = root / "state"
+            state_root.mkdir()
+            paths = []
+            for show, filename, timestamp in (
+                ("Zulu Show", "older.mp3", 100),
+                ("Alpha Show", "newest.mp3", 300),
+                ("Bravo Show", "middle.mp3", 200),
+            ):
+                folder = source_root / show
+                folder.mkdir(parents=True, exist_ok=True)
+                path = folder / filename
+                path.write_bytes(b"fixture")
+                os.utime(path, (timestamp, timestamp))
+                paths.append(path)
+
+            source_info = {
+                "format": {"duration": "10.0", "tags": {}},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [],
+            }
+            processed = []
+            args = [
+                "pod2m4b", "--dry-run", "--source", str(source_root),
+                "--output", str(output_root),
+            ]
+            def fake_build(_args, show, episode, *_pos, **_kwargs):
+                processed.append((show, episode["path"].name))
+                return "dry-run"
+
+            with (
+                patch.object(pod2m4b, "probe", return_value=source_info),
+                patch.object(pod2m4b, "_pod2m4b_build_episode", side_effect=fake_build),
+                patch.object(pod2m4b, "STATE", state_root),
+                patch.object(sys, "argv", args),
+                redirect_stdout(io.StringIO()),
+            ):
+                result = pod2m4b.main()
+
+            self.assertEqual(result, 0)
+            self.assertEqual(
+                processed,
+                [
+                    ("Alpha Show", "newest.mp3"),
+                    ("Bravo Show", "middle.mp3"),
+                    ("Zulu Show", "older.mp3"),
+                ],
+            )
+
 if __name__ == "__main__":
     unittest.main()
