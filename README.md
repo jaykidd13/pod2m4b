@@ -52,8 +52,12 @@ modification timestamp (the available local download-time proxy), not podcast
 publication dates or alphabetical show order. Equal timestamps use show and
 filename as deterministic tie-breakers. If files were copied or restored in a
 way that reset their modification times, the order may reflect that copy time.
-The legacy `--combine-show` mode remains grouped by show and orders episodes
-within each compilation by its existing metadata-date behavior.
+The legacy `--combine-show` mode remains grouped by show, but now orders
+episodes newest-download-first within each compilation and processes show
+compilations by the newest source download in each show. The scan reports each
+show as it is inspected. Probe failures are counted in the final failure
+summary and produce a nonzero exit status rather than being silently treated
+as a clean run.
 Timestamped headings found in embedded description/comment/synopsis/summary
 metadata and external HTML show notes are converted into M4B chapters. Podcast
 Addict's `lyrics-eng` metadata is supported, including the timestamp formats
