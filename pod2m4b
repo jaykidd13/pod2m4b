@@ -660,22 +660,26 @@ def _pod2m4b_show_output_name(show, collision=False):
 
 
 def _pod2m4b_publication_date(tags):
-    """Return a trustworthy embedded publication date, never a download date."""
+    """Return a complete embedded publication date; never invent month/day."""
     keys = ("date", "originaldate", "releasedate", "creation_time", "year")
     for key in keys:
         raw = str(tags.get(key, "")).strip()
         if not raw:
             continue
-        match = re.search(r"(?<!\d)(20\d{2}|19\d{2})(?:[-/]?(\d{2})(?:[-/]?(\d{2}))?)?", raw)
+        # A year or year-month is not a complete publication date. Do not
+        # silently turn partial metadata into January 1 for filenames.
+        match = re.search(
+            r"(?<!\d)(20\d{2}|19\d{2})[-/]?(\d{2})[-/]?(\d{2})(?!\d)",
+            raw,
+        )
         if not match:
             continue
-        year, month, day = int(match.group(1)), int(match.group(2) or 1), int(match.group(3) or 1)
+        year, month, day = map(int, match.groups())
         try:
             return dt.date(year, month, day).isoformat(), "embedded:" + key
         except ValueError:
             continue
     return "Unknown Date", "unavailable"
-
 
 def _pod2m4b_episode_output_stem(title, source_path, duplicate_title,
                                   show=None, publication_date=None):
@@ -1145,13 +1149,16 @@ def _pod2m4b_audit(args):
                 raise RuntimeError("no audio stream found")
             tags = tagmap(info)
             row["title"] = tags.get("title") or path.stem
-            row["date"] = dt.datetime.fromtimestamp(
-                parse_date(tags, path)
-            ).astimezone().date().isoformat()
-            date_keys = ("date", "year", "releasedate", "originaldate", "creation_time")
-            row["date_source"] = next(
-                (key for key in date_keys if tags.get(key)), "file_mtime_fallback"
+            row["date"], row["date_source"] = _pod2m4b_publication_date(tags)
+            row["date_raw"] = next(
+                (str(tags[key]).strip() for key in
+                 ("date", "originaldate", "releasedate", "creation_time", "year")
+                 if tags.get(key)), ""
             )
+            if row["date"] == "Unknown Date":
+                row["suggestions"].append(
+                    "Publication date is missing or incomplete; verify before naming."
+                )
             row["duration_seconds"] = round(duration_ms(info) / 1000, 3)
             row["audio_streams"] = len(audio)
             row["audio"] = [{
@@ -1194,8 +1201,6 @@ def _pod2m4b_audit(args):
                 row["suggestions"].append("Review timestamp warnings before conversion.")
             else:
                 row["status"] = "READY"
-            if row["date_source"] == "file_mtime_fallback":
-                row["suggestions"].append("Verify publication date; displayed date uses file modification time.")
         except Exception as exc:
             row["issues"].append(str(exc))
             row["status"] = "INVALID_SOURCE"
