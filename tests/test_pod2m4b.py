@@ -340,7 +340,7 @@ class MetadataTests(unittest.TestCase):
 
     def test_ffmeta_text_builds_episode_and_subchapter_boundaries(self):
         episodes = [
-            {"title": "Episode One", "duration_ms": 10000,
+            {"title": "Episode One", "duration_ms": 10000, "publication_date": "2026-12-21",
              "subchapters": [(0, "Opening intro"), (2000, "First segment")]},
             {"title": "Episode Two", "duration_ms": 8000,
              "subchapters": [(3000, "Second segment")]},
@@ -356,7 +356,7 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(chapters[-1][1], total_ms)
 
     def test_ffmeta_text_embeds_global_show_notes_metadata(self):
-        episode = {"title": "Episode", "duration_ms": 10000,
+        episode = {"title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
                    "subchapters": []}
         meta, _chapters, _total = pod2m4b.ffmeta_text(
             "Show", [episode], 0,
@@ -480,12 +480,12 @@ class SingleModeExecutionTests(unittest.TestCase):
             dry_run=False,
         )
         self.info = {
-            "format": {"duration": "10.0", "tags": {"title": "Episode"}},
+            "format": {"duration": "10.0", "tags": {"title": "Episode", "date": "2026-12-21"}},
             "streams": [{"codec_type": "audio", "tags": {}}],
             "chapters": [],
         }
         self.valid_output_info = {
-            "format": {"duration": "10.0", "tags": {}},
+            "format": {"duration": "10.0", "tags": {"date": "2026-12-21"}},
             "streams": [{"codec_type": "audio", "tags": {}}],
             "chapters": [{"start_time": "0", "end_time": "10"}],
         }
@@ -538,7 +538,7 @@ class SingleModeExecutionTests(unittest.TestCase):
     def test_single_mode_rejects_invalid_structure_before_decode_or_publish(self):
         commands = []
         invalid_output = {
-            "format": {"duration": "10.0", "tags": {}},
+            "format": {"duration": "10.0", "tags": {"date": "2026-12-21"}},
             "streams": [{"codec_type": "audio", "tags": {}}],
             "chapters": [],
         }
@@ -680,7 +680,7 @@ class EpisodeFirstChapterTests(unittest.TestCase):
             episode = {
                 "path": source,
                 "title": "Episode",
-                "duration_ms": 10000,
+                "duration_ms": 10000, "publication_date": "2026-12-21",
                 "notes": "00:02 Intro",
             }
             args = SimpleNamespace(output=output, force=False, dry_run=True)
@@ -759,7 +759,7 @@ class MultiShowPipelineTests(unittest.TestCase):
                     originals[episode] = payload
 
             source_info = {
-                "format": {"duration": "10.0", "tags": {"title": "Episode"}},
+                "format": {"duration": "10.0", "tags": {"title": "Episode", "date": "2026-12-21"}},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [],
             }
@@ -773,7 +773,7 @@ class MultiShowPipelineTests(unittest.TestCase):
             }
 
             output_info = {
-                "format": {"duration": "10.0", "tags": {}},
+                "format": {"duration": "10.0", "tags": {"date": "2026-12-21"}},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [{"start_time": "0", "end_time": "10"}],
             }
@@ -1045,7 +1045,7 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 output=root / "output", force=False, dry_run=False, no_txt=False
             )
             episode = {
-                "path": source, "title": "Episode", "duration_ms": 10000,
+                "path": source, "title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
                 "notes": "Useful embedded notes", "subchapters": [],
             }
             valid_info = {
@@ -1094,7 +1094,7 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 output=root / "output", force=False, dry_run=False, no_txt=False
             )
             episode = {
-                "path": source, "title": "Episode", "duration_ms": 10000,
+                "path": source, "title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
                 "notes": "New notes", "subchapters": [],
             }
             valid_info = {
@@ -1142,7 +1142,7 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 output=output_root, force=False, dry_run=False, no_txt=False
             )
             episode = {
-                "path": source, "title": "Episode", "duration_ms": 10000,
+                "path": source, "title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
                 "notes": "", "subchapters": [],
             }
             valid_output_info = {
@@ -1195,7 +1195,7 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 output=output_root, force=False, dry_run=False, no_txt=True
             )
             episode = {
-                "path": source, "title": "Episode", "duration_ms": 10000,
+                "path": source, "title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
                 "notes": "[LYRICS-ENG]\\nUseful episode notes", "subchapters": [],
             }
             valid_output_info = {
@@ -1417,7 +1417,7 @@ class DownloadOrderTests(unittest.TestCase):
                 os.utime(path, (timestamp, timestamp))
 
             source_info = {
-                "format": {"duration": "10.0", "tags": {}},
+                "format": {"duration": "10.0", "tags": {"date": "2026-12-21"}},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [],
             }
@@ -1466,7 +1466,7 @@ class DownloadOrderTests(unittest.TestCase):
             os.utime(bad, (300, 300))
             os.utime(good, (200, 200))
             source_info = {
-                "format": {"duration": "10.0", "tags": {}},
+                "format": {"duration": "10.0", "tags": {"date": "2026-12-21"}},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [],
             }
