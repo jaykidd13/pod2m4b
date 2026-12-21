@@ -1497,7 +1497,7 @@ def _pod2m4b_rss_match_preview_from_audit(report_path, show_limit=2,
             preview = {"podcast_title": candidate.get("podcast_title", ""),
                        "feed_url": candidate["feed_url"],
                        "podcastaddict_search": "https://podcastaddict.com/",
-                       "podcastaddict_search_query": show[ "show" ]}
+                       "podcastaddict_search_queries": [show["show"], *missing[show["show"]]]}
             try:
                 preview.update(_pod2m4b_preview_rss_matches(
                     candidate["feed_url"], missing[show["show"]], timeout=timeout))
