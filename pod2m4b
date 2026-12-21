@@ -1677,15 +1677,15 @@ def _pod2m4b_rss_publication_date(fields):
             continue
         try:
             value = dt.datetime.fromisoformat(raw.replace("Z", "+00:00")).date()
-            return value.isoformat(), "rss:" + key
+            return value.isoformat(), "rss:" + key, raw
         except ValueError:
             pass
         try:
             value = parsedate_to_datetime(raw).date()
-            return value.isoformat(), "rss:" + key
+            return value.isoformat(), "rss:" + key, raw
         except (TypeError, ValueError, OverflowError):
             pass
-    return "", "unavailable"
+    return "", "unavailable", ""
 
 
 def _pod2m4b_preview_rss_matches(feed_url, episode_titles, timeout=20,
@@ -1734,11 +1734,12 @@ def _pod2m4b_preview_rss_matches(feed_url, episode_titles, timeout=20,
                                 fields[name] = value
                         normalized = " ".join(fields.get("title", "").split()).casefold()
                         if normalized in found:
-                            publication_date, date_source = _pod2m4b_rss_publication_date(fields)
+                            publication_date, date_source, date_raw = _pod2m4b_rss_publication_date(fields)
                             found[normalized].append({
                                 "title": fields.get("title", ""),
                                 "publication_date": publication_date,
                                 "publication_date_source": date_source,
+                                "publication_date_raw": date_raw,
                                 "has_notes": bool(next((fields[k].strip() for k in
                                     ("encoded", "description", "summary", "content")
                                     if fields.get(k, "").strip()), "")),
