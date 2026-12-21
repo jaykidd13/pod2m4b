@@ -1129,6 +1129,7 @@ class ReadOnlyAuditTests(unittest.TestCase):
             self.assertEqual(episode.read_bytes(), b"unchanged")
 
     def test_audit_json_marks_missing_notes(self):
+        import json
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             folder = root / "source" / "Show"
