@@ -642,55 +642,11 @@ class MultiShowPipelineTests(unittest.TestCase):
                 self.assertEqual(episode.read_bytes(), payload)
 
 
-class LegacyCombinedModeTests(unittest.TestCase):
-    def test_combine_show_flag_keeps_legacy_compilation_path(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source_root = root / "source"
-            output_root = root / "output"
-            state_root = root / "state"
-            folder = source_root / "Show"
-            folder.mkdir(parents=True)
-            for index in (1, 2):
-                (folder / f"episode-{index}.mp3").write_bytes(b"fixture")
-
-            source_info = {
-                "format": {"duration": "10.0", "tags": {}},
-                "streams": [{"codec_type": "audio", "tags": {}}],
-                "chapters": [],
-            }
-            valid_output_info = {
-                "format": {"duration": "22.0", "tags": {}},
-                "streams": [{"codec_type": "audio", "tags": {}}],
-                "chapters": [
-                    {"start_time": "0", "end_time": "10"},
-                    {"start_time": "12", "end_time": "22"},
-                ],
-            }
-
-            def fake_probe(path):
-                return valid_output_info if str(path).endswith(".partial.m4b") else source_info
-
-            def fake_ffmpeg(command):
-                Path(command[-1]).write_bytes(b"mock-combined-output")
-
-            argv = [
-                "pod2m4b", "--combine-show",
-                "--source", str(source_root), "--output", str(output_root),
-                "--dry-run",
-            ]
-            with (
-                patch.object(pod2m4b, "STATE", state_root),
-                patch.object(pod2m4b, "probe", side_effect=fake_probe),
-                patch.object(pod2m4b, "run", side_effect=fake_ffmpeg),
-                patch.object(pod2m4b.shutil, "which", return_value="/usr/bin/ffmpeg"),
-                patch.object(sys, "argv", argv),
-                redirect_stdout(io.StringIO()),
-            ):
-                result = pod2m4b.main()
-            self.assertEqual(result, 0)
-
-
+class NoCombinedModeTests(unittest.TestCase):
+    def test_combine_show_flag_is_rejected(self):
+        with patch.object(sys, "argv", ["pod2m4b", "--combine-show"]):
+            with self.assertRaises(SystemExit):
+                pod2m4b.main()
 
 
 class MuxedChapterTimingTests(unittest.TestCase):
@@ -1161,52 +1117,6 @@ class DownloadOrderTests(unittest.TestCase):
                 ],
             )
 
-
-    def test_combine_show_orders_episodes_newest_first(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source_root = root / "source"
-            for show, entries in (
-                ("Older Show", (("old.mp3", 100), ("new.mp3", 300))),
-                ("Middle Show", (("mid.mp3", 200),)),
-            ):
-                folder = source_root / show
-                folder.mkdir(parents=True)
-                for filename, timestamp in entries:
-                    path = folder / filename
-                    path.write_bytes(b"fixture")
-                    os.utime(path, (timestamp, timestamp))
-
-            source_info = {
-                "format": {"duration": "10.0", "tags": {}},
-                "streams": [{"codec_type": "audio", "tags": {}}],
-                "chapters": [],
-            }
-            captured = []
-            def fake_metadata(show, episodes, _gap):
-                captured.append((show, [item["path"].name for item in episodes]))
-                return ";FFMETADATA1\\n", [], 10000
-
-            args = [
-                "pod2m4b", "--combine-show", "--dry-run",
-                "--source", str(source_root), "--output", str(root / "output"),
-            ]
-            with (
-                patch.object(pod2m4b, "probe", return_value=source_info),
-                patch.object(pod2m4b, "ffmeta_text", side_effect=fake_metadata),
-                patch.object(sys, "argv", args),
-                redirect_stdout(io.StringIO()),
-            ):
-                result = pod2m4b.main()
-
-            self.assertEqual(result, 0)
-            self.assertEqual(
-                captured,
-                [
-                    ("Older Show", ["new.mp3", "old.mp3"]),
-                    ("Middle Show", ["mid.mp3"]),
-                ],
-            )
 
     def test_probe_failure_is_reported_and_returns_nonzero(self):
         with tempfile.TemporaryDirectory() as directory:
