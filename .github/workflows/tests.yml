@@ -33,6 +33,17 @@ jobs:
       - name: Validate Termux runner shell syntax
         run: bash -n termux_recovery_preflight.sh termux_download_first.sh
       - name: Run regression tests
-        run: python -m unittest discover -s tests -v
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -v 2>&1 | tee "$RUNNER_TEMP/unittest-${{ matrix.python-version }}.log"
       - name: Check CLI help
         run: python pod2m4b --help
+      - name: Upload test failure details
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unittest-log-python-${{ matrix.python-version }}
+          path: ${{ runner.temp }}/unittest-${{ matrix.python-version }}.log
+          if-no-files-found: ignore
+          retention-days: 14

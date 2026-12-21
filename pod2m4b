@@ -112,9 +112,39 @@ def _pod2m4b_acquire_lock(lock):
                 f"lock is owned by a live or inaccessible process (pid {pid}): {lock}"
             )
         else:
-            raise RuntimeError(
-                f"lock is owned by an active process (pid {pid}): {lock}"
+            # kill(pid, 0) proves only that a PID exists. Android/Linux may
+            # have reused it, so verify the command line before calling it ours.
+            try:
+                command_line = Path(f"/proc/{pid}/cmdline").read_bytes()
+                command_line = command_line.replace(bytes([0]), b" ").decode(
+                    "utf-8", errors="replace"
+                ).casefold()
+            except OSError as exc:
+                raise RuntimeError(
+                    f"lock PID {pid} exists but its identity cannot be verified; "
+                    f"preserving lock: {lock}"
+                ) from exc
+            if "pod2m4b" in command_line:
+                raise RuntimeError(
+                    f"lock is owned by an active POD2M4B process (pid {pid}): {lock}"
+                )
+            # The recorded PID now belongs to another command: it is stale.
+            stale = lock.with_name(
+                f"{lock.name}.stale-reused-{pid}-{os.getpid()}"
             )
+            try:
+                lock.rename(stale)
+            except OSError as exc:
+                raise RuntimeError(
+                    f"stale reused-PID lock changed during recovery: {lock}"
+                ) from exc
+            shutil.rmtree(stale)
+            try:
+                lock.mkdir()
+            except FileExistsError as exc:
+                raise RuntimeError(
+                    f"another process acquired the lock during recovery: {lock}"
+                ) from exc
 
     try:
         (lock / "pid").write_text(str(os.getpid()), encoding="ascii")
@@ -660,6 +690,52 @@ def _pod2m4b_show_output_name(show, collision=False):
     return f"{prefix or 'show'}{suffix_text}"
 
 
+def _pod2m4b_filename_metadata(source_path):
+    """Recover only explicit dates and discard Podcast Addict's opaque IDs."""
+    source_path = Path(source_path)
+    stem = source_path.stem
+    date_value = "Unknown Date"
+    match = re.search(
+        r"(?<!\d)(20\d{2})-(\d{2})-(\d{2})(?:[-_](\d{6}))?(?!\d)",
+        stem,
+    )
+    if match:
+        try:
+            date_value = dt.date(*map(int, match.group(1, 2, 3))).isoformat()
+        except ValueError:
+            pass
+
+    # Podcast Addict's generated default_mp3_* names are identifiers, not titles.
+    if (stem.casefold().startswith("default_mp3_")
+            or (match is not None and "_" in stem and stem.split("_", 1)[0].isdigit())):
+        title = "Episode"
+    else:
+        title = re.sub(r"(?i)(?:[_ -]\d{5,})+$", "", stem).strip(" _-.")
+        title = title or "Episode"
+    return title, date_value
+
+
+def _pod2m4b_download_date(source_path, download_mtime):
+    """Return the local download date, never mislabel it as publication metadata."""
+    _title, filename_date = _pod2m4b_filename_metadata(source_path)
+    if filename_date != "Unknown Date":
+        return filename_date, "filename:explicit-download-date"
+    return dt.datetime.fromtimestamp(download_mtime).date().isoformat(), "filesystem:mtime"
+
+
+def _pod2m4b_episode_title(tags, source_path):
+    """Prefer real embedded titles; reject Podcast Addict's generated IDs."""
+    filename_title, _filename_date = _pod2m4b_filename_metadata(source_path)
+    tagged = str(tags.get("title", "")).strip()
+    if (not tagged or tagged.casefold().startswith("default_mp3_")
+            or tagged == Path(source_path).stem
+            or (tagged.split("_", 1)[0].isdigit() and len(tagged.split("_", 1)) > 1
+                and tagged.split("_", 1)[1][:4].isdigit()
+                and tagged.split("_", 1)[1][4:5] == "-")):
+        return filename_title
+    return tagged
+
+
 def _pod2m4b_publication_date(tags):
     """Return a complete embedded publication date; never invent month/day."""
     keys = ("date", "originaldate", "releasedate", "creation_time", "year")
@@ -683,16 +759,20 @@ def _pod2m4b_publication_date(tags):
     return "Unknown Date", "unavailable"
 
 def _pod2m4b_episode_output_stem(title, source_path, duplicate_title,
-                                  show=None, publication_date=None):
+                                  show=None, download_date=None):
     """Build a safe date - podcast - episode filename for new conversions."""
     source_path = Path(source_path)
-    date_part = _pod2m4b_safe_stem(publication_date or "Unknown Date", max_bytes=32)
+    date_part = str(download_date or "").strip()
+    if date_part.casefold() in ("unknown date", "unavailable", "none", "null"):
+        date_part = ""
+    if date_part:
+        date_part = _pod2m4b_safe_stem(date_part, max_bytes=32)
     show_part = _pod2m4b_safe_stem(show or source_path.parent.name, max_bytes=80)
     title_part = _pod2m4b_safe_stem(title or source_path.stem, max_bytes=150)
     suffix = ""
     if duplicate_title:
-        suffix = f" - {_pod2m4b_safe_stem(source_path.stem, max_bytes=80)}{source_path.suffix}"
-    fixed = f"{date_part} - {show_part} - "
+        suffix = " - " + hashlib.sha256(str(source_path).encode("utf-8")).hexdigest()[:10]
+    fixed = (date_part + " - " if date_part else "") + show_part + " - "
     budget = max(1, 220 - len((fixed + suffix).encode("utf-8")))
     title_part = title_part.encode("utf-8")[:budget].decode("utf-8", errors="ignore").rstrip(" .") or "episode"
     return fixed + title_part + suffix
@@ -1300,6 +1380,27 @@ def _pod2m4b_rss_discovery_from_audit(report_path, limit=10):
     return result
 
 
+
+def _pod2m4b_rss_publication_date(fields):
+    """Return a verified full publication date from RSS/Atom item fields."""
+    from email.utils import parsedate_to_datetime
+    for key in ("pubdate", "published", "updated", "date", "dc:date"):
+        raw = str(fields.get(key, "")).strip()
+        if not raw:
+            continue
+        try:
+            value = dt.datetime.fromisoformat(raw.replace("Z", "+00:00")).date()
+            return value.isoformat(), "rss:" + key
+        except ValueError:
+            pass
+        try:
+            value = parsedate_to_datetime(raw).date()
+            return value.isoformat(), "rss:" + key
+        except (TypeError, ValueError, OverflowError):
+            pass
+    return "", "unavailable"
+
+
 def _pod2m4b_preview_rss_matches(feed_url, episode_titles, timeout=20,
                                  max_bytes=8 * 1024 * 1024, chunk_size=64 * 1024):
     """Read one complete bounded feed and report exact title matches only."""
@@ -1340,8 +1441,11 @@ def _pod2m4b_preview_rss_matches(feed_url, episode_titles, timeout=20,
                                 fields[name] = value
                         normalized = " ".join(fields.get("title", "").split()).casefold()
                         if normalized in found:
+                            publication_date, date_source = _pod2m4b_rss_publication_date(fields)
                             found[normalized].append({
                                 "title": fields.get("title", ""),
+                                "publication_date": publication_date,
+                                "publication_date_source": date_source,
                                 "has_notes": bool(next((fields[k].strip() for k in
                                     ("encoded", "description", "summary", "content")
                                     if fields.get(k, "").strip()), "")),
@@ -1400,7 +1504,9 @@ def _pod2m4b_rss_match_preview_from_audit(report_path, show_limit=2,
                "candidate_previews": []}
         for candidate in show.get("candidates", [])[:candidate_limit]:
             preview = {"podcast_title": candidate.get("podcast_title", ""),
-                       "feed_url": candidate["feed_url"]}
+                       "feed_url": candidate["feed_url"],
+                       "podcastaddict_search": "https://podcastaddict.com/",
+                       "podcastaddict_search_queries": [show["show"], *missing[show["show"]]]}
             try:
                 preview.update(_pod2m4b_preview_rss_matches(
                     candidate["feed_url"], missing[show["show"]], timeout=timeout))
@@ -1542,7 +1648,9 @@ def main():
                         continue
                     tags = tagmap(info)
                     notes, links = extract_notes(tags)
-                    title = tags.get('title') or p.stem
+                    filename_title, filename_date = _pod2m4b_filename_metadata(p)
+                    title = _pod2m4b_episode_title(tags, p)
+                    embedded_date, embedded_date_source = _pod2m4b_publication_date(tags)
                     note_text = '\n\n'.join(
                         f'[{k.upper()}]\n{v}' for k, v in notes)
                     if links:
@@ -1565,13 +1673,18 @@ def main():
                         except Exception as ex:
                             print(f'PODCASTADDICT_NOTES_FALLBACK_FAILED: {p.name}: {ex}')
                     dur = duration_ms(info)
+                    download_date, download_date_source = _pod2m4b_download_date(
+                        p, download_stat.st_mtime
+                    )
                     queue.append({
                         'path': p, 'download_mtime_ns': download_stat.st_mtime_ns,
                         'download_mtime': download_stat.st_mtime,
                         'info': info, 'tags': tags,
                         'title': title, 'notes': note_text,
-                        'publication_date': _pod2m4b_publication_date(tags)[0],
-                        'publication_date_source': _pod2m4b_publication_date(tags)[1],
+                        'download_date': download_date,
+                        'download_date_source': download_date_source,
+                        'publication_date': embedded_date,
+                        'publication_date_source': embedded_date_source,
                         'duration_ms': dur,
                         'subchapters': timestamp_items(note_text, dur / 1000),
                         'show': sd.name,
@@ -1610,7 +1723,7 @@ def main():
                 episode['title'], episode['path'],
                 duplicate_stems[duplicate_key] > 1,
                 show=show,
-                publication_date=episode.get('publication_date') or 'Unknown Date',
+                download_date=episode.get('download_date') or 'Unknown Date',
             )
             print(
                 f'QUEUE [{index}/{total}]: '
