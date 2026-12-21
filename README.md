@@ -46,6 +46,14 @@ AUDIOS/
 ```
 
 This keeps every episode's timestamp markers on that episode's own timeline.
+Episodes are processed in one **library-wide newest-download-first queue**
+across all show folders. Ordering uses each original audio file's filesystem
+modification timestamp (the available local download-time proxy), not podcast
+publication dates or alphabetical show order. Equal timestamps use show and
+filename as deterministic tie-breakers. If files were copied or restored in a
+way that reset their modification times, the order may reflect that copy time.
+The legacy `--combine-show` mode remains grouped by show and orders episodes
+within each compilation by its existing metadata-date behavior.
 Timestamped headings found in embedded description/comment/synopsis/summary
 metadata and external HTML show notes are converted into M4B chapters. Podcast
 Addict's `lyrics-eng` metadata is supported, including the timestamp formats
