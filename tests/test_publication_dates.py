@@ -96,5 +96,45 @@ class PublicationDateTests(unittest.TestCase):
         self.assertIsNone(result)
 
 
+    def test_publisher_page_requires_exact_episode_identity(self):
+        html = b"""<html><head><title>Example Episode</title>
+          <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"PodcastEpisode","name":"Example Episode","datePublished":"2024-05-06"}]}</script>
+        </head></html>"""
+        with patch.object(publication_dates, "_fetch", return_value=html):
+            result = publication_dates._page_date(
+                "https://publisher.example/episode", "Example Episode",
+                source="publisher")
+        self.assertEqual(result["date"], "2024-05-06")
+        self.assertEqual(result["match"], "exact_episode_page")
+
+    def test_publisher_page_does_not_accept_similar_episode_title(self):
+        html = b"""<html><head><title>Example Episode - Extended Cut</title>
+          <meta property="article:published_time" content="2024-05-06"/>
+        </head></html>"""
+        with patch.object(publication_dates, "_fetch", return_value=html):
+            result = publication_dates._page_date(
+                "https://publisher.example/episode", "Example Episode",
+                source="publisher")
+        self.assertIsNone(result)
+
+    def test_apple_show_search_requires_unique_exact_show_and_feed(self):
+        payload = b"""{"results":[
+          {"collectionName":"Example Show","feedUrl":"https://publisher.example/feed.xml"},
+          {"collectionName":"Example Show Extra","feedUrl":"https://other.example/feed.xml"}
+        ]}"""
+        with patch.object(publication_dates, "_fetch", return_value=payload):
+            result = publication_dates._apple_feed_for_show("Example Show")
+        self.assertEqual(result, "https://publisher.example/feed.xml")
+
+    def test_apple_show_search_rejects_ambiguous_exact_show(self):
+        payload = b"""{"results":[
+          {"collectionName":"Example Show","feedUrl":"https://one.example/feed.xml"},
+          {"collectionName":"Example Show","feedUrl":"https://two.example/feed.xml"}
+        ]}"""
+        with patch.object(publication_dates, "_fetch", return_value=payload):
+            result = publication_dates._apple_feed_for_show("Example Show")
+        self.assertIsNone(result)
+
+
 if __name__ == "__main__":
     unittest.main()
