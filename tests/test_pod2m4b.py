@@ -355,6 +355,19 @@ class MetadataTests(unittest.TestCase):
         )
         self.assertEqual(chapters[-1][1], total_ms)
 
+    def test_ffmeta_text_embeds_global_show_notes_metadata(self):
+        episode = {"title": "Episode", "duration_ms": 10000,
+                   "subchapters": []}
+        meta, _chapters, _total = pod2m4b.ffmeta_text(
+            "Show", [episode], 0,
+            global_tags={"description": "Full show notes",
+                         "comment": "Full show notes",
+                         "artist": "Test Artist"},
+        )
+        self.assertIn("description=Full show notes", meta)
+        self.assertIn("comment=Full show notes", meta)
+        self.assertIn("artist=Test Artist", meta)
+
     def test_ffmeta_escapes_ffmetadata_reserved_characters(self):
         self.assertEqual(
             pod2m4b.esc(r"A\\B=C;D#E"),
