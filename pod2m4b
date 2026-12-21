@@ -894,6 +894,21 @@ def _pod2m4b_build_episode(
         shutil.rmtree(work, ignore_errors=True)
 
 
+def _pod2m4b_latest_download_ns(folder):
+    """Return newest supported source mtime for a show folder, safely."""
+    newest = 0
+    try:
+        for path in folder.iterdir():
+            try:
+                if path.is_file() and path.suffix.lower() in EXTS:
+                    newest = max(newest, path.stat().st_mtime_ns)
+            except OSError:
+                continue
+    except OSError:
+        return 0
+    return newest
+
+
 def _pod2m4b_download_sort_key(episode):
     """Sort downloaded episodes newest-first using source file mtime."""
     mtime_ns = episode.get("download_mtime_ns")
@@ -940,15 +955,11 @@ def main():
         lock=STATE/'lock'
         _pod2m4b_acquire_lock(lock)
 
-    built=skipped=failed=shows=processed=total=0
+    built=skipped=failed=shows=processed=total=probe_failed=0
     source_dirs = sorted(
         (p for p in args.source.iterdir() if p.is_dir()),
         key=lambda folder: (
-            -max(
-                (item.stat().st_mtime_ns for item in folder.iterdir()
-                 if item.is_file() and item.suffix.lower() in EXTS),
-                default=0,
-            ),
+            -_pod2m4b_latest_download_ns(folder),
             folder.name.casefold(),
         ),
     )
@@ -962,7 +973,6 @@ def main():
             # prevents alphabetical show grouping from overriding download time.
             queue = []
             show_episode_counts = {}
-            probe_failed = 0
             for show_index, sd in enumerate(source_dirs, 1):
                 if args.show and sd.name != args.show:
                     continue
@@ -1059,17 +1069,18 @@ def main():
             print(
                 f'SUMMARY: shows={shows} built={built} skipped={skipped} '
                 f'failed={failed + probe_failed} processed={processed} '
-                f'probe_failed={probe_failed} remaining=0'
+                f'probe_failed={probe_failed} remaining={probe_failed}'
             )
             return 1 if failed or probe_failed else 0
 
-        for sd in source_dirs:
+        for show_index, sd in enumerate(source_dirs, 1):
             if args.show and sd.name != args.show:
                 continue
+            print(f'SCANNING_SHOW [{show_index}/{len(source_dirs)}]: {sd.name}')
             sources=sorted(
                 (p for p in sd.iterdir()
                  if p.is_file() and p.suffix.lower() in EXTS),
-                key=lambda p:p.name.lower())
+                key=lambda p: (-p.stat().st_mtime_ns, p.name.casefold()))
             if not sources:
                 continue
 
@@ -1096,6 +1107,7 @@ def main():
                         'subchapters':timestamp_items(note_text,dur/1000),
                         'sort':parse_date(tags,p),'show':sd.name})
                 except Exception as ex:
+                    probe_failed += 1
                     print(f'SKIP_PROBE_ERROR: {p.name}: {ex}')
 
             if not episodes:
@@ -1327,8 +1339,13 @@ def main():
                             pass
                 shutil.rmtree(work,ignore_errors=True)
 
-        print(f'SUMMARY: shows={shows} built={built} skipped={skipped} failed={failed} processed={processed} remaining={max(0, total - processed)}')
-        return 1 if failed else 0
+        print(
+            f'SUMMARY: shows={shows} built={built} skipped={skipped} '
+            f'failed={failed + probe_failed} processed={processed} '
+            f'probe_failed={probe_failed} '
+            f'remaining={max(probe_failed, total - processed)}'
+        )
+        return 1 if failed or probe_failed else 0
     finally:
         if lock is not None:
             try:
