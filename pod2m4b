@@ -1015,6 +1015,8 @@ def main():
     args=ap.parse_args()
     if args.rss_feed_url and not args.rss_item_title:
         ap.error('--rss-item-title is required with --rss-feed-url')
+    if args.rss_feed_url and not args.episode_source:
+        ap.error('--episode-source is required with --rss-feed-url to prevent cross-episode note assignment')
     if args.single_source:
         for tool in ('ffmpeg','ffprobe'):
             if not shutil.which(tool):
@@ -1078,7 +1080,9 @@ def main():
                         f'[{k.upper()}]\n{v}' for k, v in notes)
                     if links:
                         note_text += '\n\n[LINKS]\n' + '\n'.join(links)
-                    if not note_text.strip() and args.rss_feed_url:
+                    if (not note_text.strip() and args.rss_feed_url
+                            and args.episode_source
+                            and p.expanduser().resolve() == args.episode_source.expanduser().resolve()):
                         rss_title = args.rss_item_title or title
                         note_text = '[RSS SHOW NOTES]\n' + _pod2m4b_fetch_rss_notes(
                             args.rss_feed_url, rss_title)
