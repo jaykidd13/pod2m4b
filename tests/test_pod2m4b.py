@@ -117,6 +117,58 @@ not a timestamp
              (347000, "Main segment")],
         )
 
+    def test_split_timestamped_notes_moves_chapters_out_of_description(self):
+        notes = """[DESCRIPTION]
+A short episode introduction.
+00:00 Intro
+04:25 First topic
+07:31 Second topic
+More descriptive context after the chapter list."""
+        chapters, description = pod2m4b._pod2m4b_split_timestamped_notes(
+            notes, 600
+        )
+        self.assertEqual(chapters, [
+            (0, "Intro"), (265000, "First topic"), (451000, "Second topic")
+        ])
+        self.assertEqual(
+            description,
+            "[DESCRIPTION]\nA short episode introduction.\n"
+            "More descriptive context after the chapter list.",
+        )
+
+    def test_timestamped_notes_only_leave_no_show_notes_or_heading(self):
+        chapters, description = pod2m4b._pod2m4b_split_timestamped_notes(
+            "[DESCRIPTION]\n0:00 Intro\n1:30 Main topic", 180
+        )
+        self.assertEqual(chapters, [(0, "Intro"), (90000, "Main topic")])
+        self.assertEqual(description, "")
+
+    def test_descriptive_notes_without_timestamps_are_unchanged(self):
+        notes = "[DESCRIPTION]\nA normal episode description."
+        chapters, description = pod2m4b._pod2m4b_split_timestamped_notes(
+            notes, 180
+        )
+        self.assertEqual(chapters, [])
+        self.assertEqual(description, notes)
+
+    def test_existing_embedded_chapters_are_preserved_and_timestamp_notes_fill_gaps(self):
+        info = {"chapters": [
+            {"start_time": "0.000", "tags": {"title": "Embedded intro"}},
+            {"start_time": "60.000", "tags": {"title": "Embedded segment"}},
+        ]}
+        embedded = pod2m4b._pod2m4b_embedded_chapter_items(info, 180)
+        note_chapters, description = pod2m4b._pod2m4b_split_timestamped_notes(
+            "0:00 Note intro\n1:30 New segment\nDescription text", 180
+        )
+        by_start = {start: title for start, title in embedded}
+        for start, title in note_chapters:
+            by_start.setdefault(start, title)
+        self.assertEqual(sorted(by_start.items()), [
+            (0, "Embedded intro"), (60000, "Embedded segment"),
+            (90000, "New segment")
+        ])
+        self.assertEqual(description, "Description text")
+
 class RssNotesTests(unittest.TestCase):
     def test_fetches_notes_from_exact_rss_item(self):
         xml = b"""<rss><channel>
@@ -340,7 +392,7 @@ class MetadataTests(unittest.TestCase):
 
     def test_ffmeta_text_builds_episode_and_subchapter_boundaries(self):
         episodes = [
-            {"title": "Episode One", "duration_ms": 10000,
+            {"title": "Episode One", "duration_ms": 10000, "publication_date": "2026-12-21",
              "subchapters": [(0, "Opening intro"), (2000, "First segment")]},
             {"title": "Episode Two", "duration_ms": 8000,
              "subchapters": [(3000, "Second segment")]},
@@ -356,7 +408,7 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(chapters[-1][1], total_ms)
 
     def test_ffmeta_text_embeds_global_show_notes_metadata(self):
-        episode = {"title": "Episode", "duration_ms": 10000,
+        episode = {"title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
                    "subchapters": []}
         meta, _chapters, _total = pod2m4b.ffmeta_text(
             "Show", [episode], 0,
@@ -480,12 +532,12 @@ class SingleModeExecutionTests(unittest.TestCase):
             dry_run=False,
         )
         self.info = {
-            "format": {"duration": "10.0", "tags": {"title": "Episode"}},
+            "format": {"duration": "10.0", "tags": {"title": "Episode", "date": "2026-12-21"}},
             "streams": [{"codec_type": "audio", "tags": {}}],
             "chapters": [],
         }
         self.valid_output_info = {
-            "format": {"duration": "10.0", "tags": {}},
+            "format": {"duration": "10.0", "tags": {"date": "2026-12-21"}},
             "streams": [{"codec_type": "audio", "tags": {}}],
             "chapters": [{"start_time": "0", "end_time": "10"}],
         }
@@ -538,7 +590,7 @@ class SingleModeExecutionTests(unittest.TestCase):
     def test_single_mode_rejects_invalid_structure_before_decode_or_publish(self):
         commands = []
         invalid_output = {
-            "format": {"duration": "10.0", "tags": {}},
+            "format": {"duration": "10.0", "tags": {"date": "2026-12-21"}},
             "streams": [{"codec_type": "audio", "tags": {}}],
             "chapters": [],
         }
@@ -649,7 +701,7 @@ class EpisodeFirstChapterTests(unittest.TestCase):
                     episode, [html], sidecar
                 )
             )
-        self.assertEqual(count, 3)
+        self.assertEqual(count, 1)  # Only one marker came from show notes.
         self.assertEqual(
             [(start, title) for start, _end, title in chapters],
             [(0, "Sidecar opening"), (20000, "From show notes"),
@@ -680,7 +732,7 @@ class EpisodeFirstChapterTests(unittest.TestCase):
             episode = {
                 "path": source,
                 "title": "Episode",
-                "duration_ms": 10000,
+                "duration_ms": 10000, "publication_date": "2026-12-21",
                 "notes": "00:02 Intro",
             }
             args = SimpleNamespace(output=output, force=False, dry_run=True)
@@ -759,7 +811,7 @@ class MultiShowPipelineTests(unittest.TestCase):
                     originals[episode] = payload
 
             source_info = {
-                "format": {"duration": "10.0", "tags": {"title": "Episode"}},
+                "format": {"duration": "10.0", "tags": {"title": "Episode", "date": "2026-12-21"}},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [],
             }
@@ -773,7 +825,7 @@ class MultiShowPipelineTests(unittest.TestCase):
             }
 
             output_info = {
-                "format": {"duration": "10.0", "tags": {}},
+                "format": {"duration": "10.0", "tags": {"date": "2026-12-21"}},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [{"start_time": "0", "end_time": "10"}],
             }
@@ -786,6 +838,7 @@ class MultiShowPipelineTests(unittest.TestCase):
                     "duration": "10.0",
                     "tags": {
                         "title": Path(path).stem,
+                        "date": "2026-12-21",
                         "lyrics-eng": "Useful episode notes",
                     },
                 }
@@ -946,6 +999,8 @@ class MuxedChapterTimingTests(unittest.TestCase):
                  "-i", str(extracted_cover), "-map", "0:a:0", "-map", "2:v:0",
                  "-map_metadata", "0", "-map_chapters", "1",
                  "-metadata", "title=Fixture episode",
+                 "-metadata", "date=2026-12-21",
+                 "-metadata", "comment=[PUBLICATION DATE PROVENANCE] Source: rss",
                  "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
                  "-c:v", "copy", "-disposition:v:0", "attached_pic",
                  "-movflags", "+faststart", "-f", "ipod", str(output)],
@@ -954,6 +1009,12 @@ class MuxedChapterTimingTests(unittest.TestCase):
             actual = pod2m4b.probe(output)
             self.assertLessEqual(
                 abs(pod2m4b.duration_ms(actual) - total_ms), 5000
+            )
+            output_tags = actual.get("format", {}).get("tags", {})
+            self.assertEqual(output_tags.get("date"), "2026-12-21")
+            self.assertIn(
+                "[PUBLICATION DATE PROVENANCE] Source: rss",
+                output_tags.get("comment", ""),
             )
             self.assertEqual(
                 sum(s.get("codec_type") == "video" for s in actual.get("streams", [])),
@@ -1045,12 +1106,12 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 output=root / "output", force=False, dry_run=False, no_txt=False
             )
             episode = {
-                "path": source, "title": "Episode", "duration_ms": 10000,
+                "path": source, "title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
                 "notes": "Useful embedded notes", "subchapters": [],
             }
             valid_info = {
                 "format": {"duration": "10.0", "tags": {
-                    "description": "New notes", "comment": "New notes",
+                    "description": "Useful embedded notes", "comment": "Useful embedded notes",
                 }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [{
@@ -1094,12 +1155,17 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 output=root / "output", force=False, dry_run=False, no_txt=False
             )
             episode = {
-                "path": source, "title": "Episode", "duration_ms": 10000,
+                "path": source, "title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
+                "publication_date_source": "rss",
+                "publication_date_url": "https://publisher.example/feed.xml",
+                "publication_date_raw": "Mon, 21 Dec 2026 00:00:00 GMT",
+                "publication_date_match": "exact_guid",
+                "publication_date_retrieved_at": "2026-12-21T12:00:00Z",
                 "notes": "New notes", "subchapters": [],
             }
             valid_info = {
                 "format": {"duration": "10.0", "tags": {
-                    "description": "New notes", "comment": "New notes",
+                    "description": "New notes\n\n[PUBLICATION DATE PROVENANCE]\nPublication date: 2026-12-21\nSource: rss\nURL: https://publisher.example/feed.xml\nRaw value: Mon, 21 Dec 2026 00:00:00 GMT\nMatch: exact_guid\nRetrieved at: 2026-12-21T12:00:00Z", "comment": "New notes\n\n[PUBLICATION DATE PROVENANCE]\nPublication date: 2026-12-21\nSource: rss\nURL: https://publisher.example/feed.xml\nRaw value: Mon, 21 Dec 2026 00:00:00 GMT\nMatch: exact_guid\nRetrieved at: 2026-12-21T12:00:00Z",
                 }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [{
@@ -1108,7 +1174,9 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 }],
             }
 
+            encoded_commands = []
             def fake_ffmpeg(command):
+                encoded_commands.append(command)
                 Path(command[-1]).write_bytes(b"recovered-m4b")
 
             with (
@@ -1127,6 +1195,17 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 )
             self.assertEqual(result, "built")
             self.assertTrue((show_dir / "Episode.m4b").is_file())
+            command_text = " ".join(map(str, encoded_commands[0]))
+            for value in (
+                "[PUBLICATION DATE PROVENANCE]",
+                "Publication date: 2026-12-21",
+                "Source: rss",
+                "URL: https://publisher.example/feed.xml",
+                "Raw value: Mon, 21 Dec 2026 00:00:00 GMT",
+                "Match: exact_guid",
+                "Retrieved at: 2026-12-21T12:00:00Z",
+            ):
+                self.assertIn(value, command_text)
             self.assertEqual(notes.read_text(encoding="utf-8"), "preserve existing notes")
 
 
@@ -1142,7 +1221,7 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 output=output_root, force=False, dry_run=False, no_txt=False
             )
             episode = {
-                "path": source, "title": "Episode", "duration_ms": 10000,
+                "path": source, "title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
                 "notes": "", "subchapters": [],
             }
             valid_output_info = {
@@ -1195,7 +1274,7 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 output=output_root, force=False, dry_run=False, no_txt=True
             )
             episode = {
-                "path": source, "title": "Episode", "duration_ms": 10000,
+                "path": source, "title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
                 "notes": "[LYRICS-ENG]\\nUseful episode notes", "subchapters": [],
             }
             valid_output_info = {
@@ -1257,7 +1336,8 @@ class ReadOnlyAuditTests(unittest.TestCase):
             with patch.object(pod2m4b, "probe", return_value=info), redirect_stdout(log):
                 result = pod2m4b._pod2m4b_audit(args)
             self.assertEqual(result, 0)
-            self.assertIn("READY", log.getvalue())
+            self.assertIn("NO_SHOW_NOTES", log.getvalue())
+            self.assertIn("chapters=1", log.getvalue())
             self.assertFalse(output.exists())
             self.assertEqual(episode.read_bytes(), b"unchanged")
 
@@ -1417,7 +1497,7 @@ class DownloadOrderTests(unittest.TestCase):
                 os.utime(path, (timestamp, timestamp))
 
             source_info = {
-                "format": {"duration": "10.0", "tags": {}},
+                "format": {"duration": "10.0", "tags": {"date": "2026-12-21"}},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [],
             }
@@ -1466,7 +1546,7 @@ class DownloadOrderTests(unittest.TestCase):
             os.utime(bad, (300, 300))
             os.utime(good, (200, 200))
             source_info = {
-                "format": {"duration": "10.0", "tags": {}},
+                "format": {"duration": "10.0", "tags": {"date": "2026-12-21"}},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [],
             }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 import argparse, hashlib, datetime as dt, json, os, re, shutil, subprocess, tempfile, urllib.request, xml.etree.ElementTree as ET
 import clock
+import publication_dates
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -418,6 +419,54 @@ def timestamp_items(note_text,duration):
             last_ms=max(last_ms, ms)
     return sorted(found, key=lambda item: item[0])
 
+def _pod2m4b_embedded_chapter_items(info, duration):
+    """Read existing source chapters without inventing titles or boundaries."""
+    items = []
+    for chapter in (info or {}).get("chapters", []):
+        try:
+            start = float(chapter.get("start_time"))
+            ms = round(start * 1000)
+            title = str(chapter.get("tags", {}).get("title", "")).strip()
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if title and 0 <= start < duration - 0.25:
+            items.append((ms, title))
+    return items
+
+
+def _pod2m4b_split_timestamped_notes(note_text, duration):
+    """Move accepted timestamped note lines to chapters; retain descriptive text."""
+    plain = _pod2m4b_note_text(str(note_text or ""))
+    chapter_items = timestamp_items(plain, duration)
+    accepted_starts = {start for start, _title in chapter_items}
+    remaining = []
+    for line in plain.splitlines():
+        match = TS_RE.match(line)
+        if match and match.group("label") and accepted_starts:
+            try:
+                start = round(ts_seconds(match.group("t")) * 1000)
+            except (ValueError, IndexError):
+                start = None
+            if start in accepted_starts:
+                continue
+        remaining.append(line)
+
+    # Remove internal section labels whose only contents were timestamped
+    # entries. Keep headings whenever descriptive text or links remain.
+    cleaned = []
+    for index, line in enumerate(remaining):
+        if re.fullmatch(r"\s*\[[A-Z][A-Z _-]*\]\s*", line):
+            next_content = next(
+                (item.strip() for item in remaining[index + 1:] if item.strip()),
+                "",
+            )
+            if not next_content or re.fullmatch(
+                r"\[[A-Z][A-Z _-]*\]", next_content
+            ):
+                continue
+        cleaned.append(line)
+    return chapter_items, "\n".join(cleaned).strip()
+
 def esc(value):
     return (str(value).replace('\\','\\\\').replace('=','\\=')
             .replace(';','\\;').replace('#','\\#')
@@ -607,10 +656,20 @@ def _pod2m4b_single(args):
         note_text = "\n\n".join(f"[{k.upper()}]\n{v}" for k, v in notes)
         if links:
             note_text += "\n\n[LINKS]\n" + "\n".join(links)
+        note_chapters, note_text = _pod2m4b_split_timestamped_notes(
+            note_text, duration / 1000
+        )
+        embedded_chapters = _pod2m4b_embedded_chapter_items(
+            info, duration / 1000
+        )
+        chapters_by_start = {start: label for start, label in embedded_chapters}
+        for start, label in note_chapters:
+            chapters_by_start.setdefault(start, label)
 
         episode = {
             "path": source, "title": title, "duration_ms": duration,
-            "subchapters": timestamp_items(note_text, duration / 1000)
+            "subchapters": sorted(chapters_by_start.items()),
+            "info": info,
         }
         global_tags = {
             key: value for key, value in tags.items()
@@ -1129,17 +1188,23 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
         note_blob += "\n\n[HTML LINKS]\n" + "\n".join(all_links)
 
     note_blob = _pod2m4b_dedupe_repeated_note_blocks(note_blob)
-    items = timestamp_items(note_blob, episode["duration_ms"] / 1000)
+    note_items, note_blob = _pod2m4b_split_timestamped_notes(
+        note_blob, episode["duration_ms"] / 1000
+    )
+    embedded_items = _pod2m4b_embedded_chapter_items(
+        episode.get("info"), episode["duration_ms"] / 1000
+    )
+    # Preserve source-embedded chapter titles at matching starts; timestamped
+    # notes fill gaps. Explicit sidecars remain the highest-precedence source.
+    by_start = {start: title for start, title in embedded_items}
+    for start, title in note_items:
+        by_start.setdefault(start, title)
+    chapter_marker_count = len(note_items)
     if sidecar.is_file():
         parsed = _pod2m4b_read_sidecar(sidecar, episode["duration_ms"])
-        items.extend((start, title) for start, _end, title in parsed)
-    # Explicit sidecar and note timestamps are both retained; exact-start duplicates
-    # prefer the explicit sidecar title because it is appended last.
-    by_start = {}
-    for start, title in items:
-        by_start[start] = title
+        for start, _end, title in parsed:
+            by_start[start] = title
     subchapters = sorted(by_start.items())
-    chapter_marker_count = len(subchapters)
     chapter_title = episode["title"]
     if subchapters and subchapters[0][0] == 0:
         # A sidecar may intentionally name the opening chapter at zero.
@@ -1167,6 +1232,13 @@ def _pod2m4b_build_episode(
     args, show, episode, notes_root, include_show_html=False, output_show=None
 ):
     """Create one validated M4B per source episode, without changing its source."""
+    publication_date = publication_dates.parse_full_date(
+        episode.get("publication_date")
+    )
+    if not publication_date:
+        raise RuntimeError(
+            "refusing to build M4B without a verified complete publication date"
+        )
     show_dir = args.output / (output_show or _pod2m4b_safe_stem(show))
     if not args.dry_run:
         show_dir.mkdir(parents=True, exist_ok=True)
@@ -1200,7 +1272,25 @@ def _pod2m4b_build_episode(
     meta, chapters, total_ms, note_blob, sub_count = _pod2m4b_episode_meta(
         episode, html_paths, sidecar
     )
-    embedded_note_text = note_blob
+    provenance_block = "\n".join((
+        "[PUBLICATION DATE PROVENANCE]",
+        f"Publication date: {publication_date}",
+        f"Source: {episode.get('publication_date_source', '')}",
+        f"URL: {episode.get('publication_date_url', '')}",
+        f"Raw value: {episode.get('publication_date_raw', '')}",
+        f"Match: {episode.get('publication_date_match', '')}",
+        f"Retrieved at: {episode.get('publication_date_retrieved_at', '')}",
+    ))
+    embedded_note_text = note_blob.rstrip()
+    has_provenance = any(episode.get(key) for key in (
+        "publication_date_source", "publication_date_url",
+        "publication_date_raw", "publication_date_match",
+        "publication_date_retrieved_at",
+    ))
+    if has_provenance:
+        if embedded_note_text:
+            embedded_note_text += "\n\n"
+        embedded_note_text += provenance_block
     write_txt = not no_txt and bool(note_blob.strip())
     note_blob = (
         f"{show}\n{episode['title']}\n"
@@ -1208,6 +1298,8 @@ def _pod2m4b_build_episode(
         f"Duration: {episode['duration_ms'] / 1000:.3f}s\n\n"
         + note_blob.rstrip() + "\n"
     )
+    if write_txt and has_provenance:
+        note_blob = note_blob.rstrip() + "\n\n" + provenance_block + "\n"
     if output.exists() and not args.force:
         if _pod2m4b_existing_output_valid(output, chapters, total_ms):
             if write_txt and not notes_out.exists():
@@ -1266,6 +1358,8 @@ def _pod2m4b_build_episode(
             "-map_metadata", "0", "-map_chapters", "1",
             "-metadata", f"title={episode['title']}",
             "-metadata", f"album={show}",
+            "-metadata", f"date={publication_date}",
+            "-metadata", f"creation_time={publication_date}T00:00:00Z",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
         ]
         if embedded_note_text.strip():
@@ -1441,9 +1535,11 @@ def _pod2m4b_audit(args):
             notes, _links = extract_notes(tags)
             note_text = "\n\n".join(f"[{key.upper()}]\n{value}" for key, value in notes)
             row["show_notes_source"] = ",".join(key for key, _value in notes) or "none"
-            row["show_notes_present"] = bool(note_text.strip())
             duration = row["duration_seconds"]
-            parsed = timestamp_items(note_text, duration) if note_text else []
+            parsed, descriptive_notes = _pod2m4b_split_timestamped_notes(
+                note_text, duration
+            )
+            row["show_notes_present"] = bool(descriptive_notes)
             row["chapter_timestamps"] = len(parsed)
             raw_markers = []
             for line in _pod2m4b_note_text(note_text).splitlines():
@@ -1884,6 +1980,11 @@ def main():
                     filename_title, filename_date = _pod2m4b_filename_metadata(p)
                     title = _pod2m4b_episode_title(tags, p)
                     embedded_date, embedded_date_source = _pod2m4b_publication_date(tags)
+                    resolved_date = publication_dates.resolve_publication_date(
+                        tags=tags, title=title, show=sd.name
+                    )
+                    publication_date = resolved_date.get("date") or embedded_date
+                    publication_date_source = resolved_date.get("source") or embedded_date_source
                     note_text = '\n\n'.join(
                         f'[{k.upper()}]\n{v}' for k, v in notes)
                     if links:
@@ -1926,8 +2027,13 @@ def main():
                         'title': title, 'notes': note_text,
                         'download_date': download_date,
                         'download_date_source': download_date_source,
-                        'publication_date': embedded_date,
-                        'publication_date_source': embedded_date_source,
+                        'publication_date': publication_date,
+                        'publication_date_source': publication_date_source,
+                        'publication_date_url': resolved_date.get('url', ''),
+                        'publication_date_raw': resolved_date.get('raw', ''),
+                        'publication_date_match': resolved_date.get('match', 'none'),
+                        'publication_date_retrieved_at': resolved_date.get('retrieved_at', ''),
+                        'publication_date_status': resolved_date.get('status', 'HOLD'),
                         'duration_ms': dur,
                         'subchapters': timestamp_items(note_text, dur / 1000),
                         'show': sd.name,
@@ -1939,6 +2045,18 @@ def main():
                     print(f'SKIP_PROBE_ERROR: {p.name}: {ex}')
         queue.sort(key=_pod2m4b_download_sort_key)
         queue = _pod2m4b_filter_episode_queue(queue, args.episode_source)
+        # Publication-date holds happen only after the global newest-100 set
+        # has been fixed. Held files never cause older candidates to backfill.
+        held = [episode for episode in queue
+                if not episode.get('publication_date')
+                or episode.get('publication_date_status') == 'HOLD']
+        for episode in held:
+            print(
+                f"HOLD_PUBLICATION_DATE: {episode['show']} / {episode['title']} "
+                f"| source={episode.get('publication_date_source', 'unavailable')} "
+                f"| raw={episode.get('publication_date_raw', '')!r}"
+            )
+        queue = [episode for episode in queue if episode not in held]
         total = len(queue)
         probe_failed += candidate_stat_failed
         shows = len(show_episode_counts)
@@ -1973,7 +2091,9 @@ def main():
             print(
                 f'QUEUE [{index}/{total}]: '
                 f'{clock.from_timestamp(episode["download_mtime"]).isoformat()} '
-                f'| {show} / {episode["title"]}'
+                f'| {show} / {episode["title"]} '
+                f'| publication={episode["publication_date"]} '
+                f'({episode["publication_date_source"]})'
             )
             try:
                 result = _pod2m4b_build_episode(
@@ -2002,7 +2122,8 @@ def main():
             f'SUMMARY: shows={shows} built={built} skipped={skipped} '
             f'failed={failed + probe_failed} processed={processed} '
             f'probe_failed={probe_failed} remaining={probe_failed} '
-            f'deferred_by_cap={deferred_candidates}'
+            f'deferred_by_cap={deferred_candidates} '
+            f'held_publication_date={len(held)}'
         )
         return 1 if failed or probe_failed else 0
 

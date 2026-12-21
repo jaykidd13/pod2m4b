@@ -108,7 +108,7 @@ class BatchRecoveryTests(unittest.TestCase):
             subprocess.run([
                 "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                 "-f", "lavfi", "-i", "sine=frequency=440:duration=5",
-                "-metadata", "title=Exact Episode", "-c:a", "libmp3lame",
+                "-metadata", "title=Exact Episode", "-metadata", "date=2026-12-21", "-c:a", "libmp3lame",
                 "-b:a", "64k", str(source),
             ], check=True)
             audit = root / "audit.json"
@@ -122,7 +122,7 @@ class BatchRecoveryTests(unittest.TestCase):
             }), encoding="utf-8")
             payload = (b'<?xml version="1.0"?><rss><channel><item>'
                        b'<title>Exact Episode</title><description><![CDATA['
-                       b'00:00 Intro\n00:01 First topic\n00:03 Second topic'
+                       b'Introductory show notes\n00:00 Intro\n00:01 First topic\n00:03 Second topic\nThanks for listening.'
                        b']]></description></item></channel></rss>')
 
             class Handler(http.server.BaseHTTPRequestHandler):
@@ -169,7 +169,11 @@ class BatchRecoveryTests(unittest.TestCase):
             titles = [item.get("tags", {}).get("title", "") for item in chapters]
             self.assertIn("First topic", titles)
             self.assertIn("Second topic", titles)
-            self.assertIn("First topic", txts[0].read_text(encoding="utf-8"))
+            note_text = txts[0].read_text(encoding="utf-8")
+            self.assertIn("Introductory show notes", note_text)
+            self.assertIn("Thanks for listening.", note_text)
+            self.assertNotIn("First topic", note_text)
+            self.assertNotIn("Second topic", note_text)
 
 
 if __name__ == "__main__":

@@ -34,6 +34,23 @@ authorization to apply notes. The batch converter performs its own exact-title
 feed scan and actual-duration timestamp validation before writing any M4B.
 
 
+## Safe Termux installation
+
+Install the complete release instead of copying only the `pod2m4b` Python
+script into `$PREFIX/bin`:
+
+```sh
+gh api repos/jaykidd13/pod2m4b/contents/termux_install.sh --jq .content | base64 -d | bash
+```
+
+The installer stages the complete repository under
+`~/.local/share/pod2m4b/releases`, verifies the CLI and companion-module
+imports from outside the checkout, backs up any existing launcher, and
+atomically installs a small launcher that points to the staged release.
+It does not scan, convert, rename, or modify podcast media. The previous
+launcher backup is kept under `~/.local/backups/pod2m4b`. Each release remains
+available for rollback.
+
 ## Download-first Termux runner (primary workflow)
 
 After authenticating GitHub CLI in Termux and granting storage access, run:
@@ -145,7 +162,7 @@ Addict's `lyrics-eng` metadata is supported, including the timestamp formats
 verified with the 60 Songs and Cinephobe acceptance samples. External episode
 FFmetadata sidecars can contribute additional chapter entries; their
 timestamps are merged with timestamp markers from show notes. The companion
-text file retains embedded notes, extracted HTML text, and links.
+text file retains descriptive show notes and links. Accepted timestamped note lines are moved into M4B chapters and are not duplicated into the companion text file. When timestamped notes contain no remaining descriptive text, no chapter-only TXT file is created.
 
 External HTML note lookup supports:
 - `AUDIOS/Podcast-Notes/Show Name.html` (used when the show folder has one episode)

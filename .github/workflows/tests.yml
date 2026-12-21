@@ -33,8 +33,8 @@ jobs:
           sudo apt-get install -y ffmpeg
       - name: Compile source and tests
         run: python -m compileall -q pod2m4b tests
-      - name: Validate Termux runner shell syntax
-        run: bash -n termux_recovery_preflight.sh termux_download_first.sh
+      - name: Validate Termux runner and installer shell syntax
+        run: bash -n termux_recovery_preflight.sh termux_download_first.sh termux_install.sh
       - name: Run regression tests
         shell: bash
         run: |
@@ -42,6 +42,10 @@ jobs:
           python -m unittest discover -s tests -v 2>&1 | tee "$RUNNER_TEMP/unittest-${{ matrix.python-version }}.log"
       - name: Check CLI help
         run: python pod2m4b --help
+      - name: Check clean-path module resolution
+        run: |
+          cd "$RUNNER_TEMP"
+          env -u PYTHONPATH python "$GITHUB_WORKSPACE/pod2m4b" --help
       - name: Upload test failure details
         if: always()
         uses: actions/upload-artifact@v4
