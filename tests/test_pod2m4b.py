@@ -101,6 +101,26 @@ not a timestamp
              (347000, "Main segment")],
         )
 
+class RssNotesTests(unittest.TestCase):
+    def test_fetches_notes_from_exact_rss_item(self):
+        xml = b"""<rss><channel>
+          <item><title>Other episode</title><description>Wrong notes</description></item>
+          <item><title>Exact episode</title><description><![CDATA[<p>(0:00) Intro</p><p>(1:30) Main</p>]]></description></item>
+        </channel></rss>"""
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_args): return False
+            def read(self, _limit): return xml
+        with patch.object(pod2m4b.urllib.request, "urlopen", return_value=Response()):
+            notes = pod2m4b._pod2m4b_fetch_rss_notes("https://example.test/feed.xml", "Exact episode")
+        self.assertIn("(1:30) Main", notes)
+        self.assertEqual(pod2m4b.timestamp_items(notes, 120), [(0, "Intro"), (90000, "Main")])
+
+    def test_rss_matching_fails_closed_for_missing_title(self):
+        with self.assertRaisesRegex(RuntimeError, "required"):
+            pod2m4b._pod2m4b_fetch_rss_notes("https://example.test/feed.xml", "")
+
+
 class MetadataTests(unittest.TestCase):
     def test_extract_notes_and_links_deduplicates_values(self):
         notes, links = pod2m4b.extract_notes({

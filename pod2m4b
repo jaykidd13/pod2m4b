@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build per-show M4B files from Podcast Addict downloads, preserving notes."""
 from __future__ import annotations
-import argparse, hashlib, datetime as dt, json, os, re, shutil, subprocess, tempfile
+import argparse, hashlib, datetime as dt, json, os, re, shutil, subprocess, tempfile, urllib.request, xml.etree.ElementTree as ET
 from pathlib import Path
 
 SRC = Path('/sdcard/Android/media/com.bambuna.podcastaddict/podcast')
@@ -675,6 +675,56 @@ def _pod2m4b_episode_output_stem(title, source_path, duplicate_title):
     return f"{base_stem or 'episode'}{suffix}"
 
 
+
+def _pod2m4b_fetch_rss_notes(feed_url, item_title, timeout=20, max_bytes=8 * 1024 * 1024):
+    """Fetch show notes for one explicitly named RSS item; never guess an episode."""
+    from urllib.parse import urlparse
+    parsed = urlparse(str(feed_url))
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise RuntimeError("RSS feed URL must be an absolute HTTP(S) URL")
+    wanted = " ".join(str(item_title or "").split()).casefold()
+    if not wanted:
+        raise RuntimeError("--rss-item-title is required with --rss-feed-url")
+    request = urllib.request.Request(feed_url, headers={
+        "User-Agent": "pod2m4b/1.0 (+https://github.com/jaykidd13/pod2m4b)"
+    })
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        payload = response.read(max_bytes + 1)
+    if len(payload) > max_bytes:
+        raise RuntimeError(f"RSS feed exceeds {max_bytes} byte safety limit")
+    try:
+        root = ET.fromstring(payload)
+    except ET.ParseError as exc:
+        raise RuntimeError(f"RSS feed XML is invalid: {exc}") from exc
+    def local_name(tag):
+        return tag.rsplit("}", 1)[-1].split(":")[-1].casefold()
+    matches = []
+    for item in root.iter():
+        if local_name(item.tag) not in ("item", "entry"):
+            continue
+        fields = {}
+        for child in item:
+            name = local_name(child.tag)
+            value = "".join(child.itertext()).strip()
+            if value and name not in fields:
+                fields[name] = value
+        title = " ".join(fields.get("title", "").split()).casefold()
+        if title == wanted:
+            matches.append(fields)
+    if len(matches) != 1:
+        raise RuntimeError(
+            f"RSS title must match exactly one item; matched {len(matches)}: {item_title}"
+        )
+    fields = matches[0]
+    notes = next((fields[key] for key in
+                  ("encoded", "description", "summary", "content")
+                  if fields.get(key, "").strip()), "")
+    if not notes:
+        raise RuntimeError(f"RSS item has no description/show notes: {item_title}")
+    return notes
+
+
+
 def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     """Build episode-local chapters; HTML and embedded timestamps share one timeline."""
     note_blob = episode["notes"]
@@ -952,6 +1002,8 @@ def main():
     ap.add_argument('--force',action='store_true')
     ap.add_argument('--no-txt', action='store_true', help='do not write companion episode TXT files')
     ap.add_argument('--show',help='process only this exact show-folder name')
+    ap.add_argument('--rss-feed-url', help='RSS feed URL used only when source audio has no show notes')
+    ap.add_argument('--rss-item-title', help='exact RSS episode title to match; required with --rss-feed-url')
     ap.add_argument('--episode-source', type=Path,
                     help='process only this exact source episode path (batch mode)')
     ap.add_argument('--source',type=Path,default=SRC)
@@ -961,6 +1013,8 @@ def main():
     ap.add_argument('--single-title',help='title and default full-recording chapter title')
     ap.add_argument('--single-output-name',help='output filename for standalone mode')
     args=ap.parse_args()
+    if args.rss_feed_url and not args.rss_item_title:
+        ap.error('--rss-item-title is required with --rss-feed-url')
     if args.single_source:
         for tool in ('ffmpeg','ffprobe'):
             if not shutil.which(tool):
@@ -1020,10 +1074,14 @@ def main():
                     tags = tagmap(info)
                     notes, links = extract_notes(tags)
                     title = tags.get('title') or p.stem
-                    note_text = '\n\n'.join(
-                        f'[{k.upper()}]\n{v}' for k, v in notes)
+                    note_text = '\\n\\n'.join(
+                        f'[{k.upper()}]\\n{v}' for k, v in notes)
                     if links:
-                        note_text += '\n\n[LINKS]\n' + '\n'.join(links)
+                        note_text += '\\n\\n[LINKS]\\n' + '\\n'.join(links)
+                    if not note_text.strip() and args.rss_feed_url:
+                        rss_title = args.rss_item_title or title
+                        note_text = '[RSS SHOW NOTES]\\n' + _pod2m4b_fetch_rss_notes(
+                            args.rss_feed_url, rss_title)
                     dur = duration_ms(info)
                     queue.append({
                         'path': p, 'download_mtime_ns': download_stat.st_mtime_ns,
