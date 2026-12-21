@@ -335,7 +335,10 @@ def resolve_publication_date(*, tags, title, show):
     # Source 2: original RSS/Atom feed.
     for feed in feed_urls:
         try:
-            found = _rss_date_for_exact_title(\n                feed, title, guid=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_guid", "episode_guid", "guid") if tags.get(k)), ""),\n                enclosure_url=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_url", "enclosure_url") if tags.get(k)), ""),\n            )
+            found = _rss_date_for_exact_title(
+                feed, title, guid=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_guid", "episode_guid", "guid") if tags.get(k)), ""),
+                enclosure_url=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_url", "enclosure_url") if tags.get(k)), ""),
+            )
             if found:
                 return {**found, "status": "VERIFIED", "corroboration": evidence}
         except Exception:
@@ -386,7 +389,10 @@ def resolve_publication_date(*, tags, title, show):
     try:
         feed = _apple_feed_for_show(show)
         if feed and feed not in feed_urls:
-            found = _rss_date_for_exact_title(\n                feed, title, guid=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_guid", "episode_guid", "guid") if tags.get(k)), ""),\n                enclosure_url=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_url", "enclosure_url") if tags.get(k)), ""),\n            )
+            found = _rss_date_for_exact_title(
+                feed, title, guid=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_guid", "episode_guid", "guid") if tags.get(k)), ""),
+                enclosure_url=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_url", "enclosure_url") if tags.get(k)), ""),
+            )
             if found:
                 return {**found, "source": "apple_discovered_rss",
                         "status": "VERIFIED", "corroboration": evidence}
