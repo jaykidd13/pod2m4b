@@ -196,9 +196,9 @@ New M4B outputs use:
 YYYY-MM-DD - Podcast Name - Episode Title.m4b
 ```
 
-The date comes from embedded publication-date metadata. If no usable embedded
-date exists, the filename uses `Unknown Date`; the download file's modification
-time is not substituted. Names are sanitized and length-limited. Duplicate
+The date comes from verified publication-date metadata. If no reliable
+date exists, the date is omitted; the download file's modification time and
+the current date are never substituted. Names are sanitized and length-limited. Duplicate
 episode titles retain a source-filename suffix. This applies only to new
 conversions: existing M4B files are not renamed by the converter.
 
