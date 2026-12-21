@@ -947,6 +947,12 @@ class MuxedChapterTimingTests(unittest.TestCase):
                  "-i", str(extracted_cover), "-map", "0:a:0", "-map", "2:v:0",
                  "-map_metadata", "0", "-map_chapters", "1",
                  "-metadata", "title=Fixture episode",
+                 "-metadata", "date=2026-12-21",
+                 "-metadata", "publication_date_source=rss",
+                 "-metadata", "publication_date_url=https://publisher.example/feed.xml",
+                 "-metadata", "publication_date_raw=Mon, 21 Dec 2026 00:00:00 GMT",
+                 "-metadata", "publication_date_match=exact_guid",
+                 "-metadata", "publication_date_retrieved_at=2026-12-21T12:00:00Z",
                  "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
                  "-c:v", "copy", "-disposition:v:0", "attached_pic",
                  "-movflags", "+faststart", "-f", "ipod", str(output)],
@@ -955,6 +961,20 @@ class MuxedChapterTimingTests(unittest.TestCase):
             actual = pod2m4b.probe(output)
             self.assertLessEqual(
                 abs(pod2m4b.duration_ms(actual) - total_ms), 5000
+            )
+            output_tags = actual.get("format", {}).get("tags", {})
+            self.assertEqual(output_tags.get("date"), "2026-12-21")
+            self.assertEqual(output_tags.get("publication_date_source"), "rss")
+            self.assertEqual(
+                output_tags.get("publication_date_url"),
+                "https://publisher.example/feed.xml",
+            )
+            self.assertEqual(
+                output_tags.get("publication_date_match"), "exact_guid"
+            )
+            self.assertEqual(
+                output_tags.get("publication_date_retrieved_at"),
+                "2026-12-21T12:00:00Z",
             )
             self.assertEqual(
                 sum(s.get("codec_type") == "video" for s in actual.get("streams", [])),
