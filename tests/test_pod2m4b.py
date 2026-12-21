@@ -1,4 +1,5 @@
 """Regression tests for the preserved pod2m4b implementation."""
+import json
 import importlib.machinery
 import os
 import io
