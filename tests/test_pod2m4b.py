@@ -1106,6 +1106,50 @@ class LockAndOptionalNotesTests(unittest.TestCase):
 
 
 
+class ReadOnlyAuditTests(unittest.TestCase):
+    def test_audit_reports_ready_episode_and_does_not_create_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source" / "Sample Show"
+            source.mkdir(parents=True)
+            episode = source / "episode.mp3"
+            episode.write_bytes(b"unchanged")
+            output = root / "output"
+            info = {
+                "format": {"duration": "600", "tags": {"title": "A Good Episode", "date": "2026-12-20"}},
+                "streams": [{"codec_type": "audio", "codec_name": "mp3", "sample_rate": "44100", "channels": 2, "tags": {}}],
+            }
+            args = SimpleNamespace(source=root / "source", audit_json=False)
+            log = io.StringIO()
+            with patch.object(pod2m4b, "probe", return_value=info), redirect_stdout(log):
+                result = pod2m4b._pod2m4b_audit(args)
+            self.assertEqual(result, 0)
+            self.assertIn("READY", log.getvalue())
+            self.assertFalse(output.exists())
+            self.assertEqual(episode.read_bytes(), b"unchanged")
+
+    def test_audit_json_marks_missing_notes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folder = root / "source" / "Show"
+            folder.mkdir(parents=True)
+            episode = folder / "silent-notes.mp3"
+            episode.write_bytes(b"unchanged")
+            info = {
+                "format": {"duration": "60", "tags": {}},
+                "streams": [{"codec_type": "audio", "codec_name": "mp3", "sample_rate": "44100", "channels": 2, "tags": {}}],
+            }
+            args = SimpleNamespace(source=root / "source", audit_json=True)
+            log = io.StringIO()
+            with patch.object(pod2m4b, "probe", return_value=info), redirect_stdout(log):
+                result = pod2m4b._pod2m4b_audit(args)
+            report = json.loads(log.getvalue())
+            self.assertEqual(result, 0)
+            self.assertEqual(report["counts"]["NO_SHOW_NOTES"], 1)
+            self.assertEqual(report["episodes"][0]["status"], "NO_SHOW_NOTES")
+            self.assertEqual(episode.read_bytes(), b"unchanged")
+
+
 class DownloadOrderTests(unittest.TestCase):
     def test_episode_queue_filter_matches_one_exact_source(self):
         first = {"path": Path("/podcasts/show/one.mp3"), "show": "Show"}
