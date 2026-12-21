@@ -125,8 +125,8 @@ AUDIOS/
 ```
 
 This keeps every episode's timestamp markers on that episode's own timeline.
-Episodes are processed in one **library-wide newest-download-first queue**
-across all show folders. Ordering uses each original audio file's filesystem
+Episodes are selected into one **library-wide newest-download-first queue**
+across all show folders, capped at the 100 newest source files per batch run. Ordering uses each original audio file's filesystem
 modification timestamp (the available local download-time proxy), not podcast
 publication dates or alphabetical show order. Equal timestamps use show and
 filename as deterministic tie-breakers. If files were copied or restored in a
