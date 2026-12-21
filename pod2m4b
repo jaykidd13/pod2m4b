@@ -665,7 +665,7 @@ def _pod2m4b_filename_metadata(source_path):
     stem = source_path.stem
     date_value = "Unknown Date"
     match = re.search(
-        r"(?<!\\d)(20\\d{2})-(\\d{2})-(\\d{2})(?:[-_](\\d{6}))?(?!\\d)",
+        r"(?<!\d)(20\d{2})-(\d{2})-(\d{2})(?:[-_](\d{6}))?(?!\d)",
         stem,
     )
     if match:
@@ -678,7 +678,7 @@ def _pod2m4b_filename_metadata(source_path):
     if stem.casefold().startswith("default_mp3_"):
         title = "Episode"
     else:
-        title = re.sub(r"(?i)(?:[_ -]\\d{5,})+$", "", stem).strip(" _-.")
+        title = re.sub(r"(?i)(?:[_ -]\d{5,})+$", "", stem).strip(" _-.")
         title = title or "Episode"
     return title, date_value
 
@@ -1563,6 +1563,7 @@ def main():
                     notes, links = extract_notes(tags)
                     filename_title, filename_date = _pod2m4b_filename_metadata(p)
                     title = tags.get('title') or filename_title
+                    embedded_date, embedded_date_source = _pod2m4b_publication_date(tags)
                     note_text = '\n\n'.join(
                         f'[{k.upper()}]\n{v}' for k, v in notes)
                     if links:
@@ -1590,8 +1591,8 @@ def main():
                         'download_mtime': download_stat.st_mtime,
                         'info': info, 'tags': tags,
                         'title': title, 'notes': note_text,
-                        'publication_date': (lambda embedded: embedded[0] if embedded[0] != 'Unknown Date' else filename_date)(_pod2m4b_publication_date(tags)),
-                        'publication_date_source': (lambda embedded: embedded[1] if embedded[0] != 'Unknown Date' else ('filename:explicit-date' if filename_date != 'Unknown Date' else 'unavailable'))(_pod2m4b_publication_date(tags)),
+                        'publication_date': embedded_date if embedded_date != 'Unknown Date' else filename_date,
+                        'publication_date_source': embedded_date_source if embedded_date != 'Unknown Date' else ('filename:explicit-date' if filename_date != 'Unknown Date' else 'unavailable'),
                         'duration_ms': dur,
                         'subchapters': timestamp_items(note_text, dur / 1000),
                         'show': sd.name,
