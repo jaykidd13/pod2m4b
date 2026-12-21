@@ -666,7 +666,7 @@ def _pod2m4b_publication_date(tags):
         raw = str(tags.get(key, "")).strip()
         if not raw:
             continue
-        match = re.search(r"(?<!\\d)(20\\d{2}|19\\d{2})(?:[-/]?(\\d{2})(?:[-/]?(\\d{2}))?)?", raw)
+        match = re.search(r"(?<!\d)(20\d{2}|19\d{2})(?:[-/]?(\d{2})(?:[-/]?(\d{2}))?)?", raw)
         if not match:
             continue
         year, month, day = int(match.group(1)), int(match.group(2) or 1), int(match.group(3) or 1)
