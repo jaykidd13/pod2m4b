@@ -88,5 +88,89 @@ class BatchRecoveryTests(unittest.TestCase):
                 outside.unlink(missing_ok=True)
 
 
+    @unittest.skipUnless(__import__("shutil").which("ffmpeg") and
+                         __import__("shutil").which("ffprobe"),
+                         "FFmpeg tools are required for end-to-end conversion")
+    def test_real_rss_batch_writes_chaptered_m4b_and_companion_notes(self):
+        import http.server
+        import os
+        import shutil
+        import subprocess
+        import sys
+        import threading
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_root = root / "source"
+            show_dir = source_root / "Show"
+            show_dir.mkdir(parents=True)
+            source = show_dir / "episode.mp3"
+            subprocess.run([
+                "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=5",
+                "-metadata", "title=Exact Episode", "-c:a", "libmp3lame",
+                "-b:a", "64k", str(source),
+            ], check=True)
+            audit = root / "audit.json"
+            audit.write_text(json.dumps({
+                "source": str(source_root),
+                "episodes": [{
+                    "source": str(source), "show": "Show",
+                    "title": "Exact Episode", "duration_seconds": 5.0,
+                    "status": "NO_SHOW_NOTES",
+                }],
+            }), encoding="utf-8")
+            payload = (b'<?xml version="1.0"?><rss><channel><item>'
+                       b'<title>Exact Episode</title><description><![CDATA['
+                       b'00:00 Intro\n00:01 First topic\n00:03 Second topic'
+                       b']]></description></item></channel></rss>')
+
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/rss+xml")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+
+                def log_message(self, *_args):
+                    pass
+
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                output_root = root / "output"
+                env = os.environ.copy()
+                env["PREFIX"] = str(root / "termux-prefix")
+                completed = subprocess.run([
+                    sys.executable, str(batch.ROOT / "rss_recover_convert.py"),
+                    str(audit), "--source", str(source_root),
+                    "--output", str(output_root),
+                    "--feed", f"Show=http://127.0.0.1:{server.server_port}/feed.xml",
+                    "--apply",
+                ], text=True, capture_output=True, env=env, timeout=90)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+            self.assertEqual(completed.returncode, 0, completed.stdout + "\n" + completed.stderr)
+            m4bs = list(output_root.rglob("*.m4b"))
+            txts = list(output_root.rglob("*.txt"))
+            self.assertEqual(len(m4bs), 1)
+            self.assertEqual(len(txts), 1)
+            probe = subprocess.run([
+                "ffprobe", "-v", "error", "-show_chapters", "-of", "json",
+                str(m4bs[0]),
+            ], text=True, capture_output=True, check=True)
+            chapters = json.loads(probe.stdout)["chapters"]
+            self.assertGreaterEqual(len(chapters), 3)
+            titles = [item.get("tags", {}).get("title", "") for item in chapters]
+            self.assertIn("First topic", titles)
+            self.assertIn("Second topic", titles)
+            self.assertIn("First topic", txts[0].read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()
