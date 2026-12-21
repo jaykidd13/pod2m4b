@@ -669,7 +669,7 @@ def _pod2m4b_publication_date(tags):
         # A year or year-month is not a complete publication date. Do not
         # silently turn partial metadata into January 1 for filenames.
         match = re.search(
-            r"(?<!\\d)(20\\d{2}|19\\d{2})[-/]?(\\d{2})[-/]?(\\d{2})(?!\\d)",
+            r"(?<!\d)(20\d{2}|19\d{2})[-/]?(\d{2})[-/]?(\d{2})(?!\d)",
             raw,
         )
         if not match:
