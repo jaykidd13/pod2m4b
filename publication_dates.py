@@ -277,7 +277,7 @@ def _apple_feed_for_show(show):
     return matches[0] if len(set(matches)) == 1 else None
 
 
-def _podcast_index_date(feed_url, title):
+def _podcast_index_date(feed_url, title, *, guid="", enclosure_url=""):
     key = os.environ.get("PODCASTINDEX_API_KEY", "").strip()
     secret = os.environ.get("PODCASTINDEX_API_SECRET", "").strip()
     if not key or not secret or not feed_url:
@@ -289,19 +289,39 @@ def _podcast_index_date(feed_url, title):
     headers = {"X-Auth-Date": now, "X-Auth-Key": key,
                "Authorization": authorization, "User-Agent": USER_AGENT}
     data = json.loads(_fetch(url, headers=headers))
-    matches = []
+    items = []
     for item in data.get("items", []):
-        if normalize_title(item.get("title")) != normalize_title(title):
-            continue
         raw = item.get("datePublished")
         try:
             parsed = dt.datetime.fromtimestamp(int(raw), dt.timezone.utc).date().isoformat()
         except (TypeError, ValueError, OverflowError, OSError):
             continue
-        matches.append((parsed, str(raw)))
+        items.append({
+            "date": parsed, "raw": str(raw), "title": item.get("title", ""),
+            "guid": str(item.get("guid", "")).strip(),
+            "enclosure": str(item.get("enclosureUrl", "")).strip(),
+        })
+
+    for identifier, field, match_name in (
+        (str(guid or "").strip(), "guid", "exact_guid"),
+        (str(enclosure_url or "").strip(), "enclosure", "exact_enclosure"),
+    ):
+        if not identifier:
+            continue
+        matches = [item for item in items if item[field] == identifier]
+        if len(matches) == 1:
+            item = matches[0]
+            return {"date": item["date"], "source": "podcast_index",
+                    "raw": item["raw"], "url": url, "match": match_name}
+        if len(matches) > 1:
+            return None
+
+    matches = [item for item in items
+               if normalize_title(item["title"]) == normalize_title(title)]
     if len(matches) == 1:
-        return {"date": matches[0][0], "source": "podcast_index",
-                "raw": matches[0][1], "url": url, "match": "unique_exact_title"}
+        item = matches[0]
+        return {"date": item["date"], "source": "podcast_index",
+                "raw": item["raw"], "url": url, "match": "unique_exact_title"}
     return None
 
 
@@ -324,12 +344,16 @@ def resolve_publication_date(*, tags, title, show):
             links.append(raw)
 
     feed_urls = []
+    for key in ("feed_url", "rss_url", "podcast_feed_url", "feed"):
+        raw = str(tags.get(key, "")).strip()
+        if raw.startswith("https://") and raw not in feed_urls:
+            feed_urls.append(raw)
     for url in links:
-        if any(host in urllib.parse.urlparse(url).hostname.lower()
-               for host in ("podcastaddict.com", "apple.com")):
+        host = (urllib.parse.urlparse(url).hostname or "").lower()
+        if any(blocked in host for blocked in ("podcastaddict.com", "apple.com")):
             continue
-        # Direct feed links may be present in the audio tags.
-        if re.search(r"\.(xml|rss)(?:$|\?)", url, re.I):
+        # URL-shaped feed tags are useful even when publishers omit .xml/.rss.
+        if re.search(r"\.(xml|rss)(?:$|\?)", url, re.I) and url not in feed_urls:
             feed_urls.append(url)
 
     # Source 2: original RSS/Atom feed.
@@ -357,7 +381,7 @@ def resolve_publication_date(*, tags, title, show):
     # Source 4: Podcast Index (only when user has configured free API credentials).
     for feed in feed_urls:
         try:
-            found = _podcast_index_date(feed, title)
+            found = _podcast_index_date(\n                feed, title, guid=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_guid", "episode_guid", "guid") if tags.get(k)), ""),\n                enclosure_url=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_url", "enclosure_url") if tags.get(k)), ""),\n            )
             if found:
                 return {**found, "status": "VERIFIED", "corroboration": evidence}
         except Exception:
