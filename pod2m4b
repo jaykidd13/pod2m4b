@@ -720,7 +720,7 @@ def _pod2m4b_download_date(source_path, download_mtime):
     _title, filename_date = _pod2m4b_filename_metadata(source_path)
     if filename_date != "Unknown Date":
         return filename_date, "filename:explicit-download-date"
-    return dt.datetime.fromtimestamp(download_mtime).date().isoformat(), "filesystem:mtime"
+    return clock.from_timestamp(download_mtime).date().isoformat(), "filesystem:mtime"
 
 
 def _pod2m4b_episode_title(tags, source_path):
