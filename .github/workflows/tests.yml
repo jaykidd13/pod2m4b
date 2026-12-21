@@ -26,7 +26,10 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install FFmpeg for muxer integration tests
         run: |
-          sudo apt-get update
+          sudo apt-get update \
+            -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" \
+            -o Dir::Etc::sourceparts="-" \
+            -o APT::Get::List-Cleanup="0"
           sudo apt-get install -y ffmpeg
       - name: Compile source and tests
         run: python -m compileall -q pod2m4b tests

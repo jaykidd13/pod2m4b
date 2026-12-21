@@ -44,8 +44,11 @@ gh api repos/jaykidd13/pod2m4b/contents/termux_download_first.sh --jq .content |
 
 This runs the production converter against the downloaded Podcast Addict audio
 folder. **Downloaded files—not OPML subscriptions—define the queue.** The
-converter processes the library in one newest-download-first order. RSS is not
-required for conversion; local embedded notes and chapter markers are used
+converter selects **at most the 100 most recently downloaded episodes across
+the entire library**, not 100 per show. Selection is global and happens before
+probing/conversion; older downloads are deferred. If one of the newest 100
+cannot be probed or converted, an older episode does not backfill it. RSS is
+not required for conversion; local embedded notes and chapter markers are used
 whenever present. Missing RSS notes do not block an otherwise convertible
 episode.
 
@@ -125,8 +128,8 @@ AUDIOS/
 ```
 
 This keeps every episode's timestamp markers on that episode's own timeline.
-Episodes are processed in one **library-wide newest-download-first queue**
-across all show folders. Ordering uses each original audio file's filesystem
+Episodes are selected into one **library-wide newest-download-first queue**
+across all show folders, capped at the 100 newest source files per batch run. Ordering uses each original audio file's filesystem
 modification timestamp (the available local download-time proxy), not podcast
 publication dates or alphabetical show order. Equal timestamps use show and
 filename as deterministic tie-breakers. If files were copied or restored in a

@@ -257,6 +257,19 @@ def _pod2m4b_existing_output_valid(path, expected_chapters, expected_duration_ms
 def duration_ms(info):
     return round(float(info['format']['duration'])*1000)
 
+
+def _pod2m4b_validate_embedded_notes(info, note_text):
+    """Confirm available show notes survived the M4B metadata mux."""
+    expected = " ".join(str(note_text or "").split())
+    if not expected:
+        return
+    tags = tagmap(info)
+    for key in ("description", "comment"):
+        actual = " ".join(str(tags.get(key, "")).split())
+        if actual == expected:
+            return
+    raise RuntimeError("M4B validation failed: show notes are missing from description/comment metadata")
+
 def tagmap(info):
     out = {}
     sources = [info.get('format',{}).get('tags',{})]
@@ -288,12 +301,56 @@ def ts_seconds(value):
         return int(p[0])*60+float(p[1])
     return int(p[0])*3600+int(p[1])*60+float(p[2])
 
+def _pod2m4b_dedupe_repeated_note_blocks(note_text):
+    """Remove an immediately repeated block of show-note lines without
+    changing one-off prose or timestamp order.
+
+    Publishers sometimes store a complete description twice in one metadata
+    field. Only remove adjacent, line-for-line duplicate blocks with at least
+    three lines and substantial content (or multiple timestamp markers).
+    """
+    lines = [line for line in str(note_text or "").splitlines() if line.strip()]
+    def key(line):
+        plain = re.sub(r"<[^>]*>", " ", line)
+        return " ".join(plain.split()).casefold()
+
+    changed = True
+    while changed and len(lines) >= 6:
+        changed = False
+        normalized = [key(line) for line in lines]
+        for size in range(len(lines) // 2, 2, -1):
+            for start in range(0, len(lines) - (2 * size) + 1):
+                left = normalized[start:start + size]
+                right = normalized[start + size:start + (2 * size)]
+                if left != right:
+                    continue
+                substantial = sum(len(item) for item in left) >= 120
+                timestamp_lines = sum(
+                    bool(TS_RE.match(item)) for item in left
+                )
+                if not substantial and timestamp_lines < 2:
+                    continue
+                del lines[start + size:start + (2 * size)]
+                changed = True
+                break
+            if changed:
+                break
+    return "\n".join(lines)
+
+
 def extract_notes(tags):
     chunks=[]
+    seen_note_text=set()
     for key in NOTE_KEYS:
-        val=tags.get(key,'').strip()
-        if val and val not in [x[1] for x in chunks]:
+        val=_pod2m4b_dedupe_repeated_note_blocks(
+            tags.get(key,'').strip()
+        )
+        fingerprint = " ".join(
+            _pod2m4b_note_text(val).casefold().split()
+        )
+        if val and fingerprint not in seen_note_text:
             chunks.append((key,val))
+            seen_note_text.add(fingerprint)
     links=[]
     for key in LINK_KEYS:
         val=tags.get(key,'').strip()
@@ -366,9 +423,15 @@ def esc(value):
             .replace(';','\\;').replace('#','\\#')
             .replace('\r',' ').replace('\n',' '))
 
-def ffmeta_text(show,episodes,gap_ms):
+def ffmeta_text(show,episodes,gap_ms,global_tags=None):
     lines=[';FFMETADATA1',f'title={esc(show)}',
            f'album={esc(show)}','genre=Podcast']
+    for key, value in (global_tags or {}).items():
+        key = str(key).strip().lower()
+        if (key in {"title", "album", "genre"} or
+                not re.fullmatch(r"[a-z0-9_.-]+", key) or value is None):
+            continue
+        lines.append(f"{key}={esc(value)}")
     pos=0
     starts=[]
     for i,e in enumerate(episodes):
@@ -549,7 +612,16 @@ def _pod2m4b_single(args):
             "path": source, "title": title, "duration_ms": duration,
             "subchapters": timestamp_items(note_text, duration / 1000)
         }
-        meta, chapters, total_ms = ffmeta_text(title, [episode], 0)
+        global_tags = {
+            key: value for key, value in tags.items()
+            if key not in NOTE_KEYS and key not in LINK_KEYS
+        }
+        if note_text.strip():
+            global_tags["description"] = note_text
+            global_tags["comment"] = note_text
+        meta, chapters, total_ms = ffmeta_text(
+            title, [episode], 0, global_tags=global_tags
+        )
 
         output = args.output / output_name
         if output.exists():
@@ -576,9 +648,13 @@ def _pod2m4b_single(args):
             "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
             "-i", source, "-f", "ffmetadata", "-i", work / "chapters.ffmeta",
             "-map", "0:a:0", "-vn", "-sn", "-dn",
-            "-map_metadata", "0", "-map_chapters", "1",
+            "-map_metadata", "1", "-map_chapters", "1",
             "-metadata", f"title={title}", "-metadata", "album=Cinephobe",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+            *([] if not note_text.strip() else [
+                "-metadata", f"description={note_text}",
+                "-metadata", f"comment={note_text}",
+            ]),
             "-movflags", "+faststart", "-f", "ipod", tmpout
         ]
         run(cmd)
@@ -594,6 +670,7 @@ def _pod2m4b_single(args):
                 f"duration={actual_ms}ms expected={duration}ms"
             )
         _pod2m4b_validate_chapters(check.get("chapters", []), chapters)
+        _pod2m4b_validate_embedded_notes(check, note_text)
 
         decode = subprocess.run(
             ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error",
@@ -1039,10 +1116,19 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
                 all_links.append(link)
 
     if html_sections:
-        note_blob += "\n\n[HTML SHOW NOTES]\n" + "\n\n".join(html_sections)
+        unique_html = []
+        seen_html = set()
+        for section in html_sections:
+            fingerprint = " ".join(section.casefold().split())
+            if fingerprint and fingerprint not in seen_html:
+                unique_html.append(section)
+                seen_html.add(fingerprint)
+        if unique_html:
+            note_blob += "\n\n[HTML SHOW NOTES]\n" + "\n\n".join(unique_html)
     if all_links:
         note_blob += "\n\n[HTML LINKS]\n" + "\n".join(all_links)
 
+    note_blob = _pod2m4b_dedupe_repeated_note_blocks(note_blob)
     items = timestamp_items(note_blob, episode["duration_ms"] / 1000)
     if sidecar.is_file():
         parsed = _pod2m4b_read_sidecar(sidecar, episode["duration_ms"])
@@ -1064,8 +1150,15 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
         "duration_ms": episode["duration_ms"],
         "subchapters": subchapters,
     }
+    global_tags = {
+        key: value for key, value in episode.get("tags", {}).items()
+        if key not in NOTE_KEYS and key not in LINK_KEYS
+    }
+    if note_blob.strip():
+        global_tags["description"] = note_blob
+        global_tags["comment"] = note_blob
     meta, chapters, total_ms = ffmeta_text(
-        episode["title"], [chapter_episode], 0
+        episode["title"], [chapter_episode], 0, global_tags=global_tags
     )
     return meta, chapters, total_ms, note_blob, chapter_marker_count
 
@@ -1107,6 +1200,7 @@ def _pod2m4b_build_episode(
     meta, chapters, total_ms, note_blob, sub_count = _pod2m4b_episode_meta(
         episode, html_paths, sidecar
     )
+    embedded_note_text = note_blob
     write_txt = not no_txt and bool(note_blob.strip())
     note_blob = (
         f"{show}\n{episode['title']}\n"
@@ -1174,6 +1268,11 @@ def _pod2m4b_build_episode(
             "-metadata", f"album={show}",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
         ]
+        if embedded_note_text.strip():
+            cmd += [
+                "-metadata", f"description={embedded_note_text}",
+                "-metadata", f"comment={embedded_note_text}",
+            ]
         if cover is not None:
             cmd += ["-c:v", "copy", "-disposition:v:0", "attached_pic"]
         cmd += ["-movflags", "+faststart", "-f", "ipod", tmpout]
@@ -1192,6 +1291,7 @@ def _pod2m4b_build_episode(
                 f"duration={actual_ms}ms expected={total_ms}ms"
             )
         _pod2m4b_validate_chapters(check.get("chapters", []), chapters)
+        _pod2m4b_validate_embedded_notes(check, embedded_note_text)
 
         decode = subprocess.run(
             ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error",
@@ -1714,26 +1814,61 @@ def main():
                 folder.name.casefold(),
             ),
         )
-    sanitized_show_counts = {}
-    for source_dir in source_dirs:
-        key = _pod2m4b_safe_stem(source_dir.name).casefold()
-        sanitized_show_counts[key] = sanitized_show_counts.get(key, 0) + 1
     try:
-            # Probe every show first, then build one library-wide queue.  This
-        # prevents alphabetical show grouping from overriding download time.
+        # Rank source files by download timestamp before probing. This makes
+        # the 100-episode cap exact: an older file never backfills a failed
+        # or unconvertible member of the newest-100 set.
+        ranked_candidates = []
+        candidate_stat_failed = 0
+        for sd in source_dirs:
+            if args.show and sd.name != args.show:
+                continue
+            for item in sd.iterdir():
+                if (not item.is_file() or item.suffix.lower() not in EXTS
+                        or (args.episode_source and item.resolve() != target)):
+                    continue
+                try:
+                    stat = item.stat()
+                    ranked_candidates.append((
+                        -stat.st_mtime_ns, sd.name.casefold(),
+                        item.name.casefold(), str(item).casefold(), sd, item,
+                    ))
+                except OSError as exc:
+                    candidate_stat_failed += 1
+                    print(f'SKIP_STAT_ERROR: {item.name}: {exc}')
+        ranked_candidates.sort(key=lambda row: row[:4])
+        available_candidates = len(ranked_candidates)
+        if args.episode_source:
+            selected_candidates = ranked_candidates
+        else:
+            selected_candidates = ranked_candidates[:100]
+        deferred_candidates = max(0, available_candidates - len(selected_candidates))
+        selected_by_show = {}
+        for row in selected_candidates:
+            selected_by_show.setdefault(row[4], []).append(row[5])
+        print(
+            f'EPISODE_CAP: maximum=100 | available={available_candidates} '
+            f'| selected={len(selected_candidates)} | deferred={deferred_candidates}'
+        )
+        sanitized_show_counts = {}
+        for source_dir in source_dirs:
+            if source_dir not in selected_by_show:
+                continue
+            key = _pod2m4b_safe_stem(source_dir.name).casefold()
+            sanitized_show_counts[key] = sanitized_show_counts.get(key, 0) + 1
+
+        # Probe only the globally newest 100 downloads, across all shows.
         queue = []
         show_episode_counts = {}
         for show_index, sd in enumerate(source_dirs, 1):
-            if args.show and sd.name != args.show:
-                continue
-            print(f'SCANNING_SHOW [{show_index}/{len(source_dirs)}]: {sd.name}')
             candidates = sorted(
-                (item for item in sd.iterdir()
-                 if item.is_file() and item.suffix.lower() in EXTS
-                 and (not args.episode_source or item.resolve() == target)),
+                selected_by_show.get(sd, []),
                 key=lambda item: item.name.casefold(),
             )
-            print(f'SHOW_FILES: {len(candidates)} | {sd.name}')
+            if not candidates:
+                continue
+            print(f'SCANNING_SHOW [{show_index}/{len(source_dirs)}]: {sd.name}')
+            print(f'SHOW_FILES_SELECTED: {len(candidates)} | {sd.name}')
             for probe_index, p in enumerate(candidates, 1):
                 print(f'PROBING [{probe_index}/{len(candidates)}]: {p.name}')
                 try:
@@ -1805,6 +1940,7 @@ def main():
         queue.sort(key=_pod2m4b_download_sort_key)
         queue = _pod2m4b_filter_episode_queue(queue, args.episode_source)
         total = len(queue)
+        probe_failed += candidate_stat_failed
         shows = len(show_episode_counts)
         duplicate_stems = {}
         for episode in queue:
@@ -1817,7 +1953,8 @@ def main():
             duplicate_stems[key] = duplicate_stems.get(key, 0) + 1
         print(
             f'DOWNLOAD_ORDER: newest-first | episodes={total} | '
-            f'shows={shows} | probe_failed={probe_failed}'
+            f'shows={shows} | probe_failed={probe_failed} '
+            f'available={available_candidates} deferred={deferred_candidates}'
         )
         for index, episode in enumerate(queue, 1):
             show = episode['show']
@@ -1864,7 +2001,8 @@ def main():
         print(
             f'SUMMARY: shows={shows} built={built} skipped={skipped} '
             f'failed={failed + probe_failed} processed={processed} '
-            f'probe_failed={probe_failed} remaining={probe_failed}'
+            f'probe_failed={probe_failed} remaining={probe_failed} '
+            f'deferred_by_cap={deferred_candidates}'
         )
         return 1 if failed or probe_failed else 0
 

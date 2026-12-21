@@ -79,6 +79,21 @@ not a timestamp
             [(60000, "Valid")],
         )
 
+    def test_repeated_show_notes_block_is_removed_before_chapter_parsing(self):
+        notes = """(0:00) Opening
+(2:00) First matchup
+(5:00) Second matchup
+(0:00) Opening
+(2:00) First matchup
+(5:00) Second matchup"""
+        cleaned = pod2m4b._pod2m4b_dedupe_repeated_note_blocks(notes)
+        self.assertEqual(cleaned.count("(0:00) Opening"), 1)
+        self.assertEqual(
+            pod2m4b.timestamp_items(cleaned, 600),
+            [(0, "Opening"), (120000, "First matchup"),
+             (300000, "Second matchup")],
+        )
+
 
     def test_timestamp_items_ignores_backwards_chapter_marker(self):
         notes = """(0:00) Intro
@@ -226,6 +241,15 @@ class MetadataTests(unittest.TestCase):
         })
         self.assertEqual(tags.get("title"), "Real episode title")
 
+    def test_extract_notes_deduplicates_same_description_across_metadata_fields(self):
+        repeated = "(0:00) Intro\n(2:00) First topic\n(5:00) Final topic"
+        notes, _links = pod2m4b.extract_notes({
+            "description": repeated,
+            "lyrics-eng": repeated,
+        })
+        self.assertEqual(len(notes), 1)
+        self.assertEqual(notes[0][1], repeated)
+
     def test_extract_notes_and_links_deduplicates_values(self):
         notes, links = pod2m4b.extract_notes({
             "description": "Show notes",
@@ -330,6 +354,19 @@ class MetadataTests(unittest.TestCase):
              (12000, "Episode Two"), (15000, "Second segment")],
         )
         self.assertEqual(chapters[-1][1], total_ms)
+
+    def test_ffmeta_text_embeds_global_show_notes_metadata(self):
+        episode = {"title": "Episode", "duration_ms": 10000,
+                   "subchapters": []}
+        meta, _chapters, _total = pod2m4b.ffmeta_text(
+            "Show", [episode], 0,
+            global_tags={"description": "Full show notes",
+                         "comment": "Full show notes",
+                         "artist": "Test Artist"},
+        )
+        self.assertIn("description=Full show notes", meta)
+        self.assertIn("comment=Full show notes", meta)
+        self.assertIn("artist=Test Artist", meta)
 
     def test_ffmeta_escapes_ffmetadata_reserved_characters(self):
         self.assertEqual(
@@ -727,6 +764,15 @@ class MultiShowPipelineTests(unittest.TestCase):
                 "chapters": [],
             }
             valid_output_info = {
+                "format": {"duration": "10.0", "tags": {
+                    "description": "Useful episode notes",
+                    "comment": "Useful episode notes",
+                }},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [{"start_time": "0", "end_time": "10"}],
+            }
+
+            output_info = {
                 "format": {"duration": "10.0", "tags": {}},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [{"start_time": "0", "end_time": "10"}],
@@ -734,7 +780,7 @@ class MultiShowPipelineTests(unittest.TestCase):
 
             def fake_probe(path):
                 if str(path).endswith(".partial.m4b"):
-                    return valid_output_info
+                    return output_info
                 info = dict(source_info)
                 info["format"] = {
                     "duration": "10.0",
@@ -746,6 +792,17 @@ class MultiShowPipelineTests(unittest.TestCase):
                 return info
 
             def fake_ffmpeg(command):
+                # Model FFmpeg's metadata mux: the output probe must report the
+                # metadata actually supplied for this episode, not a fixed
+                # fixture that can silently diverge as notes are normalized.
+                tags = {}
+                for argument in command:
+                    argument = str(argument)
+                    for key in ("description", "comment"):
+                        prefix = f"{key}="
+                        if argument.startswith(prefix):
+                            tags[key] = argument[len(prefix):]
+                output_info["format"]["tags"] = tags
                 Path(command[-1]).write_bytes(b"mock-conversion-output")
 
             stdout = io.StringIO()
@@ -992,7 +1049,9 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 "notes": "Useful embedded notes", "subchapters": [],
             }
             valid_info = {
-                "format": {"duration": "10.0", "tags": {}},
+                "format": {"duration": "10.0", "tags": {
+                    "description": "New notes", "comment": "New notes",
+                }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [{
                     "start_time": "0.000", "end_time": "10.000",
@@ -1039,7 +1098,9 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 "notes": "New notes", "subchapters": [],
             }
             valid_info = {
-                "format": {"duration": "10.0", "tags": {}},
+                "format": {"duration": "10.0", "tags": {
+                    "description": "New notes", "comment": "New notes",
+                }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [{
                     "start_time": "0.000", "end_time": "10.000",
@@ -1085,7 +1146,10 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 "notes": "", "subchapters": [],
             }
             valid_output_info = {
-                "format": {"duration": "10.0", "tags": {}},
+                "format": {"duration": "10.0", "tags": {
+                    "description": "[LYRICS-ENG]\\nUseful episode notes",
+                    "comment": "[LYRICS-ENG]\\nUseful episode notes",
+                }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [{
                     "start_time": "0.000", "end_time": "10.000",
@@ -1135,7 +1199,10 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 "notes": "[LYRICS-ENG]\\nUseful episode notes", "subchapters": [],
             }
             valid_output_info = {
-                "format": {"duration": "10.0", "tags": {}},
+                "format": {"duration": "10.0", "tags": {
+                    "description": "[LYRICS-ENG]\\nUseful episode notes",
+                    "comment": "[LYRICS-ENG]\\nUseful episode notes",
+                }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [{
                     "start_time": "0.000", "end_time": "10.000",
