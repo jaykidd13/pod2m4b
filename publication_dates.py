@@ -67,6 +67,14 @@ def embedded_date(tags):
                     "raw": raw, "url": "", "match": "audio_metadata"}
     return None
 
+def _with_retrieval_timestamp(result):
+    """Attach an explicit UTC retrieval time to every resolver outcome."""
+    result["retrieved_at"] = (
+        dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+        .replace("+00:00", "Z")
+    )
+    return result
+
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -335,7 +343,7 @@ def resolve_publication_date(*, tags, title, show):
     evidence = []
     found = embedded_date(tags)
     if found:
-        return {**found, "status": "VERIFIED", "corroboration": evidence}
+        return _with_retrieval_timestamp({**found, "status": "VERIFIED", "corroboration": evidence})
 
     links = []
     for key in ("url", "purl", "website", "link", "podcast_url"):
@@ -365,7 +373,7 @@ def resolve_publication_date(*, tags, title, show):
                 enclosure_url=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_url", "enclosure_url") if tags.get(k)), ""),
             )
             if found:
-                return {**found, "status": "VERIFIED", "corroboration": evidence}
+                return _with_retrieval_timestamp({**found, "status": "VERIFIED", "corroboration": evidence})
         except Exception:
             continue
 
@@ -375,7 +383,7 @@ def resolve_publication_date(*, tags, title, show):
             try:
                 found = _page_date(url, title, source="podcast_addict")
                 if found:
-                    return {**found, "status": "VERIFIED", "corroboration": evidence}
+                    return _with_retrieval_timestamp({**found, "status": "VERIFIED", "corroboration": evidence})
             except Exception:
                 continue
 
@@ -387,7 +395,7 @@ def resolve_publication_date(*, tags, title, show):
                 enclosure_url=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_url", "enclosure_url") if tags.get(k)), ""),
             )
             if found:
-                return {**found, "status": "VERIFIED", "corroboration": evidence}
+                return _with_retrieval_timestamp({**found, "status": "VERIFIED", "corroboration": evidence})
         except Exception:
             continue
 
@@ -399,7 +407,7 @@ def resolve_publication_date(*, tags, title, show):
         try:
             found = _page_date(url, title, source="publisher")
             if found:
-                return {**found, "status": "VERIFIED", "corroboration": evidence}
+                return _with_retrieval_timestamp({**found, "status": "VERIFIED", "corroboration": evidence})
         except Exception:
             continue
 
@@ -409,7 +417,7 @@ def resolve_publication_date(*, tags, title, show):
             try:
                 found = _page_date(url, title, source="apple_podcasts")
                 if found:
-                    return {**found, "status": "VERIFIED", "corroboration": evidence}
+                    return _with_retrieval_timestamp({**found, "status": "VERIFIED", "corroboration": evidence})
             except Exception:
                 continue
 
@@ -422,10 +430,10 @@ def resolve_publication_date(*, tags, title, show):
                 enclosure_url=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_url", "enclosure_url") if tags.get(k)), ""),
             )
             if found:
-                return {**found, "source": "apple_discovered_rss",
-                        "status": "VERIFIED", "corroboration": evidence}
+                return _with_retrieval_timestamp({**found, "source": "apple_discovered_rss",
+                        "status": "VERIFIED", "corroboration": evidence})
     except Exception:
         pass
 
-    return {"date": "", "source": "unavailable", "raw": "", "url": "",
-            "match": "none", "status": "HOLD", "corroboration": evidence}
+    return _with_retrieval_timestamp({"date": "", "source": "unavailable", "raw": "", "url": "",
+            "match": "none", "status": "HOLD", "corroboration": evidence})
