@@ -35,7 +35,7 @@ not a timestamp
 """
         self.assertEqual(
             pod2m4b.timestamp_items(notes, 100),
-            [(1500, "Opening"), (62000, "Second section"), (0, "At zero")],
+            [(0, "At zero"), (1500, "Opening"), (62000, "Second section")],
         )
 
     def test_timestamp_items_parses_parenthesized_html_description_markers(self):
@@ -120,8 +120,53 @@ class RssNotesTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "required"):
             pod2m4b._pod2m4b_fetch_rss_notes("https://example.test/feed.xml", "")
 
+    def test_rss_recovers_complete_item_when_trailing_cdata_is_malformed(self):
+        payload = b"""<rss><channel>
+          <item><title>Exact episode</title><description><![CDATA[(0:00) Intro
+(1:30) Main]]></description></item>
+          <item><title>Broken trailing episode</title><description><![CDATA[unfinished"""
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_args): return False
+            def read(self, _limit): return payload
+        with patch.object(pod2m4b.urllib.request, "urlopen", return_value=Response()):
+            notes = pod2m4b._pod2m4b_fetch_rss_notes(
+                "https://example.test/feed.xml", "Exact episode"
+            )
+        self.assertIn("(1:30) Main", notes)
+
+
+
+    def test_timestamp_items_recovers_small_local_inversion_but_rejects_bad_outro(self):
+        notes = """(0:00) Intro
+(1:30) Ohio State storyline
+(10:30) Kentucky and North Carolina
+(21:20) Tommy Lloyd
+(43:15) Kansas vs. Ohio State
+(40:04) Kentucky vs. North Carolina
+(53:30) Michigan State vs. Gonzaga
+(58:27) Virginia vs. UConn
+(1:00:35) High Point and LSU
+(1:06:30) College Football Playoff Picks"""
+        chapters = pod2m4b.timestamp_items(notes, 4399.333)
+        self.assertEqual(len(chapters), 10)
+        self.assertEqual(chapters[4], (2404000, "Kentucky vs. North Carolina"))
+        self.assertEqual(chapters[5], (2595000, "Kansas vs. Ohio State"))
+        self.assertEqual(chapters[-1], (3990000, "College Football Playoff Picks"))
+
 
 class MetadataTests(unittest.TestCase):
+    def test_attached_cover_tags_never_become_episode_title(self):
+        tags = pod2m4b.tagmap({
+            "format": {"tags": {"artist": "Eye On College Basketball"}},
+            "streams": [
+                {"codec_type": "audio", "tags": {"title": "Real episode title"}},
+                {"codec_type": "video", "disposition": {"attached_pic": 1},
+                 "tags": {"title": "Cover (front)"}},
+            ],
+        })
+        self.assertEqual(tags.get("title"), "Real episode title")
+
     def test_extract_notes_and_links_deduplicates_values(self):
         notes, links = pod2m4b.extract_notes({
             "description": "Show notes",
