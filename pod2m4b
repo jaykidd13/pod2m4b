@@ -410,9 +410,15 @@ def esc(value):
             .replace(';','\\;').replace('#','\\#')
             .replace('\r',' ').replace('\n',' '))
 
-def ffmeta_text(show,episodes,gap_ms):
+def ffmeta_text(show,episodes,gap_ms,global_tags=None):
     lines=[';FFMETADATA1',f'title={esc(show)}',
            f'album={esc(show)}','genre=Podcast']
+    for key, value in (global_tags or {}).items():
+        key = str(key).strip().lower()
+        if (key in {"title", "album", "genre"} or
+                not re.fullmatch(r"[a-z0-9_.-]+", key) or value is None):
+            continue
+        lines.append(f"{key}={esc(value)}")
     pos=0
     starts=[]
     for i,e in enumerate(episodes):
@@ -593,7 +599,16 @@ def _pod2m4b_single(args):
             "path": source, "title": title, "duration_ms": duration,
             "subchapters": timestamp_items(note_text, duration / 1000)
         }
-        meta, chapters, total_ms = ffmeta_text(title, [episode], 0)
+        global_tags = {
+            key: value for key, value in tags.items()
+            if key not in NOTE_KEYS and key not in LINK_KEYS
+        }
+        if note_text.strip():
+            global_tags["description"] = note_text
+            global_tags["comment"] = note_text
+        meta, chapters, total_ms = ffmeta_text(
+            title, [episode], 0, global_tags=global_tags
+        )
 
         output = args.output / output_name
         if output.exists():
@@ -620,7 +635,7 @@ def _pod2m4b_single(args):
             "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
             "-i", source, "-f", "ffmetadata", "-i", work / "chapters.ffmeta",
             "-map", "0:a:0", "-vn", "-sn", "-dn",
-            "-map_metadata", "0", "-map_chapters", "1",
+            "-map_metadata", "1", "-map_chapters", "1",
             "-metadata", f"title={title}", "-metadata", "album=Cinephobe",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
             "-movflags", "+faststart", "-f", "ipod", tmpout
@@ -1117,8 +1132,15 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
         "duration_ms": episode["duration_ms"],
         "subchapters": subchapters,
     }
+    global_tags = {
+        key: value for key, value in episode.get("tags", {}).items()
+        if key not in NOTE_KEYS and key not in LINK_KEYS
+    }
+    if note_blob.strip():
+        global_tags["description"] = note_blob
+        global_tags["comment"] = note_blob
     meta, chapters, total_ms = ffmeta_text(
-        episode["title"], [chapter_episode], 0
+        episode["title"], [chapter_episode], 0, global_tags=global_tags
     )
     return meta, chapters, total_ms, note_blob, chapter_marker_count
 
@@ -1222,7 +1244,7 @@ def _pod2m4b_build_episode(
         if cover is not None:
             cmd += ["-map", "2:v:0"]
         cmd += [
-            "-map_metadata", "0", "-map_chapters", "1",
+            "-map_metadata", "1", "-map_chapters", "1",
             "-metadata", f"title={episode['title']}",
             "-metadata", f"album={show}",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
