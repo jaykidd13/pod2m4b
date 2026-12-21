@@ -166,9 +166,13 @@ class RssNotesTests(unittest.TestCase):
             b"</channel></rss>"
         )
         class Response:
+            def __init__(self): self.offset = 0
             def __enter__(self): return self
             def __exit__(self, *_args): return False
-            def read(self, limit): return payload[:limit]
+            def read(self, limit):
+                chunk = payload[self.offset:self.offset + limit]
+                self.offset += len(chunk)
+                return chunk
         with patch.object(pod2m4b.urllib.request, "urlopen", return_value=Response()):
             with self.assertRaisesRegex(RuntimeError, "scan safety limit"):
                 pod2m4b._pod2m4b_fetch_rss_notes(
