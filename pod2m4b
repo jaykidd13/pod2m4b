@@ -896,9 +896,11 @@ def _pod2m4b_build_episode(
 
 def _pod2m4b_download_sort_key(episode):
     """Sort downloaded episodes newest-first using source file mtime."""
-    stat = episode["path"].stat()
+    mtime_ns = episode.get("download_mtime_ns")
+    if mtime_ns is None:
+        mtime_ns = episode["path"].stat().st_mtime_ns
     return (
-        -stat.st_mtime_ns,
+        -mtime_ns,
         episode.get("show", "").casefold(),
         episode["path"].name.casefold(),
         str(episode["path"]).casefold(),
@@ -939,7 +941,17 @@ def main():
         _pod2m4b_acquire_lock(lock)
 
     built=skipped=failed=shows=processed=total=0
-    source_dirs = sorted(p for p in args.source.iterdir() if p.is_dir())
+    source_dirs = sorted(
+        (p for p in args.source.iterdir() if p.is_dir()),
+        key=lambda folder: (
+            -max(
+                (item.stat().st_mtime_ns for item in folder.iterdir()
+                 if item.is_file() and item.suffix.lower() in EXTS),
+                default=0,
+            ),
+            folder.name.casefold(),
+        ),
+    )
     sanitized_show_counts = {}
     for source_dir in source_dirs:
         key = _pod2m4b_safe_stem(source_dir.name).casefold()
@@ -950,13 +962,16 @@ def main():
             # prevents alphabetical show grouping from overriding download time.
             queue = []
             show_episode_counts = {}
-            for sd in source_dirs:
+            probe_failed = 0
+            for show_index, sd in enumerate(source_dirs, 1):
                 if args.show and sd.name != args.show:
                     continue
-                for p in sd.iterdir():
+                print(f'SCANNING_SHOW [{show_index}/{len(source_dirs)}]: {sd.name}')
+                for p in sorted(sd.iterdir(), key=lambda item: item.name.casefold()):
                     if not p.is_file() or p.suffix.lower() not in EXTS:
                         continue
                     try:
+                        download_stat = p.stat()
                         info = probe(p)
                         audio = [s for s in info.get('streams', [])
                                  if s.get('codec_type') == 'audio']
@@ -972,7 +987,9 @@ def main():
                             note_text += '\n\n[LINKS]\n' + '\n'.join(links)
                         dur = duration_ms(info)
                         queue.append({
-                            'path': p, 'info': info, 'tags': tags,
+                            'path': p, 'download_mtime_ns': download_stat.st_mtime_ns,
+                            'download_mtime': download_stat.st_mtime,
+                            'info': info, 'tags': tags,
                             'title': title, 'notes': note_text,
                             'duration_ms': dur,
                             'subchapters': timestamp_items(note_text, dur / 1000),
@@ -981,6 +998,7 @@ def main():
                         show_episode_counts[sd.name] = (
                             show_episode_counts.get(sd.name, 0) + 1)
                     except Exception as ex:
+                        probe_failed += 1
                         print(f'SKIP_PROBE_ERROR: {p.name}: {ex}')
             queue.sort(key=_pod2m4b_download_sort_key)
             total = len(queue)
@@ -994,7 +1012,10 @@ def main():
                     ).casefold(),
                 )
                 duplicate_stems[key] = duplicate_stems.get(key, 0) + 1
-            print(f'DOWNLOAD_ORDER: newest-first | episodes={total} | shows={shows}')
+            print(
+                f'DOWNLOAD_ORDER: newest-first | episodes={total} | '
+                f'shows={shows} | probe_failed={probe_failed}'
+            )
             for index, episode in enumerate(queue, 1):
                 show = episode['show']
                 duplicate_key = (
@@ -1009,7 +1030,7 @@ def main():
                 )
                 print(
                     f'QUEUE [{index}/{total}]: '
-                    f'{dt.datetime.fromtimestamp(episode["path"].stat().st_mtime).astimezone().isoformat()} '
+                    f'{dt.datetime.fromtimestamp(episode["download_mtime"]).astimezone().isoformat()} '
                     f'| {show} / {episode["title"]}'
                 )
                 try:
@@ -1037,9 +1058,10 @@ def main():
                     processed += 1
             print(
                 f'SUMMARY: shows={shows} built={built} skipped={skipped} '
-                f'failed={failed} processed={processed} remaining=0'
+                f'failed={failed + probe_failed} processed={processed} '
+                f'probe_failed={probe_failed} remaining=0'
             )
-            return 1 if failed else 0
+            return 1 if failed or probe_failed else 0
 
         for sd in source_dirs:
             if args.show and sd.name != args.show:
@@ -1072,13 +1094,13 @@ def main():
                         'path':p,'info':info,'tags':tags,'title':title,
                         'notes':note_text,'duration_ms':dur,
                         'subchapters':timestamp_items(note_text,dur/1000),
-                        'sort':parse_date(tags,p)})
+                        'sort':parse_date(tags,p),'show':sd.name})
                 except Exception as ex:
                     print(f'SKIP_PROBE_ERROR: {p.name}: {ex}')
 
             if not episodes:
                 continue
-            episodes.sort(key=lambda e:(e['sort'],e['path'].name.lower()))
+            episodes.sort(key=_pod2m4b_download_sort_key)
             total += 1 if args.combine_show else len(episodes)
             shows+=1
             show=sd.name
