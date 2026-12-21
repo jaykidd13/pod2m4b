@@ -72,19 +72,24 @@ def build_plan(audit_path: Path, feeds: dict[str, str], timeout: int = 20) -> di
                 item.update(status="AMBIGUOUS", reason=ambiguous[title].get("reason", "ambiguous exact title"))
             elif not match:
                 item.update(status="UNMATCHED", reason="no unique exact RSS title match")
-            elif not match.get("has_notes"):
-                item.update(status="MATCH_WITHOUT_NOTES", reason="exact RSS item contains no readable notes")
+            elif not (match.get("has_notes") or match.get("has_chapters")):
+                item.update(status="MATCH_WITHOUT_NOTES_OR_CHAPTERS",
+                            reason="exact RSS item contains neither readable notes nor Podcasting 2.0 chapter JSON")
             elif not item["source"]:
                 item.update(status="INVALID_AUDIT_ROW", reason="audit row has no source path")
             else:
-                item.update(status="READY", reason="complete feed; unique exact title; RSS notes present")
+                evidence = "RSS notes" if match.get("has_notes") else "Podcasting 2.0 chapter JSON"
+                item.update(status="READY",
+                            reason="complete feed; unique exact title; " + evidence + " available",
+                            has_notes=bool(match.get("has_notes")),
+                            has_chapters=bool(match.get("has_chapters")))
             plan.append(item)
     return {
         "plan_version": 1,
         "read_only": True,
         "applied": False,
         "counts": {status: sum(row["status"] == status for row in plan)
-                   for status in ("READY", "AMBIGUOUS", "UNMATCHED", "MATCH_WITHOUT_NOTES", "INVALID_AUDIT_ROW")},
+                   for status in ("READY", "AMBIGUOUS", "UNMATCHED", "MATCH_WITHOUT_NOTES_OR_CHAPTERS", "INVALID_AUDIT_ROW")},
         "episodes": plan,
         "skipped_shows": skipped,
     }
