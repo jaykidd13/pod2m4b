@@ -52,8 +52,10 @@ episode.
 The default invocation performs conversion. Existing M4Bs are not overwritten,
 source downloads are read-only, and outputs go through the production
 converter's media/chapter validation. To preview without writing M4Bs, append
-`--dry-run` to the command. Logs and a compact clipboard summary are saved
-under `~/.cache/pod2m4b`.
+`--dry-run` to the command. To refresh the isolated checkout and display the
+current Detroit clock without scanning downloads or requiring FFmpeg, append
+`--system-status`; this status-only mode does not modify media. Logs and a
+compact clipboard summary are saved under `~/.cache/pod2m4b`.
 
 OPML is optional reference material only. It is not read by this runner, does
 not filter downloads, and never determines processing priority. RSS discovery
