@@ -52,12 +52,11 @@ modification timestamp (the available local download-time proxy), not podcast
 publication dates or alphabetical show order. Equal timestamps use show and
 filename as deterministic tie-breakers. If files were copied or restored in a
 way that reset their modification times, the order may reflect that copy time.
-The legacy `--combine-show` mode remains grouped by show, but now orders
-episodes newest-download-first within each compilation and processes show
-compilations by the newest source download in each show. The scan reports each
-show as it is inspected. Probe failures are counted in the final failure
-summary and produce a nonzero exit status rather than being silently treated
-as a clean run.
+There is no show-compilation mode: each supported source audio file always
+produces its own M4B. Episodes are never concatenated with other episodes from
+the same show. The scan reports each show as it is inspected. Probe failures
+are counted in the final failure summary and produce a nonzero exit status
+rather than being silently treated as a clean run.
 Timestamped headings found in embedded description/comment/synopsis/summary
 metadata and external HTML show notes are converted into M4B chapters. Podcast
 Addict's `lyrics-eng` metadata is supported, including the timestamp formats
@@ -79,10 +78,6 @@ filename stem to prevent one episode from hiding or replacing the other.
 External FFmetadata chapter sidecars are episode-specific:
 - `AUDIOS/Podcast-Notes/Show Name/EpisodeFileStem.ffmeta`
 - `AUDIOS/Podcast-Notes/EpisodeFileStem.ffmeta`
-
-The legacy one-file-per-show compilation remains available with
-`--combine-show`. Its sidecar format and behavior remain separate from the
-episode-first default.
 
 Safety remains unchanged: source downloads are read-only, existing outputs are
 not overwritten unless `--force` is supplied, and each new M4B is checked for
