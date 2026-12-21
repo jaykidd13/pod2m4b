@@ -2,6 +2,7 @@
 """Build per-show M4B files from Podcast Addict downloads, preserving notes."""
 from __future__ import annotations
 import argparse, hashlib, datetime as dt, json, os, re, shutil, subprocess, tempfile, urllib.request, xml.etree.ElementTree as ET
+from html.parser import HTMLParser
 from pathlib import Path
 
 SRC = Path('/sdcard/Android/media/com.bambuna.podcastaddict/podcast')
@@ -725,6 +726,67 @@ def _pod2m4b_fetch_rss_notes(feed_url, item_title, timeout=20, max_bytes=8 * 102
 
 
 
+
+class _PodcastAddictNotesParser(HTMLParser):
+    """Collect readable episode-page text, excluding navigation and player chrome."""
+    SKIP = {"script", "style", "noscript", "svg", "header", "footer", "nav",
+            "aside", "button", "form"}
+    BLOCK = {"p", "div", "section", "article", "main", "li", "br", "h1", "h2",
+             "h3", "h4", "blockquote"}
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.skip_depth = 0
+        self.main_depth = 0
+        self.saw_main = False
+    def handle_starttag(self, tag, attrs):
+        tag = tag.casefold()
+        if tag == "main":
+            self.saw_main = True
+            self.main_depth += 1
+        if tag in self.SKIP:
+            self.skip_depth += 1
+        if tag in self.BLOCK and self.skip_depth == 0:
+            self.parts.append("\n")
+    def handle_endtag(self, tag):
+        tag = tag.casefold()
+        if tag in self.SKIP and self.skip_depth:
+            self.skip_depth -= 1
+        if tag == "main" and self.main_depth:
+            self.main_depth -= 1
+        if tag in self.BLOCK and self.skip_depth == 0:
+            self.parts.append("\n")
+    def handle_data(self, data):
+        if self.skip_depth == 0 and (not self.saw_main or self.main_depth > 0):
+            value = " ".join(data.split())
+            if value:
+                self.parts.append(value)
+
+
+def _pod2m4b_fetch_podcastaddict_notes(episode_url, timeout=20, max_bytes=5 * 1024 * 1024):
+    """Fetch show notes from one explicitly supplied Podcast Addict episode URL."""
+    from urllib.parse import urlparse
+    parsed = urlparse(str(episode_url))
+    if (parsed.scheme != "https" or parsed.hostname not in
+            ("podcastaddict.com", "www.podcastaddict.com")
+            or "/episode/" not in parsed.path):
+        raise RuntimeError("Podcast Addict source must be an HTTPS episode page URL")
+    request = urllib.request.Request(episode_url, headers={
+        "User-Agent": "Mozilla/5.0 (compatible; pod2m4b/1.0)"
+    })
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        payload = response.read(max_bytes + 1)
+    if len(payload) > max_bytes:
+        raise RuntimeError(f"Podcast Addict page exceeds {max_bytes} byte safety limit")
+    parser = _PodcastAddictNotesParser()
+    parser.feed(payload.decode("utf-8", errors="replace"))
+    notes = re.sub(r"\n{3,}", "\n\n", "\n".join(parser.parts)).strip()
+    if not notes:
+        raise RuntimeError("Podcast Addict episode page contained no readable show notes")
+    return notes
+
+
+
 def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     """Build episode-local chapters; HTML and embedded timestamps share one timeline."""
     note_blob = episode["notes"]
@@ -1004,6 +1066,7 @@ def main():
     ap.add_argument('--show',help='process only this exact show-folder name')
     ap.add_argument('--rss-feed-url', help='RSS feed URL used only when source audio has no show notes')
     ap.add_argument('--rss-item-title', help='exact RSS episode title to match; required with --rss-feed-url')
+    ap.add_argument('--podcastaddict-episode-url', help='exact Podcast Addict episode page used as final show-notes fallback')
     ap.add_argument('--episode-source', type=Path,
                     help='process only this exact source episode path (batch mode)')
     ap.add_argument('--source',type=Path,default=SRC)
@@ -1017,6 +1080,8 @@ def main():
         ap.error('--rss-item-title is required with --rss-feed-url')
     if args.rss_feed_url and not args.episode_source:
         ap.error('--episode-source is required with --rss-feed-url to prevent cross-episode note assignment')
+    if args.podcastaddict_episode_url and not args.episode_source:
+        ap.error('--episode-source is required with --podcastaddict-episode-url')
     if args.single_source:
         for tool in ('ffmpeg','ffprobe'):
             if not shutil.which(tool):
@@ -1080,12 +1145,15 @@ def main():
                         f'[{k.upper()}]\n{v}' for k, v in notes)
                     if links:
                         note_text += '\n\n[LINKS]\n' + '\n'.join(links)
-                    if (not note_text.strip() and args.rss_feed_url
-                            and args.episode_source
-                            and p.expanduser().resolve() == args.episode_source.expanduser().resolve()):
+                    selected_source = (args.episode_source and
+                        p.expanduser().resolve() == args.episode_source.expanduser().resolve())
+                    if not note_text.strip() and selected_source and args.rss_feed_url:
                         rss_title = args.rss_item_title or title
                         note_text = '[RSS SHOW NOTES]\n' + _pod2m4b_fetch_rss_notes(
                             args.rss_feed_url, rss_title)
+                    if not note_text.strip() and selected_source and args.podcastaddict_episode_url:
+                        note_text = '[PODCAST ADDICT SHOW NOTES]\n' + _pod2m4b_fetch_podcastaddict_notes(
+                            args.podcastaddict_episode_url)
                     dur = duration_ms(info)
                     queue.append({
                         'path': p, 'download_mtime_ns': download_stat.st_mtime_ns,
