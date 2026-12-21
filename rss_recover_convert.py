@@ -67,6 +67,9 @@ def build_plan(audit_path: Path, feeds: dict[str, str], timeout: int = 20) -> di
             item = {
                 "show": show, "title": title, "source": row.get("source", ""),
                 "feed_url": feed_url, "audit_duration_seconds": row.get("duration_seconds"),
+                "publication_date": (match or {}).get("publication_date", ""),
+                "publication_date_source": (match or {}).get("publication_date_source", ""),
+                "publication_date_raw": (match or {}).get("publication_date_raw", ""),
             }
             if title in ambiguous:
                 item.update(status="AMBIGUOUS", reason=ambiguous[title].get("reason", "ambiguous exact title"))
@@ -85,7 +88,10 @@ def build_plan(audit_path: Path, feeds: dict[str, str], timeout: int = 20) -> di
                 item.update(status="READY",
                             reason="complete feed; unique exact title; " + evidence + " available",
                             has_notes=bool(match.get("has_notes")),
-                            has_chapters=bool(match.get("has_chapters")))
+                            has_chapters=bool(match.get("has_chapters")),
+                            publication_date=match.get("publication_date", ""),
+                            publication_date_source=match.get("publication_date_source", ""),
+                            publication_date_raw=match.get("publication_date_raw", match.get("publication_date", "")))
             plan.append(item)
     return {
         "plan_version": 1,
@@ -149,6 +155,11 @@ def apply_plan(plan: dict, source_root: Path, output_root: Path, dry_run: bool =
             "--episode-source", str(source),
             "--rss-feed-url", row["feed_url"],
             "--rss-item-title", row["title"],
+            "--verified-publication-date", row["publication_date"],
+            "--verified-publication-date-raw", row["publication_date_raw"],
+            "--verified-publication-date-source", row["publication_date_source"],
+            "--verified-publication-date-feed", row["feed_url"],
+            "--verified-publication-date-match", "unique_exact_title",
         ]
         if dry_run:
             command.append("--dry-run")
