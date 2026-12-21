@@ -817,6 +817,7 @@ def _pod2m4b_fetch_rss_chapter_text(feed_url, item_title, duration_seconds,
         raise RuntimeError("RSS feed exceeds chapter lookup safety limit")
     root = ET.fromstring(payload)
     matches = []
+    matched_items = 0
     for item in root.iter():
         if item.tag.rsplit("}", 1)[-1].split(":")[-1].casefold() not in ("item", "entry"):
             continue
@@ -825,12 +826,15 @@ def _pod2m4b_fetch_rss_chapter_text(feed_url, item_title, duration_seconds,
                       if child.tag.rsplit("}", 1)[-1].split(":")[-1].casefold() == "title"), "")
         if title.casefold() != wanted:
             continue
+        matched_items += 1
         for child in item:
             if child.tag.rsplit("}", 1)[-1].split(":")[-1].casefold() == "chapters":
                 chapter_url = child.attrib.get("url", "").strip()
                 chapter_type = child.attrib.get("type", "").casefold()
                 if chapter_url and (not chapter_type or "json" in chapter_type):
                     matches.append(chapter_url)
+    if matched_items > 1:
+        raise RuntimeError("RSS episode title is duplicated; chapter match is ambiguous")
     if len(matches) > 1:
         raise RuntimeError("exact RSS item has multiple chapter JSON links")
     if not matches:
@@ -1652,7 +1656,7 @@ def main():
                                 dur / 1000
                             )
                             if rss_chapters:
-                                note_text += "\\n\\n[RSS CHAPTERS]\\n" + rss_chapters
+                                note_text += "\n\n[RSS CHAPTERS]\n" + rss_chapters
                         except Exception as ex:
                             print(f'RSS_CHAPTERS_FALLBACK_FAILED: {p.name}: {ex}')
                     queue.append({
