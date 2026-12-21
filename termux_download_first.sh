@@ -13,7 +13,13 @@ mkdir -p "$BASE/releases" || exit 1
 exec > >(tee -a "$LOG") 2>&1
 RC=0
 MODE=CONVERT
-for arg in "$@"; do case "$arg" in --dry-run) MODE=DRY_RUN ;; *) echo "BLOCKED: unsupported option $arg"; exit 2 ;; esac; done
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) MODE=DRY_RUN ;;
+    --system-status) MODE=SYSTEM_STATUS ;;
+    *) echo "BLOCKED: unsupported option $arg"; exit 2 ;;
+  esac
+done
 finish() {
   { echo "POD2M4B DOWNLOAD-FIRST RUN"; echo "MODE=$MODE"; echo "SOURCE=$SRC"; echo "OUTPUT=$OUT"; echo "LOG=$LOG"; echo "COMMAND_EXIT_CODE=$RC"; } > "$SUMMARY"
   cat "$SUMMARY"
@@ -25,10 +31,13 @@ fail() { echo "BLOCKED: $1"; RC=1; finish; }
 echo "========== POD2M4B DOWNLOAD-FIRST =========="
 echo "OPML is not used. Subscriptions do not determine the queue."
 echo "Downloaded files determine the queue; newest download first."
-for c in gh git python ffmpeg ffprobe; do command -v "$c" >/dev/null 2>&1 || fail "Missing command: $c"; done
+for c in gh git python; do command -v "$c" >/dev/null 2>&1 || fail "Missing command: $c"; done
+if [ "$MODE" != SYSTEM_STATUS ]; then
+  for c in ffmpeg ffprobe; do command -v "$c" >/dev/null 2>&1 || fail "Missing command: $c"; done
+  [ -d "$SRC" ] || fail "Podcast Addict download folder is inaccessible: $SRC"
+fi
 gh auth status >/dev/null 2>&1 || fail "GitHub CLI is not authenticated."
 python -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)' || fail "Python 3.11+ required."
-[ -d "$SRC" ] || fail "Podcast Addict download folder is inaccessible: $SRC"
 if [ -d "$APP/.git" ]; then
   ORIGIN="$(git -C "$APP" remote get-url origin 2>/dev/null)"
   case "$ORIGIN" in *github.com/jaykidd13/pod2m4b*) ;; *) fail "Unexpected isolated checkout origin: $ORIGIN" ;; esac
@@ -38,6 +47,15 @@ if [ -d "$APP/.git" ]; then
   git -C "$APP" pull --ff-only origin main || fail "Fast-forward update failed."
 elif [ -e "$APP" ]; then fail "Isolated checkout path exists but is not a Git repository."
 else gh repo clone jaykidd13/pod2m4b "$APP" || fail "Repository clone failed."; fi
+if [ "$MODE" = SYSTEM_STATUS ]; then
+  echo "STATUS_ONLY=YES"
+  echo "SOURCE_AUDIO_SCANNED=NO"
+  echo "MEDIA_MODIFIED=NO"
+  python "$APP/pod2m4b" --system-status
+  RC=$?
+  echo "SYSTEM_STATUS_EXIT_CODE=$RC"
+  finish
+fi
 echo "SOURCE_AUDIO_IS_READ_ONLY=YES"
 echo "EXISTING_M4B_OVERWRITE=DISABLED"
 echo "QUEUE_POLICY=LIBRARY_WIDE_NEWEST_DOWNLOAD_FIRST"
