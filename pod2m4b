@@ -977,9 +977,14 @@ def main():
                 if args.show and sd.name != args.show:
                     continue
                 print(f'SCANNING_SHOW [{show_index}/{len(source_dirs)}]: {sd.name}')
-                for p in sorted(sd.iterdir(), key=lambda item: item.name.casefold()):
-                    if not p.is_file() or p.suffix.lower() not in EXTS:
-                        continue
+                candidates = sorted(
+                    (item for item in sd.iterdir()
+                     if item.is_file() and item.suffix.lower() in EXTS),
+                    key=lambda item: item.name.casefold(),
+                )
+                print(f'SHOW_FILES: {len(candidates)} | {sd.name}')
+                for probe_index, p in enumerate(candidates, 1):
+                    print(f'PROBING [{probe_index}/{len(candidates)}]: {p.name}')
                     try:
                         download_stat = p.stat()
                         info = probe(p)
@@ -1081,11 +1086,13 @@ def main():
                 (p for p in sd.iterdir()
                  if p.is_file() and p.suffix.lower() in EXTS),
                 key=lambda p: (-p.stat().st_mtime_ns, p.name.casefold()))
+            print(f'SHOW_FILES: {len(sources)} | {sd.name}')
             if not sources:
                 continue
 
             episodes=[]
-            for p in sources:
+            for probe_index, p in enumerate(sources, 1):
+                print(f'PROBING [{probe_index}/{len(sources)}]: {p.name}')
                 try:
                     info=probe(p)
                     audio=[s for s in info.get('streams',[])
