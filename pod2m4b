@@ -2,6 +2,7 @@
 """Build per-show M4B files from Podcast Addict downloads, preserving notes."""
 from __future__ import annotations
 import argparse, hashlib, datetime as dt, json, os, re, shutil, subprocess, tempfile, urllib.request, xml.etree.ElementTree as ET
+import clock
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -135,7 +136,7 @@ def _pod2m4b_cleanup_stale_partials(directory, stem, max_age_seconds=86400):
     pattern = re.compile(
         "^" + re.escape(prefix) + r".+\.partial\.(?:m4b|txt)$"
     )
-    now = dt.datetime.now().timestamp()
+    now = clock.utc_now().timestamp()
     removed = 0
     for candidate in directory.iterdir():
         if (candidate.is_symlink() or not candidate.is_file()
@@ -1033,7 +1034,7 @@ def _pod2m4b_build_episode(
 
         backups = []
         published = []
-        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        stamp = clock.now().strftime("%Y%m%d-%H%M%S")
         try:
             publish_paths = [output] + ([] if tmpnotes is None else [notes_out])
             for old in publish_paths:
@@ -1423,6 +1424,7 @@ def main():
     ap.add_argument('--dry-run',action='store_true')
     ap.add_argument('--audit', action='store_true', help='read-only audit of source episodes; no media changes')
     ap.add_argument('--audit-json', action='store_true', help='emit machine-readable JSON audit report')
+    ap.add_argument('--system-status', action='store_true', help='show the live America/Detroit clock and timezone status; no media changes')
     ap.add_argument('--discover-rss-from-audit', type=Path, help='read an audit JSON and discover candidate podcast RSS feeds; no media changes')
     ap.add_argument('--rss-discovery-limit', type=int, default=10, help='maximum number of shows to search (1-50; default 10)')
     ap.add_argument('--preview-rss-matches-from-audit', type=Path, help='read-only exact episode-title match preview from candidate feeds')
@@ -1443,6 +1445,9 @@ def main():
     ap.add_argument('--single-title',help='title and default full-recording chapter title')
     ap.add_argument('--single-output-name',help='output filename for standalone mode')
     args=ap.parse_args()
+    if args.system_status:
+        print(clock.format_status())
+        return 0
     if args.discover_rss_from_audit:
         result = _pod2m4b_rss_discovery_from_audit(args.discover_rss_from_audit, args.rss_discovery_limit)
         print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -1609,7 +1614,7 @@ def main():
             )
             print(
                 f'QUEUE [{index}/{total}]: '
-                f'{dt.datetime.fromtimestamp(episode["download_mtime"]).astimezone().isoformat()} '
+                f'{clock.from_timestamp(episode["download_mtime"]).isoformat()} '
                 f'| {show} / {episode["title"]}'
             )
             try:

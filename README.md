@@ -65,6 +65,27 @@ and exact episode matching remain supplemental show-notes recovery features.
 - FFmpeg tools: ffmpeg and ffprobe
 - Designed for Termux on Android
 
+## System clock and local date
+
+POD2M4B uses one timezone-aware runtime clock: the IANA timezone
+`America/Detroit`. The device system clock supplies the current instant;
+Python's `zoneinfo` database converts that instant to Detroit local time,
+including daylight-saving transitions. Runtime timestamps and displayed
+download times use this shared clock rather than the device's implicit local
+timezone or a fixed UTC offset.
+
+Show the live system status without scanning or changing media:
+
+```sh
+python pod2m4b --system-status
+```
+
+The status panel displays the current Detroit date and time, UTC offset,
+daylight-saving state, timezone identifier, and clock source. The local date
+is calculated at runtime; it is never a hardcoded release date. Episode
+publication dates remain separate metadata: an unavailable publication date
+stays unknown and is not replaced with today's date or a fabricated date.
+
 ## Current default paths
 
 - Input: `/sdcard/Android/media/com.bambuna.podcastaddict/podcast`
