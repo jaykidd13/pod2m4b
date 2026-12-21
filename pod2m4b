@@ -111,9 +111,39 @@ def _pod2m4b_acquire_lock(lock):
                 f"lock is owned by a live or inaccessible process (pid {pid}): {lock}"
             )
         else:
-            raise RuntimeError(
-                f"lock is owned by an active process (pid {pid}): {lock}"
+            # kill(pid, 0) proves only that a PID exists. Android/Linux may
+            # have reused it, so verify the command line before calling it ours.
+            try:
+                command_line = Path(f"/proc/{pid}/cmdline").read_bytes()
+                command_line = command_line.replace(b"\\0", b" ").decode(
+                    "utf-8", errors="replace"
+                ).casefold()
+            except OSError as exc:
+                raise RuntimeError(
+                    f"lock PID {pid} exists but its identity cannot be verified; "
+                    f"preserving lock: {lock}"
+                ) from exc
+            if "pod2m4b" in command_line:
+                raise RuntimeError(
+                    f"lock is owned by an active POD2M4B process (pid {pid}): {lock}"
+                )
+            # The recorded PID now belongs to another command: it is stale.
+            stale = lock.with_name(
+                f"{lock.name}.stale-reused-{pid}-{os.getpid()}"
             )
+            try:
+                lock.rename(stale)
+            except OSError as exc:
+                raise RuntimeError(
+                    f"stale reused-PID lock changed during recovery: {lock}"
+                ) from exc
+            shutil.rmtree(stale)
+            try:
+                lock.mkdir()
+            except FileExistsError as exc:
+                raise RuntimeError(
+                    f"another process acquired the lock during recovery: {lock}"
+                ) from exc
 
     try:
         (lock / "pid").write_text(str(os.getpid()), encoding="ascii")
