@@ -1469,7 +1469,8 @@ class RssDiscoveryTests(unittest.TestCase):
             )
         self.assertEqual(result["matched"], [])
         self.assertEqual(result["ambiguous"], [
-            {"episode_title": "Exact Episode", "match_count": 2}
+            {"episode_title": "Exact Episode", "match_count": 2,
+             "reason": "duplicate_exact_titles_in_feed"}
         ])
         self.assertEqual(result["unmatched"], ["Missing Episode"])
         self.assertTrue(result["complete"])
