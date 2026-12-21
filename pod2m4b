@@ -874,6 +874,97 @@ def _pod2m4b_fetch_rss_notes(feed_url, item_title, timeout=20,
     )
 
 
+def _pod2m4b_fetch_rss_chapter_text(feed_url, item_title, duration_seconds,
+                                    timeout=20, max_feed_bytes=8 * 1024 * 1024,
+                                    max_chapter_bytes=2 * 1024 * 1024):
+    """Recover Podcasting 2.0 chapter JSON for one unique exact RSS item.
+
+    Chapter start times are converted to ordinary show-note markers so the
+    production timestamp parser applies its existing ordering and duration
+    checks. Invalid or out-of-range chapter entries are ignored.
+    """
+    from urllib.parse import urljoin, urlparse
+
+    wanted = " ".join(str(item_title or "").split()).casefold()
+    parsed = urlparse(str(feed_url))
+    if parsed.scheme not in ("http", "https") or not parsed.netloc or not wanted:
+        raise RuntimeError("valid RSS URL and exact episode title are required")
+    request = urllib.request.Request(feed_url, headers={
+        "User-Agent": "pod2m4b/1.0 (+https://github.com/jaykidd13/pod2m4b)"
+    })
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        payload = response.read(max_feed_bytes + 1)
+    if len(payload) > max_feed_bytes:
+        raise RuntimeError("RSS feed exceeds chapter lookup safety limit")
+    root = ET.fromstring(payload)
+    matches = []
+    matched_items = 0
+    for item in root.iter():
+        if item.tag.rsplit("}", 1)[-1].split(":")[-1].casefold() not in ("item", "entry"):
+            continue
+        title = next((" ".join("".join(child.itertext()).split())
+                      for child in item
+                      if child.tag.rsplit("}", 1)[-1].split(":")[-1].casefold() == "title"), "")
+        if title.casefold() != wanted:
+            continue
+        matched_items += 1
+        for child in item:
+            if child.tag.rsplit("}", 1)[-1].split(":")[-1].casefold() == "chapters":
+                chapter_url = child.attrib.get("url", "").strip()
+                chapter_type = child.attrib.get("type", "").casefold()
+                if chapter_url and (not chapter_type or "json" in chapter_type):
+                    matches.append(chapter_url)
+    if matched_items > 1:
+        raise RuntimeError("RSS episode title is duplicated; chapter match is ambiguous")
+    if len(matches) > 1:
+        raise RuntimeError("exact RSS item has multiple chapter JSON links")
+    if not matches:
+        return ""
+    chapter_url = urljoin(feed_url, matches[0])
+    chapter_parsed = urlparse(chapter_url)
+    if chapter_parsed.scheme not in ("http", "https") or not chapter_parsed.netloc:
+        raise RuntimeError("RSS chapter URL is not a valid HTTP(S) URL")
+    request = urllib.request.Request(chapter_url, headers={
+        "User-Agent": "pod2m4b/1.0 (+https://github.com/jaykidd13/pod2m4b)",
+        "Accept": "application/json",
+    })
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        chapter_payload = response.read(max_chapter_bytes + 1)
+    if len(chapter_payload) > max_chapter_bytes:
+        raise RuntimeError("chapter JSON exceeds safety limit")
+    data = json.loads(chapter_payload.decode("utf-8"))
+    chapters = data.get("chapters") if isinstance(data, dict) else None
+    if not isinstance(chapters, list):
+        raise RuntimeError("chapter JSON has no chapters array")
+    lines = []
+    last_ms = -1
+    duration_ms = round(float(duration_seconds) * 1000)
+    for chapter in chapters:
+        if not isinstance(chapter, dict):
+            continue
+        raw_start = chapter.get("startTime")
+        label = " ".join(str(chapter.get("title") or "").split())
+        if isinstance(raw_start, bool) or not label:
+            continue
+        try:
+            seconds = float(raw_start)
+        except (TypeError, ValueError):
+            continue
+        # Compare against the episode duration before multiplying. This rejects
+        # NaN, Infinity, and enormous values without an integer overflow.
+        if seconds != seconds or seconds < 0 or seconds >= duration_seconds - 0.25:
+            continue
+        start_ms = round(seconds * 1000)
+        if start_ms <= last_ms:
+            continue
+        whole_seconds = start_ms // 1000
+        hours, remainder = divmod(whole_seconds, 3600)
+        minutes, secs = divmod(remainder, 60)
+        lines.append(f"{hours:02d}:{minutes:02d}:{secs:02d} {label}")
+        last_ms = start_ms
+    return "\\n".join(lines)
+
+
 class _PodcastAddictNotesParser(HTMLParser):
     """Collect readable episode-page text, excluding navigation and player chrome."""
     SKIP = {"script", "style", "noscript", "svg", "header", "footer", "nav",
@@ -1434,9 +1525,15 @@ def _pod2m4b_preview_rss_matches(feed_url, episode_titles, timeout=20,
                 for _event, element in parser.read_events():
                     if element.tag.rsplit("}", 1)[-1].split(":")[-1].casefold() in ("item", "entry"):
                         fields = {}
+                        has_chapters = False
                         for child in element:
                             name = child.tag.rsplit("}", 1)[-1].split(":")[-1].casefold()
                             value = "".join(child.itertext()).strip()
+                            if name == "chapters":
+                                chapter_url = str(child.attrib.get("url") or "").strip()
+                                chapter_type = str(child.attrib.get("type") or "").casefold()
+                                has_chapters = bool(chapter_url and
+                                    (not chapter_type or "json" in chapter_type))
                             if value and name not in fields:
                                 fields[name] = value
                         normalized = " ".join(fields.get("title", "").split()).casefold()
@@ -1449,6 +1546,7 @@ def _pod2m4b_preview_rss_matches(feed_url, episode_titles, timeout=20,
                                 "has_notes": bool(next((fields[k].strip() for k in
                                     ("encoded", "description", "summary", "content")
                                     if fields.get(k, "").strip()), "")),
+                                "has_chapters": has_chapters,
                             })
                         element.clear()
             except ET.ParseError as exc:
@@ -1673,6 +1771,16 @@ def main():
                         except Exception as ex:
                             print(f'PODCASTADDICT_NOTES_FALLBACK_FAILED: {p.name}: {ex}')
                     dur = duration_ms(info)
+                    if selected_source and args.rss_feed_url:
+                        try:
+                            rss_chapters = _pod2m4b_fetch_rss_chapter_text(
+                                args.rss_feed_url, args.rss_item_title or title,
+                                dur / 1000
+                            )
+                            if rss_chapters:
+                                note_text += "\\n\\n[RSS CHAPTERS]\\n" + rss_chapters
+                        except Exception as ex:
+                            print(f'RSS_CHAPTERS_FALLBACK_FAILED: {p.name}: {ex}')
                     download_date, download_date_source = _pod2m4b_download_date(
                         p, download_stat.st_mtime
                     )
