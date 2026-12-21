@@ -1081,7 +1081,9 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 "notes": "New notes", "subchapters": [],
             }
             valid_info = {
-                "format": {"duration": "10.0", "tags": {}},
+                "format": {"duration": "10.0", "tags": {
+                    "description": "New notes", "comment": "New notes",
+                }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [{
                     "start_time": "0.000", "end_time": "10.000",
@@ -1180,7 +1182,10 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 "notes": "[LYRICS-ENG]\\nUseful episode notes", "subchapters": [],
             }
             valid_output_info = {
-                "format": {"duration": "10.0", "tags": {}},
+                "format": {"duration": "10.0", "tags": {
+                    "description": "[LYRICS-ENG]\\nUseful episode notes",
+                    "comment": "[LYRICS-ENG]\\nUseful episode notes",
+                }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [{
                     "start_time": "0.000", "end_time": "10.000",
