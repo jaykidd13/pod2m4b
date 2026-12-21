@@ -1326,10 +1326,10 @@ def _pod2m4b_preview_rss_matches(feed_url, episode_titles, timeout=20,
             try:
                 parser.feed(chunk)
                 for _event, element in parser.read_events():
-                    if element.tag.rsplit("}", 1)[-1].casefold() in ("item", "entry"):
+                    if element.tag.rsplit("}", 1)[-1].split(":")[-1].casefold() in ("item", "entry"):
                         fields = {}
                         for child in element:
-                            name = child.tag.rsplit("}", 1)[-1].casefold()
+                            name = child.tag.rsplit("}", 1)[-1].split(":")[-1].casefold()
                             value = "".join(child.itertext()).strip()
                             if value and name not in fields:
                                 fields[name] = value
