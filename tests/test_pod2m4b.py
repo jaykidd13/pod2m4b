@@ -1151,6 +1151,7 @@ class DownloadOrderTests(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertIn("DOWNLOAD_ORDER: newest-first | episodes=3 | shows=3", output_log.getvalue())
             self.assertIn("SCANNING_SHOW [", output_log.getvalue())
+            self.assertIn("PROBING [1/1]: newest.mp3", output_log.getvalue())
             self.assertEqual(
                 processed,
                 [
