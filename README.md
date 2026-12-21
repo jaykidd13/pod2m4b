@@ -6,11 +6,12 @@ from Podcast Addict downloads.
 ## Release status
 
 The current `main` branch includes bounded streaming RSS show-notes lookup,
-a read-only source-library audit, and date-first filenames for new M4B outputs.
-The GitHub Actions regression matrix has passed for the RSS change, audit, and
-filename change on Python 3.11, 3.12, and 3.13 before merge. Post-merge
-verification is still in progress. The Termux executable has **not** yet been
-updated to this latest source; do not treat the GitHub merge as a device install.
+read-only source-library audit, date-first filenames, and read-only candidate
+RSS feed discovery from audit reports. The regression matrix passed on Python
+3.11, 3.12, and 3.13 for the merged discovery change. A separate pull request
+adds exact episode-title match preview; it remains subject to CI and review.
+The Termux executable has **not** yet been updated to the latest source; do not
+treat a GitHub merge as a device install.
 
 
 ## Runtime
