@@ -72,6 +72,9 @@ def build_plan(audit_path: Path, feeds: dict[str, str], timeout: int = 20) -> di
                 item.update(status="AMBIGUOUS", reason=ambiguous[title].get("reason", "ambiguous exact title"))
             elif not match:
                 item.update(status="UNMATCHED", reason="no unique exact RSS title match")
+            elif not match.get("publication_date"):
+                item.update(status="HOLD_UNVERIFIED_RSS_DATE",
+                            reason="exact RSS item has no complete publication date")
             elif not (match.get("has_notes") or match.get("has_chapters")):
                 item.update(status="MATCH_WITHOUT_NOTES_OR_CHAPTERS",
                             reason="exact RSS item contains neither readable notes nor Podcasting 2.0 chapter JSON")
@@ -89,10 +92,43 @@ def build_plan(audit_path: Path, feeds: dict[str, str], timeout: int = 20) -> di
         "read_only": True,
         "applied": False,
         "counts": {status: sum(row["status"] == status for row in plan)
-                   for status in ("READY", "AMBIGUOUS", "UNMATCHED", "MATCH_WITHOUT_NOTES_OR_CHAPTERS", "INVALID_AUDIT_ROW")},
+                   for status in ("READY", "AMBIGUOUS", "UNMATCHED", "HOLD_UNVERIFIED_RSS_DATE", "MATCH_WITHOUT_NOTES_OR_CHAPTERS", "INVALID_AUDIT_ROW")},
         "episodes": plan,
         "skipped_shows": skipped,
     }
+
+
+
+def feeds_from_preview(preview_path: Path) -> dict[str, str]:
+    """Select only a single candidate whose podcast title exactly matches its show."""
+    from publication_dates import normalize_title
+
+    preview = json.loads(Path(preview_path).read_text(encoding="utf-8"))
+    if not isinstance(preview, dict) or not isinstance(preview.get("shows"), list):
+        raise ValueError("RSS preview must contain a shows array")
+    feeds = {}
+    for show_row in preview["shows"]:
+        show = str(show_row.get("show") or "").strip()
+        if not show:
+            continue
+        candidates = []
+        for candidate in show_row.get("candidate_previews", []):
+            if normalize_title(candidate.get("podcast_title")) != normalize_title(show):
+                continue
+            if candidate.get("complete") is not True:
+                continue
+            if not candidate.get("feed_url"):
+                continue
+            if not candidate.get("matched"):
+                continue
+            candidates.append(candidate)
+        if len(candidates) > 1:
+            raise ValueError(show + ": multiple exact-name RSS feeds; refusing automatic selection")
+        if len(candidates) == 1:
+            feeds[show] = candidates[0]["feed_url"]
+    if not feeds:
+        raise ValueError("no unambiguous exact-name RSS feeds found in preview")
+    return feeds
 
 
 def apply_plan(plan: dict, source_root: Path, output_root: Path, dry_run: bool = False) -> list[dict]:
@@ -143,6 +179,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("audit_json", type=Path)
     parser.add_argument("--feed", action="append", default=[], metavar="SHOW=URL")
+    parser.add_argument("--preview-json", type=Path, help="select only exact-name podcast feeds from an RSS preview JSON")
     parser.add_argument("--source", type=Path, required=True, help="source audio root used by the audit")
     parser.add_argument("--output", type=Path, required=True, help="M4B output root")
     parser.add_argument("--timeout", type=int, default=20)
@@ -151,9 +188,11 @@ def main() -> int:
     if not 1 <= args.timeout <= 60:
         parser.error("--timeout must be between 1 and 60 seconds")
     try:
-        feeds = parse_feed_mapping(args.feed)
+        if args.preview_json and args.feed:
+            parser.error("use --preview-json or --feed, not both")
+        feeds = feeds_from_preview(args.preview_json) if args.preview_json else parse_feed_mapping(args.feed)
         if not feeds:
-            parser.error("supply at least one explicit --feed SHOW=URL mapping")
+            parser.error("supply --preview-json or at least one explicit --feed SHOW=URL mapping")
         audit = json.loads(args.audit_json.read_text(encoding="utf-8"))
         if Path(args.source).expanduser().resolve() != Path(audit["source"]).expanduser().resolve():
             raise ValueError("--source must exactly match the source root recorded in the audit")

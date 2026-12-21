@@ -1980,8 +1980,12 @@ def main():
                     filename_title, filename_date = _pod2m4b_filename_metadata(p)
                     title = _pod2m4b_episode_title(tags, p)
                     embedded_date, embedded_date_source = _pod2m4b_publication_date(tags)
+                    selected_source = (args.episode_source and
+                        p.expanduser().resolve() == args.episode_source.expanduser().resolve())
+                    rss_date_title = args.rss_item_title or title
                     resolved_date = publication_dates.resolve_publication_date(
-                        tags=tags, title=title, show=sd.name
+                        tags=tags, title=rss_date_title, show=sd.name,
+                        explicit_feed_url=(args.rss_feed_url if selected_source else "")
                     )
                     publication_date = resolved_date.get("date") or embedded_date
                     publication_date_source = resolved_date.get("source") or embedded_date_source
@@ -1989,8 +1993,6 @@ def main():
                         f'[{k.upper()}]\n{v}' for k, v in notes)
                     if links:
                         note_text += '\n\n[LINKS]\n' + '\n'.join(links)
-                    selected_source = (args.episode_source and
-                        p.expanduser().resolve() == args.episode_source.expanduser().resolve())
                     if not note_text.strip() and selected_source and args.rss_feed_url:
                         try:
                             rss_title = args.rss_item_title or title

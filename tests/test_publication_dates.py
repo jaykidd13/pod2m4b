@@ -30,6 +30,21 @@ class PublicationDateTests(unittest.TestCase):
         self.assertEqual(result["date"], "2025-04-03")
         self.assertEqual(result["source"], "embedded:originaldate")
 
+    def test_explicit_rss_feed_is_used_for_exact_episode_date(self):
+        payload = b"""<rss><channel><item>
+          <title>Exact Episode</title>
+          <pubDate>Mon, 06 May 2024 00:00:00 GMT</pubDate>
+        </item></channel></rss>"""
+        with patch.object(publication_dates, "_fetch", return_value=payload):
+            result = publication_dates.resolve_publication_date(
+                tags={}, title="Exact Episode", show="Example Show",
+                explicit_feed_url="https://publisher.example/feed.xml"
+            )
+        self.assertEqual(result["date"], "2024-05-06")
+        self.assertEqual(result["source"], "rss")
+        self.assertEqual(result["status"], "VERIFIED")
+        self.assertEqual(result["match"], "unique_exact_title")
+
     def test_creation_time_is_not_treated_as_publication_date(self):
         self.assertIsNone(embedded_date({"creation_time": "2026-12-21T13:45:00Z"}))
 

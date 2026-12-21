@@ -25,8 +25,10 @@ class BatchRecoveryTests(unittest.TestCase):
                  "duration_seconds": 120, "status": "NO_SHOW_NOTES"},
             ]}), encoding="utf-8")
             feed = {"complete": True, "matched": [
-                {"episode_title": "Good", "has_notes": True},
-                {"episode_title": "No notes", "has_notes": False},
+                {"episode_title": "Good", "has_notes": True,
+                 "publication_date": "2024-05-06"},
+                {"episode_title": "No notes", "has_notes": False,
+                 "publication_date": "2024-05-07"},
             ], "ambiguous": [{"episode_title": "Ambiguous",
                               "reason": "duplicate_exact_titles_in_feed"}]}
             with patch.object(batch.pod2m4b, "_pod2m4b_preview_rss_matches",
@@ -39,6 +41,36 @@ class BatchRecoveryTests(unittest.TestCase):
             })
             self.assertTrue(plan["read_only"])
             self.assertFalse(plan["applied"])
+
+    def test_preview_selects_only_exact_name_candidate_feed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "preview.json"
+            path.write_text(json.dumps({"shows": [{
+                "show": "Example Show",
+                "candidate_previews": [
+                    {"podcast_title": "Example Show", "feed_url": "https://example.test/feed",
+                     "complete": True, "matched": [{"episode_title": "Episode"}]},
+                    {"podcast_title": "Example Show Fan Podcast", "feed_url": "https://fan.test/feed",
+                     "complete": True, "matched": [{"episode_title": "Episode"}]},
+                ],
+            }]}), encoding="utf-8")
+            self.assertEqual(batch.feeds_from_preview(path),
+                             {"Example Show": "https://example.test/feed"})
+
+    def test_preview_rejects_multiple_exact_name_feeds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "preview.json"
+            path.write_text(json.dumps({"shows": [{
+                "show": "Example Show",
+                "candidate_previews": [
+                    {"podcast_title": "Example Show", "feed_url": "https://one.test/feed",
+                     "complete": True, "matched": [{"episode_title": "Episode"}]},
+                    {"podcast_title": "Example Show", "feed_url": "https://two.test/feed",
+                     "complete": True, "matched": [{"episode_title": "Episode"}]},
+                ],
+            }]}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "multiple exact-name"):
+                batch.feeds_from_preview(path)
 
     def test_incomplete_feed_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -121,7 +153,7 @@ class BatchRecoveryTests(unittest.TestCase):
                 }],
             }), encoding="utf-8")
             payload = (b'<?xml version="1.0"?><rss><channel><item>'
-                       b'<title>Exact Episode</title><description><![CDATA['
+                       b'<title>Exact Episode</title><pubDate>Mon, 21 Dec 2026 00:00:00 GMT</pubDate><description><![CDATA['
                        b'Introductory show notes\n00:00 Intro\n00:01 First topic\n00:03 Second topic\nThanks for listening.'
                        b']]></description></item></channel></rss>')
 
