@@ -63,7 +63,7 @@ class BatchRecoveryTests(unittest.TestCase):
                 "status": "READY", "source": str(source), "show": "Show",
                 "title": "Episode", "feed_url": "https://example.test/feed",
             }]}
-            completed = Mock(returncode=0, stdout="SUCCESS", stderr="")
+            completed = Mock(returncode=0, stdout="SUCCESS: output", stderr="")
             with patch.object(batch.subprocess, "run", return_value=completed) as run:
                 result = batch.apply_plan(plan, root, root / "out")
             command = run.call_args.args[0]
