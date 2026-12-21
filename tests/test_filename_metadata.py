@@ -31,12 +31,19 @@ class FilenameMetadataTests(unittest.TestCase):
         title, _date_value = POD2M4B._pod2m4b_filename_metadata(
             pathlib.Path("Locked On SEC Episode 31502059_881562.mp3")
         )
-        self.assertEqual(title, "Locked On SEC Episode 31502059")
+        self.assertEqual(title, "Locked On SEC Episode")
 
     def test_rejects_opaque_embedded_default_mp3_title(self):
         title = POD2M4B._pod2m4b_episode_title(
             {"title": "default_mp3_ywr3ahjkcgo_f3f222afd6072da88da91d17c34e35fd_31502059_881562"},
             pathlib.Path("default_mp3_ywr3ahjkcgo_f3f222afd6072da88da91d17c34e35fd_31502059_881562.mp3"),
+        )
+        self.assertEqual(title, "Episode")
+
+    def test_rejects_numeric_timestamp_embedded_title(self):
+        title = POD2M4B._pod2m4b_episode_title(
+            {"title": "8196393_2026-04-12-200733_881480"},
+            pathlib.Path("8196393_2026-04-12-200733_881480.mp3"),
         )
         self.assertEqual(title, "Episode")
 
