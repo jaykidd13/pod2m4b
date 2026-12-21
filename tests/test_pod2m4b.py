@@ -1096,6 +1096,11 @@ class LockAndOptionalNotesTests(unittest.TestCase):
             )
             episode = {
                 "path": source, "title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
+                "publication_date_source": "rss",
+                "publication_date_url": "https://publisher.example/feed.xml",
+                "publication_date_raw": "Mon, 21 Dec 2026 00:00:00 GMT",
+                "publication_date_match": "exact_guid",
+                "publication_date_retrieved_at": "2026-12-21T12:00:00Z",
                 "notes": "New notes", "subchapters": [],
             }
             valid_info = {
@@ -1109,7 +1114,9 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 }],
             }
 
+            encoded_commands = []
             def fake_ffmpeg(command):
+                encoded_commands.append(command)
                 Path(command[-1]).write_bytes(b"recovered-m4b")
 
             with (
@@ -1128,6 +1135,15 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 )
             self.assertEqual(result, "built")
             self.assertTrue((show_dir / "Episode.m4b").is_file())
+            command_text = " ".join(map(str, encoded_commands[0]))
+            for field, value in (
+                ("publication_date_source", "rss"),
+                ("publication_date_url", "https://publisher.example/feed.xml"),
+                ("publication_date_raw", "Mon, 21 Dec 2026 00:00:00 GMT"),
+                ("publication_date_match", "exact_guid"),
+                ("publication_date_retrieved_at", "2026-12-21T12:00:00Z"),
+            ):
+                self.assertIn(f"{field}={value}", command_text)
             self.assertEqual(notes.read_text(encoding="utf-8"), "preserve existing notes")
 
 
