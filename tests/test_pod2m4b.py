@@ -137,6 +137,60 @@ class RssNotesTests(unittest.TestCase):
 
 
 
+    def test_large_feed_returns_exact_item_without_reading_the_whole_feed(self):
+        prefix = (b"<rss><channel><item><title>Exact episode</title>"
+                  b"<description>Useful notes</description></item>")
+        tail = b"<!--" + (b"x" * (9 * 1024 * 1024)) + b"--></channel></rss>"
+        class Response:
+            def __init__(self): self.read_bytes = 0
+            def __enter__(self): return self
+            def __exit__(self, *_args): return False
+            def read(self, limit):
+                if self.read_bytes >= len(prefix):
+                    return b""
+                chunk = prefix[self.read_bytes:self.read_bytes + limit]
+                self.read_bytes += len(chunk)
+                return chunk
+        response = Response()
+        with patch.object(pod2m4b.urllib.request, "urlopen", return_value=response):
+            notes = pod2m4b._pod2m4b_fetch_rss_notes(
+                "https://example.test/feed.xml", "Exact episode",
+                max_bytes=8 * 1024 * 1024,
+            )
+        self.assertEqual(notes, "Useful notes")
+        self.assertLess(response.read_bytes, 8 * 1024 * 1024)
+
+    def test_large_feed_target_beyond_scan_limit_fails_closed(self):
+        payload = b"<rss><channel>" + (b"<!-- padding -->" * 900000) + (
+            b"<item><title>Exact episode</title><description>Late</description></item>"
+            b"</channel></rss>"
+        )
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_args): return False
+            def read(self, limit): return payload[:limit]
+        with patch.object(pod2m4b.urllib.request, "urlopen", return_value=Response()):
+            with self.assertRaisesRegex(RuntimeError, "scan safety limit"):
+                pod2m4b._pod2m4b_fetch_rss_notes(
+                    "https://example.test/feed.xml", "Exact episode",
+                    max_bytes=1024 * 1024, chunk_size=64 * 1024,
+                )
+
+    def test_duplicate_exact_titles_in_same_chunk_fail_closed(self):
+        payload = b"""<rss><channel>
+          <item><title>Exact episode</title><description>First</description></item>
+          <item><title>Exact episode</title><description>Second</description></item>
+        </channel></rss>"""
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_args): return False
+            def read(self, limit): return payload
+        with patch.object(pod2m4b.urllib.request, "urlopen", return_value=Response()):
+            with self.assertRaisesRegex(RuntimeError, "more than one"):
+                pod2m4b._pod2m4b_fetch_rss_notes(
+                    "https://example.test/feed.xml", "Exact episode"
+                )
+
     def test_timestamp_items_recovers_small_local_inversion_but_rejects_bad_outro(self):
         notes = """(0:00) Intro
 (1:30) Ohio State storyline
