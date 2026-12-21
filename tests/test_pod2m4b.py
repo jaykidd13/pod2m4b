@@ -117,6 +117,58 @@ not a timestamp
              (347000, "Main segment")],
         )
 
+    def test_split_timestamped_notes_moves_chapters_out_of_description(self):
+        notes = """[DESCRIPTION]
+A short episode introduction.
+00:00 Intro
+04:25 First topic
+07:31 Second topic
+More descriptive context after the chapter list."""
+        chapters, description = pod2m4b._pod2m4b_split_timestamped_notes(
+            notes, 600
+        )
+        self.assertEqual(chapters, [
+            (0, "Intro"), (265000, "First topic"), (451000, "Second topic")
+        ])
+        self.assertEqual(
+            description,
+            "[DESCRIPTION]\nA short episode introduction.\n"
+            "More descriptive context after the chapter list.",
+        )
+
+    def test_timestamped_notes_only_leave_no_show_notes_or_heading(self):
+        chapters, description = pod2m4b._pod2m4b_split_timestamped_notes(
+            "[DESCRIPTION]\n0:00 Intro\n1:30 Main topic", 180
+        )
+        self.assertEqual(chapters, [(0, "Intro"), (90000, "Main topic")])
+        self.assertEqual(description, "")
+
+    def test_descriptive_notes_without_timestamps_are_unchanged(self):
+        notes = "[DESCRIPTION]\nA normal episode description."
+        chapters, description = pod2m4b._pod2m4b_split_timestamped_notes(
+            notes, 180
+        )
+        self.assertEqual(chapters, [])
+        self.assertEqual(description, notes)
+
+    def test_existing_embedded_chapters_are_preserved_and_timestamp_notes_fill_gaps(self):
+        info = {"chapters": [
+            {"start_time": "0.000", "tags": {"title": "Embedded intro"}},
+            {"start_time": "60.000", "tags": {"title": "Embedded segment"}},
+        ]}
+        embedded = pod2m4b._pod2m4b_embedded_chapter_items(info, 180)
+        note_chapters, description = pod2m4b._pod2m4b_split_timestamped_notes(
+            "0:00 Note intro\n1:30 New segment\nDescription text", 180
+        )
+        by_start = {start: title for start, title in embedded}
+        for start, title in note_chapters:
+            by_start.setdefault(start, title)
+        self.assertEqual(sorted(by_start.items()), [
+            (0, "Embedded intro"), (60000, "Embedded segment"),
+            (90000, "New segment")
+        ])
+        self.assertEqual(description, "Description text")
+
 class RssNotesTests(unittest.TestCase):
     def test_fetches_notes_from_exact_rss_item(self):
         xml = b"""<rss><channel>
