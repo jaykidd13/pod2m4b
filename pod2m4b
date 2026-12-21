@@ -1345,6 +1345,10 @@ def _pod2m4b_preview_rss_matches(feed_url, episode_titles, timeout=20,
             except ET.ParseError as exc:
                 parse_error = exc
                 break
+    try:
+        parser.close()
+    except ET.ParseError as exc:
+        parse_error = parse_error or exc
     if parse_error:
         raise RuntimeError(f"RSS XML invalid; exact-match preview incomplete: {parse_error}") from parse_error
     if bytes_read >= max_bytes:
