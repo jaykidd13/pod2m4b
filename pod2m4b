@@ -1208,7 +1208,19 @@ def _pod2m4b_build_episode(
     meta, chapters, total_ms, note_blob, sub_count = _pod2m4b_episode_meta(
         episode, html_paths, sidecar
     )
-    embedded_note_text = note_blob
+    provenance_block = "\n".join((
+        "[PUBLICATION DATE PROVENANCE]",
+        f"Publication date: {publication_date}",
+        f"Source: {episode.get('publication_date_source', '')}",
+        f"URL: {episode.get('publication_date_url', '')}",
+        f"Raw value: {episode.get('publication_date_raw', '')}",
+        f"Match: {episode.get('publication_date_match', '')}",
+        f"Retrieved at: {episode.get('publication_date_retrieved_at', '')}",
+    ))
+    embedded_note_text = note_blob.rstrip()
+    if embedded_note_text:
+        embedded_note_text += "\n\n"
+    embedded_note_text += provenance_block
     write_txt = not no_txt and bool(note_blob.strip())
     note_blob = (
         f"{show}\n{episode['title']}\n"
@@ -1216,6 +1228,8 @@ def _pod2m4b_build_episode(
         f"Duration: {episode['duration_ms'] / 1000:.3f}s\n\n"
         + note_blob.rstrip() + "\n"
     )
+    if write_txt:
+        note_blob = note_blob.rstrip() + "\n\n" + provenance_block + "\n"
     if output.exists() and not args.force:
         if _pod2m4b_existing_output_valid(output, chapters, total_ms):
             if write_txt and not notes_out.exists():
@@ -1276,11 +1290,6 @@ def _pod2m4b_build_episode(
             "-metadata", f"album={show}",
             "-metadata", f"date={publication_date}",
             "-metadata", f"creation_time={publication_date}T00:00:00Z",
-            "-metadata", f"publication_date_source={episode.get('publication_date_source', '')}",
-            "-metadata", f"publication_date_url={episode.get('publication_date_url', '')}",
-            "-metadata", f"publication_date_raw={episode.get('publication_date_raw', '')}",
-            "-metadata", f"publication_date_match={episode.get('publication_date_match', '')}",
-            "-metadata", f"publication_date_retrieved_at={episode.get('publication_date_retrieved_at', '')}",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
         ]
         if embedded_note_text.strip():
