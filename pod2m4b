@@ -1088,9 +1088,113 @@ def _pod2m4b_filter_episode_queue(queue, source):
     return matches
 
 
+def _pod2m4b_audit(args):
+    """Read-only source-library audit; never creates or changes media files."""
+    if not args.source.is_dir():
+        raise RuntimeError(f"source folder not found: {args.source}")
+    rows = []
+    candidates = sorted(
+        (p for folder in args.source.iterdir() if folder.is_dir()
+         for p in folder.iterdir()
+         if p.is_file() and p.suffix.lower() in EXTS),
+        key=lambda p: (p.parent.name.casefold(), p.name.casefold()),
+    )
+    for path in candidates:
+        row = {
+            "source": str(path), "show": path.parent.name,
+            "title": path.stem, "status": "INVALID_SOURCE",
+            "issues": [], "suggestions": [],
+        }
+        try:
+            info = probe(path)
+            streams = info.get("streams", [])
+            audio = [item for item in streams if item.get("codec_type") == "audio"]
+            if not audio:
+                raise RuntimeError("no audio stream found")
+            tags = tagmap(info)
+            row["title"] = tags.get("title") or path.stem
+            row["date"] = dt.datetime.fromtimestamp(
+                parse_date(tags, path)
+            ).astimezone().date().isoformat()
+            date_keys = ("date", "year", "releasedate", "originaldate", "creation_time")
+            row["date_source"] = next(
+                (key for key in date_keys if tags.get(key)), "file_mtime_fallback"
+            )
+            row["duration_seconds"] = round(duration_ms(info) / 1000, 3)
+            row["audio_streams"] = len(audio)
+            row["audio"] = [{
+                "codec": item.get("codec_name"),
+                "sample_rate": item.get("sample_rate"),
+                "channels": item.get("channels"),
+            } for item in audio]
+            notes, _links = extract_notes(tags)
+            note_text = "\n\n".join(f"[{key.upper()}]\n{value}" for key, value in notes)
+            row["show_notes_source"] = ",".join(key for key, _value in notes) or "none"
+            row["show_notes_present"] = bool(note_text.strip())
+            duration = row["duration_seconds"]
+            parsed = timestamp_items(note_text, duration) if note_text else []
+            row["chapter_timestamps"] = len(parsed)
+            raw_markers = []
+            for line in _pod2m4b_note_text(note_text).splitlines():
+                match = TS_RE.match(line)
+                if match and match.group("label"):
+                    try:
+                        raw_markers.append((ts_seconds(match.group("t")), match.group("label")))
+                    except (ValueError, IndexError):
+                        row["issues"].append("malformed_timestamp")
+            seen = set()
+            for seconds, _label in raw_markers:
+                if seconds in seen:
+                    row["issues"].append("duplicate_timestamp")
+                    break
+                seen.add(seconds)
+                if seconds < 0 or seconds >= duration - 0.25:
+                    row["issues"].append("out_of_range_timestamp")
+                    break
+            if not row["show_notes_present"]:
+                row["status"] = "NO_SHOW_NOTES"
+                row["suggestions"].append("Add or recover show notes before conversion.")
+            elif row["chapter_timestamps"] == 0:
+                row["status"] = "NEEDS_REVIEW"
+                row["suggestions"].append("Show notes contain no usable chapter timestamps.")
+            elif row["issues"]:
+                row["status"] = "NEEDS_REVIEW"
+                row["suggestions"].append("Review timestamp warnings before conversion.")
+            else:
+                row["status"] = "READY"
+            if row["date_source"] == "file_mtime_fallback":
+                row["suggestions"].append("Verify publication date; displayed date uses file modification time.")
+        except Exception as exc:
+            row["issues"].append(str(exc))
+            row["status"] = "INVALID_SOURCE"
+        rows.append(row)
+
+    counts = {key: sum(item["status"] == key for item in rows)
+              for key in ("READY", "NEEDS_REVIEW", "NO_SHOW_NOTES", "INVALID_SOURCE")}
+    report = {"audit_version": 1, "source": str(args.source),
+              "episodes_scanned": len(rows), "counts": counts, "episodes": rows}
+    if args.audit_json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print("POD2M4B READ-ONLY AUDIT")
+        print(f"SCANNED: {len(rows)} | " + " | ".join(
+            f"{key}={value}" for key, value in counts.items()))
+        for item in rows:
+            print(f"{item['status']}: {item['show']} / {item['title']}")
+            print(f"  DATE: {item.get('date', 'unknown')} ({item.get('date_source', 'unavailable')})")
+            print(f"  NOTES: {item.get('show_notes_source', 'unavailable')} | chapters={item.get('chapter_timestamps', 0)}")
+            for issue in item["issues"]:
+                print(f"  ISSUE: {issue}")
+            for suggestion in item["suggestions"]:
+                print(f"  SUGGESTION: {suggestion}")
+    return 1 if counts["INVALID_SOURCE"] else 0
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--dry-run',action='store_true')
+    ap.add_argument('--audit', action='store_true', help='read-only audit of source episodes; no media changes')
+    ap.add_argument('--audit-json', action='store_true', help='emit machine-readable JSON audit report')
     ap.add_argument('--force',action='store_true')
     ap.add_argument('--no-txt', action='store_true', help='do not write companion episode TXT files')
     ap.add_argument('--show',help='process only this exact show-folder name')
@@ -1106,6 +1210,14 @@ def main():
     ap.add_argument('--single-title',help='title and default full-recording chapter title')
     ap.add_argument('--single-output-name',help='output filename for standalone mode')
     args=ap.parse_args()
+    if args.audit or args.audit_json:
+        if args.single_source:
+            ap.error('--audit cannot be combined with --single-source')
+        if args.rss_feed_url or args.podcastaddict_episode_url or args.episode_source:
+            ap.error('--audit cannot be combined with episode-specific fallback options')
+        if not shutil.which('ffprobe'):
+            raise RuntimeError('missing required tool: ffprobe')
+        return _pod2m4b_audit(args)
     if args.rss_feed_url and not args.rss_item_title:
         ap.error('--rss-item-title is required with --rss-feed-url')
     if args.rss_feed_url and not args.episode_source:
