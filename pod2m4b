@@ -714,6 +714,15 @@ def _pod2m4b_filename_metadata(source_path):
     return title, date_value
 
 
+def _pod2m4b_episode_title(tags, source_path):
+    """Prefer real embedded titles; reject Podcast Addict's generated IDs."""
+    filename_title, _filename_date = _pod2m4b_filename_metadata(source_path)
+    tagged = str(tags.get("title", "")).strip()
+    if not tagged or tagged.casefold().startswith("default_mp3_"):
+        return filename_title
+    return tagged
+
+
 def _pod2m4b_publication_date(tags):
     """Return a complete embedded publication date; never invent month/day."""
     keys = ("date", "originaldate", "releasedate", "creation_time", "year")
@@ -745,7 +754,7 @@ def _pod2m4b_episode_output_stem(title, source_path, duplicate_title,
     title_part = _pod2m4b_safe_stem(title or source_path.stem, max_bytes=150)
     suffix = ""
     if duplicate_title:
-        suffix = f" - {_pod2m4b_safe_stem(source_path.stem, max_bytes=80)}{source_path.suffix}"
+        suffix = " - " + hashlib.sha256(str(source_path).encode("utf-8")).hexdigest()[:10]
     fixed = f"{date_part} - {show_part} - "
     budget = max(1, 220 - len((fixed + suffix).encode("utf-8")))
     title_part = title_part.encode("utf-8")[:budget].decode("utf-8", errors="ignore").rstrip(" .") or "episode"
@@ -1593,7 +1602,7 @@ def main():
                     tags = tagmap(info)
                     notes, links = extract_notes(tags)
                     filename_title, filename_date = _pod2m4b_filename_metadata(p)
-                    title = tags.get('title') or filename_title
+                    title = _pod2m4b_episode_title(tags, p)
                     embedded_date, embedded_date_source = _pod2m4b_publication_date(tags)
                     note_text = '\n\n'.join(
                         f'[{k.upper()}]\n{v}' for k, v in notes)
