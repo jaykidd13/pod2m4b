@@ -423,7 +423,7 @@ def resolve_publication_date(*, tags, title, show):
     # Apple's show search is discovery only; its feed is then checked as RSS.
     try:
         feed = apple_feed or _apple_feed_for_show(show)
-        if feed and feed not in feed_urls:
+        if feed:
             found = _rss_date_for_exact_title(
                 feed, title, guid=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_guid", "episode_guid", "guid") if tags.get(k)), ""),
                 enclosure_url=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_url", "enclosure_url") if tags.get(k)), ""),
