@@ -1074,13 +1074,13 @@ def main():
                     tags = tagmap(info)
                     notes, links = extract_notes(tags)
                     title = tags.get('title') or p.stem
-                    note_text = '\\n\\n'.join(
-                        f'[{k.upper()}]\\n{v}' for k, v in notes)
+                    note_text = '\n\n'.join(
+                        f'[{k.upper()}]\n{v}' for k, v in notes)
                     if links:
-                        note_text += '\\n\\n[LINKS]\\n' + '\\n'.join(links)
+                        note_text += '\n\n[LINKS]\n' + '\n'.join(links)
                     if not note_text.strip() and args.rss_feed_url:
                         rss_title = args.rss_item_title or title
-                        note_text = '[RSS SHOW NOTES]\\n' + _pod2m4b_fetch_rss_notes(
+                        note_text = '[RSS SHOW NOTES]\n' + _pod2m4b_fetch_rss_notes(
                             args.rss_feed_url, rss_title)
                     dur = duration_ms(info)
                     queue.append({
