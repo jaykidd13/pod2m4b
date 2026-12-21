@@ -229,7 +229,9 @@ def duration_ms(info):
 def tagmap(info):
     out = {}
     sources = [info.get('format',{}).get('tags',{})]
-    sources += [s.get('tags',{}) for s in info.get('streams',[])]
+    # Attached-picture tags describe artwork, not the podcast episode.
+    sources += [s.get('tags',{}) for s in info.get('streams',[])
+                if not s.get('disposition',{}).get('attached_pic')]
     for source in sources:
         for k,v in source.items():
             out.setdefault(k.lower(),str(v))
@@ -317,14 +319,16 @@ def timestamp_items(note_text,duration):
         if not 0 <= sec < duration-0.25:
             continue
         ms=round(sec*1000)
-        if ms in seen or (ms != 0 and ms < last_ms):
+        # Permit small local timestamp inversions (e.g. 40:04 after 43:15),
+        # but reject large backward jumps such as a malformed 2:39 outro.
+        if ms in seen or (ms != 0 and ms < last_ms - 300_000):
             continue
         label=m.group('label').strip()
         if label:
             found.append((ms,label))
             seen.add(ms)
-            last_ms=ms
-    return found
+            last_ms=max(last_ms, ms)
+    return sorted(found, key=lambda item: item[0])
 
 def esc(value):
     return (str(value).replace('\\','\\\\').replace('=','\\=')
@@ -695,20 +699,46 @@ def _pod2m4b_fetch_rss_notes(feed_url, item_title, timeout=20, max_bytes=8 * 102
         raise RuntimeError(f"RSS feed exceeds {max_bytes} byte safety limit")
     try:
         root = ET.fromstring(payload)
+        item_nodes = list(root.iter())
     except ET.ParseError as exc:
-        raise RuntimeError(f"RSS feed XML is invalid: {exc}") from exc
+        # Recover complete RSS items when a publisher has malformed trailing CDATA.
+        # Exact title matching remains mandatory; no neighboring item is guessed.
+        import html
+        raw = payload.decode("utf-8", errors="replace")
+        item_nodes = []
+        blocks = re.findall(r"<item\\b[^>]*>(.*?)</item\\s*>", raw, flags=re.I | re.S)
+        for block in blocks:
+            fields = {}
+            for tag in ("title", "encoded", "description", "summary", "content"):
+                match = re.search(
+                    r"<(?:[\\w.-]+:)?" + tag + r"\\b[^>]*>(.*?)</(?:[\\w.-]+:)?" + tag + r"\\s*>",
+                    block, flags=re.I | re.S,
+                )
+                if match:
+                    value = match.group(1).strip()
+                    value = re.sub(r"^<!\\[CDATA\\[|\\]\\]>$", "", value, flags=re.S).strip()
+                    fields[tag] = html.unescape(value)
+            if fields:
+                item_nodes.append(fields)
+        if not item_nodes:
+            raise RuntimeError(
+                f"RSS XML invalid and no complete item blocks recovered: {exc}"
+            ) from exc
     def local_name(tag):
         return tag.rsplit("}", 1)[-1].split(":")[-1].casefold()
     matches = []
-    for item in root.iter():
-        if local_name(item.tag) not in ("item", "entry"):
-            continue
-        fields = {}
-        for child in item:
-            name = local_name(child.tag)
-            value = "".join(child.itertext()).strip()
-            if value and name not in fields:
-                fields[name] = value
+    for item in item_nodes:
+        if isinstance(item, dict):
+            fields = item
+        else:
+            if local_name(item.tag) not in ("item", "entry"):
+                continue
+            fields = {}
+            for child in item:
+                name = local_name(child.tag)
+                value = "".join(child.itertext()).strip()
+                if value and name not in fields:
+                    fields[name] = value
         title = " ".join(fields.get("title", "").split()).casefold()
         if title == wanted:
             matches.append(fields)
@@ -1102,13 +1132,24 @@ def main():
         _pod2m4b_acquire_lock(lock)
 
     built=skipped=failed=shows=processed=total=probe_failed=0
-    source_dirs = sorted(
-        (p for p in args.source.iterdir() if p.is_dir()),
-        key=lambda folder: (
-            -_pod2m4b_latest_download_ns(folder),
-            folder.name.casefold(),
-        ),
-    )
+    if args.episode_source:
+        target = args.episode_source.expanduser().resolve()
+        source_root = args.source.expanduser().resolve()
+        if (not target.is_file() or target.suffix.lower() not in EXTS
+                or source_root not in target.parents):
+            raise RuntimeError(
+                f"--episode-source must be an existing supported file under {source_root}: {target}"
+            )
+        # Exact-source jobs should not probe unrelated shows or files.
+        source_dirs = [target.parent]
+    else:
+        source_dirs = sorted(
+            (p for p in args.source.iterdir() if p.is_dir()),
+            key=lambda folder: (
+                -_pod2m4b_latest_download_ns(folder),
+                folder.name.casefold(),
+            ),
+        )
     sanitized_show_counts = {}
     for source_dir in source_dirs:
         key = _pod2m4b_safe_stem(source_dir.name).casefold()
