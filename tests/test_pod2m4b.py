@@ -1449,6 +1449,65 @@ class RssDiscoveryTests(unittest.TestCase):
         self.assertEqual(result["shows_considered"], 1)
         self.assertEqual(result["shows"][0]["missing_episode_count"], 2)
 
+    def test_rss_preview_reports_exact_missing_and_duplicate_titles(self):
+        payload = b"""<rss><channel>
+          <item><title>Exact Episode</title><description>Notes</description></item>
+          <item><title>Other Episode</title><description>Other</description></item>
+          <item><title>Exact Episode</title><description>Duplicate</description></item>
+        </channel></rss>"""
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_args): return False
+            def read(self, limit):
+                nonlocal payload
+                chunk, payload = payload[:limit], payload[limit:]
+                return chunk
+        with patch.object(pod2m4b.urllib.request, "urlopen", return_value=Response()):
+            result = pod2m4b._pod2m4b_preview_rss_matches(
+                "https://example.test/feed.xml",
+                ["Exact Episode", "Missing Episode"],
+            )
+        self.assertEqual(result["matched"], [])
+        self.assertEqual(result["ambiguous"], [
+            {"episode_title": "Exact Episode", "match_count": 2}
+        ])
+        self.assertEqual(result["unmatched"], ["Missing Episode"])
+        self.assertTrue(result["complete"])
+
+    def test_rss_preview_certifies_unique_exact_match_only_after_complete_feed(self):
+        payload = b"""<rss><channel>
+          <item><title>Exact Episode</title><description>Show notes</description></item>
+          <item><title>Another Episode</title><description>Other</description></item>
+        </channel></rss>"""
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_args): return False
+            def read(self, limit):
+                nonlocal payload
+                chunk, payload = payload[:limit], payload[limit:]
+                return chunk
+        with patch.object(pod2m4b.urllib.request, "urlopen", return_value=Response()):
+            result = pod2m4b._pod2m4b_preview_rss_matches(
+                "https://example.test/feed.xml", ["Exact Episode"])
+        self.assertEqual(len(result["matched"]), 1)
+        self.assertTrue(result["matched"][0]["has_notes"])
+        self.assertEqual(result["unmatched"], [])
+
+    def test_rss_preview_rejects_incomplete_feed_at_byte_limit(self):
+        payload = b"<rss><channel>" + (b"<!-- padding -->" * 100)
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_args): return False
+            def read(self, limit):
+                nonlocal payload
+                chunk, payload = payload[:limit], payload[limit:]
+                return chunk
+        with patch.object(pod2m4b.urllib.request, "urlopen", return_value=Response()):
+            with self.assertRaisesRegex(RuntimeError, "safety limit"):
+                pod2m4b._pod2m4b_preview_rss_matches(
+                    "https://example.test/feed.xml", ["Exact Episode"],
+                    max_bytes=128, chunk_size=64)
+
     def test_discovery_rejects_invalid_limit(self):
         with self.assertRaisesRegex(RuntimeError, "between 1 and 50"):
             pod2m4b._pod2m4b_discover_rss_feeds(["Show"], limit=0)
