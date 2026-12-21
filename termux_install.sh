@@ -1,0 +1,90 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Safe staged installer: installs the complete Python release and a thin launcher.
+set +e
+umask 077
+STAMP="$(date +%Y%m%d-%H%M%S)"
+BASE="$HOME/.local/share/pod2m4b"
+RELEASES="$BASE/releases"
+RELEASE="$RELEASES/main-$STAMP"
+BACKUP="$HOME/.local/backups/pod2m4b/install-$STAMP"
+LOG="$HOME/.cache/pod2m4b/install-$STAMP.log"
+SUMMARY="$HOME/.cache/pod2m4b/install-summary-$STAMP.txt"
+BIN_DIR="${PREFIX:-/data/data/com.termux/files/usr}/bin"
+BIN="$BIN_DIR/pod2m4b"
+PYTHON="$(command -v python 2>/dev/null)"
+RC=0
+mkdir -p "$HOME/.cache/pod2m4b" "$RELEASES" "$BACKUP" "$BIN_DIR" || exit 1
+exec > >(tee -a "$LOG") 2>&1
+finish() {
+  {
+    echo "POD2M4B SAFE INSTALL"
+    echo "RELEASE=$RELEASE"
+    echo "BACKUP=$BACKUP"
+    echo "LOG=$LOG"
+    echo "COMMAND_EXIT_CODE=$RC"
+    echo "MEDIA_MODIFIED=NO"
+    echo "CONVERSION_RUN=NO"
+  } > "$SUMMARY"
+  cat "$SUMMARY"
+  CLIPBOARD_STATUS=UNAVAILABLE
+  if command -v termux-clipboard-set >/dev/null 2>&1; then
+    termux-clipboard-set < "$SUMMARY"
+    [ "$?" -eq 0 ] && CLIPBOARD_STATUS=COPIED || CLIPBOARD_STATUS=FAILED
+  fi
+  echo "COMMAND_EXIT_CODE=$RC"
+  echo "CLIPBOARD_STATUS=$CLIPBOARD_STATUS"
+  exit "$RC"
+}
+fail() { echo "BLOCKED: $1"; RC=1; finish; }
+
+echo "POD2M4B SAFE INSTALL — $STAMP"
+[ -n "$PYTHON" ] || fail "Python is unavailable."
+command -v git >/dev/null 2>&1 || fail "Git is unavailable."
+[ -x "$PYTHON" ] || fail "Python executable is not runnable: $PYTHON"
+"$PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)' || fail "Python 3.11+ required."
+[ ! -e "$RELEASE" ] || fail "Release destination already exists: $RELEASE"
+
+STAGE="$RELEASES/.stage-$STAMP"
+git clone --depth 1 https://github.com/jaykidd13/pod2m4b.git "$STAGE" || fail "Could not clone the main release."
+for file in pod2m4b clock.py publication_dates.py; do
+  [ -s "$STAGE/$file" ] || fail "Release is missing required file: $file"
+done
+
+# Verify imports and CLI from outside the checkout. Python adds the script's
+# directory to sys.path, so companion modules resolve without PYTHONPATH.
+(
+  cd "$HOME" || exit 1
+  env -u PYTHONPATH "$PYTHON" "$STAGE/pod2m4b" --help >/dev/null
+) || fail "Staged CLI/import smoke test failed."
+
+mv "$STAGE" "$RELEASE" || fail "Could not publish staged release directory."
+if [ -e "$BIN" ] || [ -L "$BIN" ]; then
+  cp -p "$BIN" "$BACKUP/pod2m4b.previous" || fail "Could not back up the existing launcher."
+  echo "PREVIOUS_LAUNCHER_BACKUP=$BACKUP/pod2m4b.previous"
+fi
+
+WRAPPER_TMP="$BIN_DIR/.pod2m4b.new-$STAMP"
+cat > "$WRAPPER_TMP" <<EOF
+#!/data/data/com.termux/files/usr/bin/bash
+exec "$PYTHON" "$RELEASE/pod2m4b" "\$@"
+EOF
+chmod 700 "$WRAPPER_TMP" || fail "Could not set launcher permissions."
+mv -f "$WRAPPER_TMP" "$BIN" || fail "Could not atomically install launcher."
+
+"$BIN" --help >/dev/null
+if [ "$?" -ne 0 ]; then
+  echo "Launcher verification failed; rolling back."
+  if [ -f "$BACKUP/pod2m4b.previous" ]; then
+    cp -p "$BACKUP/pod2m4b.previous" "$BIN"
+  else
+    rm -f "$BIN"
+  fi
+  RC=1
+  finish
+fi
+
+echo "INSTALL_STATUS=VERIFIED"
+echo "LAUNCHER=$BIN"
+echo "RELEASE_MODULES=pod2m4b,clock.py,publication_dates.py"
+echo "PYTHONPATH_REQUIRED=NO"
+finish
