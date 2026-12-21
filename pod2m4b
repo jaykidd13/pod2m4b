@@ -718,7 +718,9 @@ def _pod2m4b_episode_title(tags, source_path):
     """Prefer real embedded titles; reject Podcast Addict's generated IDs."""
     filename_title, _filename_date = _pod2m4b_filename_metadata(source_path)
     tagged = str(tags.get("title", "")).strip()
-    if not tagged or tagged.casefold().startswith("default_mp3_"):
+    if (not tagged or tagged.casefold().startswith("default_mp3_")
+            or tagged == Path(source_path).stem
+            or re.match(r"^\\d+_20\\d{2}-\\d{2}-\\d{2}", tagged)):
         return filename_title
     return tagged
 
