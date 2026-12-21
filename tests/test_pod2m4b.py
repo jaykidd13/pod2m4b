@@ -1116,7 +1116,7 @@ class ReadOnlyAuditTests(unittest.TestCase):
             episode.write_bytes(b"unchanged")
             output = root / "output"
             info = {
-                "format": {"duration": "600", "tags": {"title": "A Good Episode", "date": "2026-12-20"}},
+                "format": {"duration": "600", "tags": {"title": "A Good Episode", "date": "2026-12-20", "description": "(0:00) Intro"}},
                 "streams": [{"codec_type": "audio", "codec_name": "mp3", "sample_rate": "44100", "channels": 2, "tags": {}}],
             }
             args = SimpleNamespace(source=root / "source", audit_json=False)
