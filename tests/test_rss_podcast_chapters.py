@@ -24,6 +24,9 @@ class ChapterFeedHandler(http.server.BaseHTTPRequestHandler):
                 {"startTime": 3.25, "title": "Main topic"},
                 {"startTime": 8, "title": "Beyond duration"},
                 {"startTime": -1, "title": "Invalid"},
+                {"startTime": "NaN", "title": "Not a number"},
+                {"startTime": "Infinity", "title": "Infinite"},
+                {"startTime": 1e300, "title": "Unbounded"},
             ]}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
