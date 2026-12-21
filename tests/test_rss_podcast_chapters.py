@@ -74,6 +74,15 @@ class Podcasting20ChapterTests(unittest.TestCase):
         )
         self.assertEqual(text, "")
 
+    def test_batch_preview_recognizes_chapter_only_exact_match(self):
+        preview = converter._pod2m4b_preview_rss_matches(
+            self.feed_url, ["Exact Episode"]
+        )
+        self.assertTrue(preview["complete"])
+        self.assertEqual(len(preview["matched"]), 1)
+        self.assertFalse(preview["matched"][0]["has_notes"])
+        self.assertTrue(preview["matched"][0]["has_chapters"])
+
 
 if __name__ == "__main__":
     unittest.main()
