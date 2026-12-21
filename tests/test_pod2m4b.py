@@ -948,11 +948,7 @@ class MuxedChapterTimingTests(unittest.TestCase):
                  "-map_metadata", "0", "-map_chapters", "1",
                  "-metadata", "title=Fixture episode",
                  "-metadata", "date=2026-12-21",
-                 "-metadata", "publication_date_source=rss",
-                 "-metadata", "publication_date_url=https://publisher.example/feed.xml",
-                 "-metadata", "publication_date_raw=Mon, 21 Dec 2026 00:00:00 GMT",
-                 "-metadata", "publication_date_match=exact_guid",
-                 "-metadata", "publication_date_retrieved_at=2026-12-21T12:00:00Z",
+                 "-metadata", "comment=[PUBLICATION DATE PROVENANCE] Source: rss",
                  "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
                  "-c:v", "copy", "-disposition:v:0", "attached_pic",
                  "-movflags", "+faststart", "-f", "ipod", str(output)],
@@ -964,17 +960,9 @@ class MuxedChapterTimingTests(unittest.TestCase):
             )
             output_tags = actual.get("format", {}).get("tags", {})
             self.assertEqual(output_tags.get("date"), "2026-12-21")
-            self.assertEqual(output_tags.get("publication_date_source"), "rss")
-            self.assertEqual(
-                output_tags.get("publication_date_url"),
-                "https://publisher.example/feed.xml",
-            )
-            self.assertEqual(
-                output_tags.get("publication_date_match"), "exact_guid"
-            )
-            self.assertEqual(
-                output_tags.get("publication_date_retrieved_at"),
-                "2026-12-21T12:00:00Z",
+            self.assertIn(
+                "[PUBLICATION DATE PROVENANCE] Source: rss",
+                output_tags.get("comment", ""),
             )
             self.assertEqual(
                 sum(s.get("codec_type") == "video" for s in actual.get("streams", [])),
@@ -1156,14 +1144,16 @@ class LockAndOptionalNotesTests(unittest.TestCase):
             self.assertEqual(result, "built")
             self.assertTrue((show_dir / "Episode.m4b").is_file())
             command_text = " ".join(map(str, encoded_commands[0]))
-            for field, value in (
-                ("publication_date_source", "rss"),
-                ("publication_date_url", "https://publisher.example/feed.xml"),
-                ("publication_date_raw", "Mon, 21 Dec 2026 00:00:00 GMT"),
-                ("publication_date_match", "exact_guid"),
-                ("publication_date_retrieved_at", "2026-12-21T12:00:00Z"),
+            for value in (
+                "[PUBLICATION DATE PROVENANCE]",
+                "Publication date: 2026-12-21",
+                "Source: rss",
+                "URL: https://publisher.example/feed.xml",
+                "Raw value: Mon, 21 Dec 2026 00:00:00 GMT",
+                "Match: exact_guid",
+                "Retrieved at: 2026-12-21T12:00:00Z",
             ):
-                self.assertIn(f"{field}={value}", command_text)
+                self.assertIn(value, command_text)
             self.assertEqual(notes.read_text(encoding="utf-8"), "preserve existing notes")
 
 
