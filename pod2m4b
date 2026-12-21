@@ -1148,12 +1148,18 @@ def main():
                     selected_source = (args.episode_source and
                         p.expanduser().resolve() == args.episode_source.expanduser().resolve())
                     if not note_text.strip() and selected_source and args.rss_feed_url:
-                        rss_title = args.rss_item_title or title
-                        note_text = '[RSS SHOW NOTES]\n' + _pod2m4b_fetch_rss_notes(
-                            args.rss_feed_url, rss_title)
+                        try:
+                            rss_title = args.rss_item_title or title
+                            note_text = '[RSS SHOW NOTES]\n' + _pod2m4b_fetch_rss_notes(
+                                args.rss_feed_url, rss_title)
+                        except Exception as ex:
+                            print(f'RSS_NOTES_FALLBACK_FAILED: {p.name}: {ex}')
                     if not note_text.strip() and selected_source and args.podcastaddict_episode_url:
-                        note_text = '[PODCAST ADDICT SHOW NOTES]\n' + _pod2m4b_fetch_podcastaddict_notes(
-                            args.podcastaddict_episode_url)
+                        try:
+                            note_text = '[PODCAST ADDICT SHOW NOTES]\n' + _pod2m4b_fetch_podcastaddict_notes(
+                                args.podcastaddict_episode_url)
+                        except Exception as ex:
+                            print(f'PODCASTADDICT_NOTES_FALLBACK_FAILED: {p.name}: {ex}')
                     dur = duration_ms(info)
                     queue.append({
                         'path': p, 'download_mtime_ns': download_stat.st_mtime_ns,

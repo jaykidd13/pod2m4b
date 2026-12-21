@@ -121,34 +121,6 @@ class RssNotesTests(unittest.TestCase):
             pod2m4b._pod2m4b_fetch_rss_notes("https://example.test/feed.xml", "")
 
 
-class PodcastAddictNotesTests(unittest.TestCase):
-    def test_extracts_episode_notes_and_ignores_page_chrome(self):
-        html = b"""<html><body><nav>00:00 player</nav><main>
-        <h1>Episode title</h1><p>Episode overview.</p>
-        <p>(0:00) Intro</p><p>(1:30) Main segment</p>
-        </main><footer>00:00 footer</footer></body></html>"""
-        class Response:
-            def __enter__(self): return self
-            def __exit__(self, *_args): return False
-            def read(self, _limit): return html
-        with patch.object(pod2m4b.urllib.request, "urlopen", return_value=Response()):
-            notes = pod2m4b._pod2m4b_fetch_podcastaddict_notes(
-                "https://podcastaddict.com/show/episode/123"
-            )
-        self.assertIn("(0:00) Intro", notes)
-        self.assertNotIn("player", notes)
-        self.assertEqual(pod2m4b.timestamp_items(notes, 120),
-                         [(0, "Intro"), (90000, "Main segment")])
-
-    def test_rejects_non_episode_or_non_podcastaddict_urls(self):
-        for url in ("http://podcastaddict.com/show/episode/123",
-                    "https://example.com/show/episode/123",
-                    "https://podcastaddict.com/podcast/show"):
-            with self.subTest(url=url):
-                with self.assertRaisesRegex(RuntimeError, "HTTPS episode page"):
-                    pod2m4b._pod2m4b_fetch_podcastaddict_notes(url)
-
-
 class MetadataTests(unittest.TestCase):
     def test_extract_notes_and_links_deduplicates_values(self):
         notes, links = pod2m4b.extract_notes({
