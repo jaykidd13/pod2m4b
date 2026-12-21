@@ -1227,11 +1227,85 @@ def _pod2m4b_audit(args):
     return 1 if counts["INVALID_SOURCE"] else 0
 
 
+
+def _pod2m4b_discover_rss_feeds(show_names, limit=10, timeout=15):
+    """Discover candidate public RSS feeds through Apple's iTunes Search API.
+
+    This is discovery only: returned feeds are candidates, never proof that an
+    episode belongs to a show. No episode notes are fetched or applied here.
+    """
+    from urllib.parse import urlencode, urlparse
+    if limit < 1 or limit > 50:
+        raise RuntimeError("RSS discovery limit must be between 1 and 50")
+    results = []
+    for show in list(show_names)[:limit]:
+        query = urlencode({"term": show, "entity": "podcast", "limit": 8})
+        url = "https://itunes.apple.com/search?" + query
+        request = urllib.request.Request(url, headers={
+            "User-Agent": "pod2m4b/1.0 (+https://github.com/jaykidd13/pod2m4b)"
+        })
+        entry = {"show": show, "candidates": [], "status": "NO_CANDIDATES"}
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                payload = response.read(2 * 1024 * 1024 + 1)
+            if len(payload) > 2 * 1024 * 1024:
+                raise RuntimeError("iTunes search response exceeded 2 MiB")
+            data = json.loads(payload.decode("utf-8"))
+            seen = set()
+            for item in data.get("results", []):
+                feed = str(item.get("feedUrl") or "").strip()
+                parsed = urlparse(feed)
+                if parsed.scheme not in ("http", "https") or not parsed.netloc or feed in seen:
+                    continue
+                seen.add(feed)
+                entry["candidates"].append({
+                    "podcast_title": item.get("collectionName", ""),
+                    "artist": item.get("artistName", ""),
+                    "feed_url": feed,
+                    "track_count": item.get("trackCount"),
+                })
+            if entry["candidates"]:
+                entry["status"] = "CANDIDATES_REQUIRE_VERIFICATION"
+        except Exception as exc:
+            entry["status"] = "LOOKUP_ERROR"
+            entry["error"] = str(exc)
+        results.append(entry)
+    return {
+        "discovery_version": 1,
+        "provider": "Apple iTunes Search API",
+        "read_only": True,
+        "warning": "Candidate feeds are unverified. No episode title match or notes recovery is claimed.",
+        "shows": results,
+    }
+
+
+def _pod2m4b_rss_discovery_from_audit(report_path, limit=10):
+    """Build a candidate-feed report for shows with missing embedded notes."""
+    report = json.loads(Path(report_path).read_text(encoding="utf-8"))
+    if not isinstance(report, dict) or not isinstance(report.get("episodes"), list):
+        raise RuntimeError("audit report must contain an episodes array")
+    counts = {}
+    for episode in report["episodes"]:
+        if episode.get("status") == "NO_SHOW_NOTES":
+            show = str(episode.get("show") or "").strip()
+            if show:
+                counts[show] = counts.get(show, 0) + 1
+    ranked = sorted(counts, key=lambda name: (-counts[name], name.casefold()))
+    result = _pod2m4b_discover_rss_feeds(ranked, limit=limit)
+    for item in result["shows"]:
+        item["missing_episode_count"] = counts[item["show"]]
+    result["missing_episode_total_in_report"] = sum(counts.values())
+    result["shows_considered"] = len(result["shows"])
+    return result
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--dry-run',action='store_true')
     ap.add_argument('--audit', action='store_true', help='read-only audit of source episodes; no media changes')
     ap.add_argument('--audit-json', action='store_true', help='emit machine-readable JSON audit report')
+    ap.add_argument('--discover-rss-from-audit', type=Path, help='read an audit JSON and discover candidate podcast RSS feeds; no media changes')
+    ap.add_argument('--rss-discovery-limit', type=int, default=10, help='maximum number of shows to search (1-50; default 10)')
     ap.add_argument('--force',action='store_true')
     ap.add_argument('--no-txt', action='store_true', help='do not write companion episode TXT files')
     ap.add_argument('--show',help='process only this exact show-folder name')
@@ -1247,6 +1321,10 @@ def main():
     ap.add_argument('--single-title',help='title and default full-recording chapter title')
     ap.add_argument('--single-output-name',help='output filename for standalone mode')
     args=ap.parse_args()
+    if args.discover_rss_from_audit:
+        result = _pod2m4b_rss_discovery_from_audit(args.discover_rss_from_audit, args.rss_discovery_limit)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
     if args.audit or args.audit_json:
         if args.single_source:
             ap.error('--audit cannot be combined with --single-source')

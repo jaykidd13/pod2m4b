@@ -1,4 +1,5 @@
 """Regression tests for the preserved pod2m4b implementation."""
+import json
 import importlib.machinery
 import os
 import io
@@ -1414,6 +1415,44 @@ class DownloadOrderTests(unittest.TestCase):
             self.assertEqual(result, 1)
             self.assertIn("probe_failed=1", output_log.getvalue())
             self.assertIn("SKIP_PROBE_ERROR: bad.mp3", output_log.getvalue())
+
+
+class RssDiscoveryTests(unittest.TestCase):
+    def test_discovery_returns_validated_candidate_feed_without_claiming_match(self):
+        payload = b'{"results":[{"collectionName":"Example Show","artistName":"Host","feedUrl":"https://example.test/feed.xml","trackCount":42},{"collectionName":"Bad","feedUrl":"javascript:alert(1)"}]}'
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_args): return False
+            def read(self, _limit): return payload
+        with patch.object(pod2m4b.urllib.request, "urlopen", return_value=Response()):
+            result = pod2m4b._pod2m4b_discover_rss_feeds(["Example Show"])
+        self.assertTrue(result["read_only"])
+        self.assertIn("unverified", result["warning"].lower())
+        self.assertEqual(result["shows"][0]["status"], "CANDIDATES_REQUIRE_VERIFICATION")
+        self.assertEqual(len(result["shows"][0]["candidates"]), 1)
+        self.assertEqual(result["shows"][0]["candidates"][0]["feed_url"], "https://example.test/feed.xml")
+
+    def test_discovery_ranks_missing_note_shows_and_respects_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "audit.json"
+            report.write_text(json.dumps({"episodes": [
+                {"show": "Small", "status": "NO_SHOW_NOTES"},
+                {"show": "Large", "status": "NO_SHOW_NOTES"},
+                {"show": "Large", "status": "NO_SHOW_NOTES"},
+                {"show": "Ready", "status": "READY"},
+            ]}), encoding="utf-8")
+            with patch.object(pod2m4b, "_pod2m4b_discover_rss_feeds",
+                              return_value={"shows": [{"show": "Large"}]}) as discover:
+                result = pod2m4b._pod2m4b_rss_discovery_from_audit(report, limit=1)
+        discover.assert_called_once_with(["Large", "Small"], limit=1)
+        self.assertEqual(result["missing_episode_total_in_report"], 3)
+        self.assertEqual(result["shows_considered"], 1)
+        self.assertEqual(result["shows"][0]["missing_episode_count"], 2)
+
+    def test_discovery_rejects_invalid_limit(self):
+        with self.assertRaisesRegex(RuntimeError, "between 1 and 50"):
+            pod2m4b._pod2m4b_discover_rss_feeds(["Show"], limit=0)
+
 
 if __name__ == "__main__":
     unittest.main()
