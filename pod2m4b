@@ -2088,7 +2088,7 @@ def main():
                 episode['title'], episode['path'],
                 duplicate_stems[duplicate_key] > 1,
                 show=show,
-                download_date=episode.get('download_date') or 'Unknown Date',
+                download_date=episode.get('publication_date') or 'Unknown Date',
             )
             print(
                 f'QUEUE [{index}/{total}]: '
