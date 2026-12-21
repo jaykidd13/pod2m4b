@@ -121,7 +121,36 @@ class RssNotesTests(unittest.TestCase):
             pod2m4b._pod2m4b_fetch_rss_notes("https://example.test/feed.xml", "")
 
 
+
+    def test_timestamp_items_recovers_small_local_inversion_but_rejects_bad_outro(self):
+        notes = """(0:00) Intro
+(1:30) Ohio State storyline
+(10:30) Kentucky and North Carolina
+(21:20) Tommy Lloyd
+(43:15) Kansas vs. Ohio State
+(40:04) Kentucky vs. North Carolina
+(53:30) Michigan State vs. Gonzaga
+(58:27) Virginia vs. UConn
+(1:00:35) High Point and LSU
+(1:06:30) College Football Playoff Picks"""
+        chapters = pod2m4b.timestamp_items(notes, 4399.333)
+        self.assertEqual(len(chapters), 10)
+        self.assertEqual(chapters[5], (2404000, "Kentucky vs. North Carolina"))
+        self.assertEqual(chapters[-1], (3990000, "College Football Playoff Picks"))
+
+
 class MetadataTests(unittest.TestCase):
+    def test_attached_cover_tags_never_become_episode_title(self):
+        tags = pod2m4b.tagmap({
+            "format": {"tags": {"artist": "Eye On College Basketball"}},
+            "streams": [
+                {"codec_type": "audio", "tags": {"title": "Real episode title"}},
+                {"codec_type": "video", "disposition": {"attached_pic": 1},
+                 "tags": {"title": "Cover (front)"}},
+            ],
+        })
+        self.assertEqual(tags.get("title"), "Real episode title")
+
     def test_extract_notes_and_links_deduplicates_values(self):
         notes, links = pod2m4b.extract_notes({
             "description": "Show notes",
