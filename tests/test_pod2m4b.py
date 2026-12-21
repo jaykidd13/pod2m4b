@@ -1042,6 +1042,30 @@ class LockAndOptionalNotesTests(unittest.TestCase):
 
 
 class DownloadOrderTests(unittest.TestCase):
+    def test_episode_queue_filter_matches_one_exact_source(self):
+        first = {"path": Path("/podcasts/show/one.mp3"), "show": "Show"}
+        second = {"path": Path("/podcasts/show/two.mp3"), "show": "Show"}
+        self.assertEqual(
+            pod2m4b._pod2m4b_filter_episode_queue(
+                [first, second], Path("/podcasts/show/two.mp3")
+            ),
+            [second],
+        )
+
+    def test_episode_queue_filter_fails_closed_when_source_missing(self):
+        episode = {"path": Path("/podcasts/show/one.mp3"), "show": "Show"}
+        with self.assertRaisesRegex(RuntimeError, "matched 0"):
+            pod2m4b._pod2m4b_filter_episode_queue(
+                [episode], Path("/podcasts/show/missing.mp3")
+            )
+
+    def test_episode_queue_filter_fails_closed_on_duplicate_path(self):
+        path = Path("/podcasts/show/one.mp3")
+        with self.assertRaisesRegex(RuntimeError, "matched 2"):
+            pod2m4b._pod2m4b_filter_episode_queue(
+                [{"path": path}, {"path": path}], path
+            )
+
     def test_global_queue_sorts_newest_download_first_across_shows(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
