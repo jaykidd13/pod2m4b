@@ -62,7 +62,7 @@ class Podcasting20ChapterTests(unittest.TestCase):
         )
         self.assertEqual(
             text,
-            "00:00:00 Introduction\\n00:00:03 Main topic",
+            "00:00:00 Introduction\n00:00:03 Main topic",
         )
         parsed = converter.timestamp_items(text, 6)
         self.assertEqual([title for _start, title in parsed],
