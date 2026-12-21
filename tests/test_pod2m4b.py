@@ -1476,7 +1476,7 @@ class RssDiscoveryTests(unittest.TestCase):
 
     def test_rss_preview_certifies_unique_exact_match_only_after_complete_feed(self):
         payload = b"""<rss><channel>
-          <item><title>Exact Episode</title><description>Show notes</description></item>
+          <item><title>Exact Episode</title><content:encoded><![CDATA[Show notes]]></content:encoded></item>
           <item><title>Another Episode</title><description>Other</description></item>
         </channel></rss>"""
         class Response:
