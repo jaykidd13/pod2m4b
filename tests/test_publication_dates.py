@@ -61,5 +61,40 @@ class PublicationDateTests(unittest.TestCase):
             )
 
 
+    def test_rss_prefers_exact_guid_over_duplicate_titles(self):
+        payload = b"""<rss><channel>
+          <item><guid>episode-one</guid><title>Same Title</title><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate></item>
+          <item><guid>episode-two</guid><title>Same Title</title><pubDate>Mon, 01 Jan 2025 00:00:00 GMT</pubDate></item>
+        </channel></rss>"""
+        with patch.object(publication_dates, "_fetch", return_value=payload):
+            result = publication_dates._rss_date_for_exact_title(
+                "https://publisher.example/feed.xml", "Same Title",
+                guid="episode-two")
+        self.assertEqual(result["date"], "2025-01-01")
+        self.assertEqual(result["match"], "exact_guid")
+
+    def test_rss_prefers_exact_enclosure_url(self):
+        payload = b"""<rss><channel>
+          <item><enclosure url="https://cdn.example/one.mp3"/><title>Same Title</title><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate></item>
+          <item><enclosure url="https://cdn.example/two.mp3"/><title>Same Title</title><pubDate>Mon, 01 Jan 2025 00:00:00 GMT</pubDate></item>
+        </channel></rss>"""
+        with patch.object(publication_dates, "_fetch", return_value=payload):
+            result = publication_dates._rss_date_for_exact_title(
+                "https://publisher.example/feed.xml", "Same Title",
+                enclosure_url="https://cdn.example/two.mp3")
+        self.assertEqual(result["date"], "2025-01-01")
+        self.assertEqual(result["match"], "exact_enclosure")
+
+    def test_rss_duplicate_exact_title_without_identifier_is_held(self):
+        payload = b"""<rss><channel>
+          <item><title>Same Title</title><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate></item>
+          <item><title>Same Title</title><pubDate>Mon, 01 Jan 2025 00:00:00 GMT</pubDate></item>
+        </channel></rss>"""
+        with patch.object(publication_dates, "_fetch", return_value=payload):
+            result = publication_dates._rss_date_for_exact_title(
+                "https://publisher.example/feed.xml", "Same Title")
+        self.assertIsNone(result)
+
+
 if __name__ == "__main__":
     unittest.main()
