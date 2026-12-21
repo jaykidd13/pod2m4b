@@ -6,12 +6,32 @@ from Podcast Addict downloads.
 ## Release status
 
 The current `main` branch includes bounded streaming RSS show-notes lookup,
-read-only source-library audit, date-first filenames, and read-only candidate
-RSS feed discovery from audit reports. The regression matrix passed on Python
-3.11, 3.12, and 3.13 for the merged discovery change. A separate pull request
-adds exact episode-title match preview; it remains subject to CI and review.
+read-only source-library audit and feed discovery, exact-title RSS matching,
+duration-checked chapter preview, and a resumable batch RSS-to-M4B recovery
+workflow. The merged regression suite has passed on Python 3.11, 3.12, and
+3.13. Python 3.14 is now included in CI because current Termux installations
+may use it; its result must pass before claiming 3.14 compatibility.
 The Termux executable has **not** yet been updated to the latest source; do not
 treat a GitHub merge as a device install.
+
+### Read-only chapter recovery preview
+
+After producing an audit JSON and confirming the correct RSS feed URL for each
+show, preview exact-match notes and validate timestamp markers against the
+audited source duration. This writes JSON to stdout only; it does not modify
+media, notes, or sidecars:
+
+```sh
+python rss_chapter_preview.py "$HOME/.cache/pod2m4b/audit.json" \
+  --feed "Show One=https://example.com/show-one.xml" \
+  --feed "Show Two=https://example.com/show-two.xml" \
+  > "$HOME/.cache/pod2m4b/chapter-preview.json"
+```
+
+Review every `REVIEW_REQUIRED`, `UNMATCHED_OR_AMBIGUOUS`, and
+`PREVIEW_ERROR` row. A validated preview is evidence for review, not
+authorization to apply notes. The batch converter performs its own exact-title
+feed scan and actual-duration timestamp validation before writing any M4B.
 
 
 ## Runtime
