@@ -58,7 +58,7 @@ def parse_full_date(raw):
 
 
 def embedded_date(tags):
-    keys = ("originaldate", "releasedate", "date", "creation_time")
+    keys = ("originaldate", "releasedate", "date")
     for key in keys:
         raw = str(tags.get(key, "")).strip()
         parsed = parse_full_date(raw)
@@ -245,7 +245,7 @@ def _page_date(url, episode_title, *, source):
         for node in _walk_jsonld(data):
             name = node.get("name") or node.get("headline")
             if normalize_title(name) == wanted:
-                raw = node.get("datePublished") or node.get("uploadDate")
+                raw = node.get("datePublished")
                 parsed = parse_full_date(raw)
                 if parsed:
                     candidates.append((parsed, str(raw)))
