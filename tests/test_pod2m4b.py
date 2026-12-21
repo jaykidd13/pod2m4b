@@ -1229,6 +1229,22 @@ class DateFirstFilenameTests(unittest.TestCase):
         )
         self.assertEqual(stem, "Unknown Date - Show - Episode")
 
+    def test_year_only_metadata_is_not_fabricated_into_january_first(self):
+        self.assertEqual(
+            pod2m4b._pod2m4b_publication_date({"date": "2021"}),
+            ("Unknown Date", "unavailable"),
+        )
+        self.assertEqual(
+            pod2m4b._pod2m4b_publication_date({"date": "2021-01"}),
+            ("Unknown Date", "unavailable"),
+        )
+
+    def test_invalid_full_publication_date_is_rejected(self):
+        self.assertEqual(
+            pod2m4b._pod2m4b_publication_date({"date": "2021-02-30"}),
+            ("Unknown Date", "unavailable"),
+        )
+
     def test_filename_sanitizes_components_and_disambiguates_duplicates(self):
         stem = pod2m4b._pod2m4b_episode_output_stem(
             "A/B: Episode", Path("/podcasts/Show/a-b.mp3"), True,
