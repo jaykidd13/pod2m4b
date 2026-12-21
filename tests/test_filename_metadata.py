@@ -88,7 +88,7 @@ class FilenameMetadataTests(unittest.TestCase):
         )
         self.assertEqual(
             download_date,
-            __import__("datetime").datetime.fromtimestamp(1770000000).date().isoformat(),
+            POD2M4B.clock.from_timestamp(1770000000).date().isoformat(),
         )
         self.assertEqual(source_name, "filesystem:mtime")
 
