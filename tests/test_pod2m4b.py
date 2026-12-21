@@ -772,9 +772,15 @@ class MultiShowPipelineTests(unittest.TestCase):
                 "chapters": [{"start_time": "0", "end_time": "10"}],
             }
 
+            output_info = {
+                "format": {"duration": "10.0", "tags": {}},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [{"start_time": "0", "end_time": "10"}],
+            }
+
             def fake_probe(path):
                 if str(path).endswith(".partial.m4b"):
-                    return valid_output_info
+                    return output_info
                 info = dict(source_info)
                 info["format"] = {
                     "duration": "10.0",
@@ -786,6 +792,16 @@ class MultiShowPipelineTests(unittest.TestCase):
                 return info
 
             def fake_ffmpeg(command):
+                # Model FFmpeg's metadata mux: the output probe must report the
+                # metadata actually supplied for this episode, not a fixed
+                # fixture that can silently diverge as notes are normalized.
+                tags = {}
+                for argument in command:
+                    for key in ("description", "comment"):
+                        prefix = f"{key}="
+                        if argument.startswith(prefix):
+                            tags[key] = argument[len(prefix):]
+                output_info["format"]["tags"] = tags
                 Path(command[-1]).write_bytes(b"mock-conversion-output")
 
             stdout = io.StringIO()
