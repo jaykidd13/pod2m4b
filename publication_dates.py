@@ -159,7 +159,7 @@ def _rss_date_for_exact_title(feed_url, title, *, guid="", enclosure_url=""):
                 rel = child.attrib.get("rel", "alternate").casefold()
                 if rel == "enclosure" and child.attrib.get("href"):
                     item_enclosure = child.attrib["href"].strip()
-        raw = next((fields.get(k) for k in ("pubdate", "published", "date", "dc:date") if fields.get(k)), "")
+        raw = next((fields.get(k) for k in ("pubdate", "published", "updated", "date", "dc:date") if fields.get(k)), "")
         parsed = parse_full_date(raw)
         if parsed:
             items.append({
@@ -333,7 +333,7 @@ def _podcast_index_date(feed_url, title, *, guid="", enclosure_url=""):
     return None
 
 
-def resolve_publication_date(*, tags, title, show):
+def resolve_publication_date(*, tags, title, show, explicit_feed_url=""):
     """Try six sources in priority order; return evidence or a held status.
 
     Podcast Addict/publisher/Apple page URLs are used only when supplied in
@@ -353,6 +353,9 @@ def resolve_publication_date(*, tags, title, show):
             links.append(raw)
 
     feed_urls = []
+    explicit_feed_url = str(explicit_feed_url or "").strip()
+    if explicit_feed_url:
+        feed_urls.append(explicit_feed_url)
     for key in ("feed_url", "rss_url", "podcast_feed_url", "feed"):
         raw = str(tags.get(key, "")).strip()
         if raw.startswith("https://") and raw not in feed_urls:
