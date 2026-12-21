@@ -92,7 +92,9 @@ not a timestamp
         )
 
     def test_timestamp_items_keeps_valid_mm_ss_chronology(self):
-        notes = "0:00 Intro\\n2:39 Short segment\\n5:47 Main segment"
+        notes = """0:00 Intro
+2:39 Short segment
+5:47 Main segment"""
         self.assertEqual(
             pod2m4b.timestamp_items(notes, 600),
             [(0, "Intro"), (159000, "Short segment"),
