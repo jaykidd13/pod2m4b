@@ -971,6 +971,111 @@ def main():
         # prevents alphabetical show grouping from overriding download time.
         queue = []
         show_episode_counts = {}
+        for show_index, sd in enumerate(source_dirs, 1):
+            if args.show and sd.name != args.show:
+                continue
+            print(f'SCANNING_SHOW [{show_index}/{len(source_dirs)}]: {sd.name}')
+            candidates = sorted(
+                (item for item in sd.iterdir()
+                 if item.is_file() and item.suffix.lower() in EXTS),
+                key=lambda item: item.name.casefold(),
+            )
+            print(f'SHOW_FILES: {len(candidates)} | {sd.name}')
+            for probe_index, p in enumerate(candidates, 1):
+                print(f'PROBING [{probe_index}/{len(candidates)}]: {p.name}')
+                try:
+                    download_stat = p.stat()
+                    info = probe(p)
+                    audio = [s for s in info.get('streams', [])
+                             if s.get('codec_type') == 'audio']
+                    if not audio:
+                        print(f'SKIP_NO_AUDIO: {p.name}')
+                        continue
+                    tags = tagmap(info)
+                    notes, links = extract_notes(tags)
+                    title = tags.get('title') or p.stem
+                    note_text = '\n\n'.join(
+                        f'[{k.upper()}]\n{v}' for k, v in notes)
+                    if links:
+                        note_text += '\n\n[LINKS]\n' + '\n'.join(links)
+                    dur = duration_ms(info)
+                    queue.append({
+                        'path': p, 'download_mtime_ns': download_stat.st_mtime_ns,
+                        'download_mtime': download_stat.st_mtime,
+                        'info': info, 'tags': tags,
+                        'title': title, 'notes': note_text,
+                        'duration_ms': dur,
+                        'subchapters': timestamp_items(note_text, dur / 1000),
+                        'show': sd.name,
+                    })
+                    show_episode_counts[sd.name] = (
+                        show_episode_counts.get(sd.name, 0) + 1)
+                except Exception as ex:
+                    probe_failed += 1
+                    print(f'SKIP_PROBE_ERROR: {p.name}: {ex}')
+        queue.sort(key=_pod2m4b_download_sort_key)
+        total = len(queue)
+        shows = len(show_episode_counts)
+        duplicate_stems = {}
+        for episode in queue:
+            key = (
+                episode['show'],
+                _pod2m4b_safe_stem(
+                    episode['title'] or episode['path'].stem
+                ).casefold(),
+            )
+            duplicate_stems[key] = duplicate_stems.get(key, 0) + 1
+        print(
+            f'DOWNLOAD_ORDER: newest-first | episodes={total} | '
+            f'shows={shows} | probe_failed={probe_failed}'
+        )
+        for index, episode in enumerate(queue, 1):
+            show = episode['show']
+            duplicate_key = (
+                show,
+                _pod2m4b_safe_stem(
+                    episode['title'] or episode['path'].stem
+                ).casefold(),
+            )
+            episode['output_stem'] = _pod2m4b_episode_output_stem(
+                episode['title'], episode['path'],
+                duplicate_stems[duplicate_key] > 1,
+            )
+            print(
+                f'QUEUE [{index}/{total}]: '
+                f'{dt.datetime.fromtimestamp(episode["download_mtime"]).astimezone().isoformat()} '
+                f'| {show} / {episode["title"]}'
+            )
+            try:
+                result = _pod2m4b_build_episode(
+                    args, show, episode, args.output / 'Podcast-Notes',
+                    include_show_html=(show_episode_counts[show] == 1),
+                    output_show=_pod2m4b_show_output_name(
+                        show,
+                        sanitized_show_counts[
+                            _pod2m4b_safe_stem(show).casefold()
+                        ] > 1,
+                    ),
+                )
+                if result == "built":
+                    built += 1
+                elif result == "skipped":
+                    skipped += 1
+                processed += 1
+            except Exception as ex:
+                print(
+                    f'FAILED: {show} / {episode["title"]}: {ex}',
+                    file=__import__('sys').stderr
+                )
+                failed += 1
+                processed += 1
+        print(
+            f'SUMMARY: shows={shows} built={built} skipped={skipped} '
+            f'failed={failed + probe_failed} processed={processed} '
+            f'probe_failed={probe_failed} remaining={probe_failed}'
+        )
+        return 1 if failed or probe_failed else 0
+
 
     finally:
         if lock is not None:
