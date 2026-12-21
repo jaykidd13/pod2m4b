@@ -35,7 +35,7 @@ not a timestamp
 """
         self.assertEqual(
             pod2m4b.timestamp_items(notes, 100),
-            [(1500, "Opening"), (62000, "Second section"), (0, "At zero")],
+            [(0, "At zero"), (1500, "Opening"), (62000, "Second section")],
         )
 
     def test_timestamp_items_parses_parenthesized_html_description_markers(self):
@@ -150,7 +150,8 @@ class RssNotesTests(unittest.TestCase):
 (1:06:30) College Football Playoff Picks"""
         chapters = pod2m4b.timestamp_items(notes, 4399.333)
         self.assertEqual(len(chapters), 10)
-        self.assertEqual(chapters[5], (2404000, "Kentucky vs. North Carolina"))
+        self.assertEqual(chapters[4], (2404000, "Kentucky vs. North Carolina"))
+        self.assertEqual(chapters[5], (2595000, "Kansas vs. Ohio State"))
         self.assertEqual(chapters[-1], (3990000, "College Football Playoff Picks"))
 
 
