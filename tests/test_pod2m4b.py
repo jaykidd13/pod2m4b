@@ -1061,8 +1061,6 @@ class LockAndOptionalNotesTests(unittest.TestCase):
 
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class DownloadOrderTests(unittest.TestCase):
@@ -1106,3 +1104,6 @@ class DownloadOrderTests(unittest.TestCase):
                 [(item["show"], item["path"].name) for item in queue],
                 [("Alpha", "same-a.mp3"), ("Zulu", "same-b.mp3")],
             )
+
+if __name__ == "__main__":
+    unittest.main()
