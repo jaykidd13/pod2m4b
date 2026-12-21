@@ -1,0 +1,49 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Download-first POD2M4B runner. Default: convert downloaded episodes.
+set +e
+umask 077
+STAMP="$(date +%Y%m%d-%H%M%S)"
+BASE="$HOME/.cache/pod2m4b"
+APP="$BASE/release-main"
+SRC="/sdcard/Android/media/com.bambuna.podcastaddict/podcast"
+OUT="/sdcard/Download/AUDIOS"
+LOG="$BASE/download-first-$STAMP.log"
+SUMMARY="$BASE/download-first-summary-$STAMP.txt"
+mkdir -p "$BASE" || exit 1
+exec > >(tee -a "$LOG") 2>&1
+RC=0
+MODE=CONVERT
+for arg in "$@"; do case "$arg" in --dry-run) MODE=DRY_RUN ;; *) echo "BLOCKED: unsupported option $arg"; exit 2 ;; esac; done
+finish() {
+  { echo "POD2M4B DOWNLOAD-FIRST RUN"; echo "MODE=$MODE"; echo "SOURCE=$SRC"; echo "OUTPUT=$OUT"; echo "LOG=$LOG"; echo "COMMAND_EXIT_CODE=$RC"; } > "$SUMMARY"
+  cat "$SUMMARY"
+  CLIPBOARD_STATUS=UNAVAILABLE
+  if command -v termux-clipboard-set >/dev/null 2>&1; then termux-clipboard-set < "$SUMMARY"; [ "$?" -eq 0 ] && CLIPBOARD_STATUS=COPIED || CLIPBOARD_STATUS=FAILED; fi
+  echo "COMMAND_EXIT_CODE=$RC"; echo "CLIPBOARD_STATUS=$CLIPBOARD_STATUS"; exit "$RC"
+}
+fail() { echo "BLOCKED: $1"; RC=1; finish; }
+echo "========== POD2M4B DOWNLOAD-FIRST =========="
+echo "OPML is not used. Subscriptions do not determine the queue."
+echo "Downloaded files determine the queue; newest download first."
+for c in gh git python ffmpeg ffprobe; do command -v "$c" >/dev/null 2>&1 || fail "Missing command: $c"; done
+gh auth status >/dev/null 2>&1 || fail "GitHub CLI is not authenticated."
+python -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)' || fail "Python 3.11+ required."
+[ -d "$SRC" ] || fail "Podcast Addict download folder is inaccessible: $SRC"
+if [ -d "$APP/.git" ]; then
+  ORIGIN="$(git -C "$APP" remote get-url origin 2>/dev/null)"
+  case "$ORIGIN" in *github.com/jaykidd13/pod2m4b*) ;; *) fail "Unexpected isolated checkout origin: $ORIGIN" ;; esac
+  [ -z "$(git -C "$APP" status --porcelain)" ] || fail "Isolated checkout is dirty; preserving it."
+  git -C "$APP" fetch origin main || fail "Git fetch failed."
+  git -C "$APP" switch main >/dev/null 2>&1 || git -C "$APP" switch -c main --track origin/main || fail "Cannot select main."
+  git -C "$APP" pull --ff-only origin main || fail "Fast-forward update failed."
+elif [ -e "$APP" ]; then fail "Isolated checkout path exists but is not a Git repository."
+else gh repo clone jaykidd13/pod2m4b "$APP" || fail "Repository clone failed."; fi
+echo "SOURCE_AUDIO_IS_READ_ONLY=YES"
+echo "EXISTING_M4B_OVERWRITE=DISABLED"
+echo "QUEUE_POLICY=LIBRARY_WIDE_NEWEST_DOWNLOAD_FIRST"
+echo "Starting production converter..."
+if [ "$MODE" = DRY_RUN ]; then python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --dry-run
+else python "$APP/pod2m4b" --source "$SRC" --output "$OUT"; fi
+RC=$?
+echo "CONVERTER_EXIT_CODE=$RC"
+finish

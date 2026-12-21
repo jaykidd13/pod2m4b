@@ -34,22 +34,30 @@ authorization to apply notes. The batch converter performs its own exact-title
 feed scan and actual-duration timestamp validation before writing any M4B.
 
 
-## One-command Termux recovery intake (read-only)
+## Download-first Termux runner (primary workflow)
 
-After authenticating the GitHub CLI in Termux and granting storage access, run:
+After authenticating GitHub CLI in Termux and granting storage access, run:
 
 ```sh
-gh api repos/jaykidd13/pod2m4b/contents/termux_recovery_preflight.sh --jq .content | base64 -d | bash
+gh api repos/jaykidd13/pod2m4b/contents/termux_download_first.sh --jq .content | base64 -d | bash
 ```
 
-The runner updates an isolated checkout under `~/.cache/pod2m4b/release-main`
-without touching an existing worktree or install. It audits the Podcast Addict
-source library, discovers RSS candidates, compares exact normalized show names
-against the known Podcast Addict OPML exports, and previews up to five exact
-OPML matches against audited episode durations. It then runs the batch RSS
-preflight only. It never passes `--apply` or `--force`; no media, M4B, or
-sidecar is changed. Full logs and JSON reports remain under
-`~/.cache/pod2m4b`, and a compact summary is copied to the Termux clipboard.
+This runs the production converter against the downloaded Podcast Addict audio
+folder. **Downloaded files—not OPML subscriptions—define the queue.** The
+converter processes the library in one newest-download-first order. RSS is not
+required for conversion; local embedded notes and chapter markers are used
+whenever present. Missing RSS notes do not block an otherwise convertible
+episode.
+
+The default invocation performs conversion. Existing M4Bs are not overwritten,
+source downloads are read-only, and outputs go through the production
+converter's media/chapter validation. To preview without writing M4Bs, append
+`--dry-run` to the command. Logs and a compact clipboard summary are saved
+under `~/.cache/pod2m4b`.
+
+OPML is optional reference material only. It is not read by this runner, does
+not filter downloads, and never determines processing priority. RSS discovery
+and exact episode matching remain supplemental show-notes recovery features.
 
 ## Runtime
 
