@@ -42,6 +42,36 @@ class BatchRecoveryTests(unittest.TestCase):
             self.assertTrue(plan["read_only"])
             self.assertFalse(plan["applied"])
 
+    def test_preview_selects_only_exact_name_candidate_feed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "preview.json"
+            path.write_text(json.dumps({"shows": [{
+                "show": "Example Show",
+                "candidate_previews": [
+                    {"podcast_title": "Example Show", "feed_url": "https://example.test/feed",
+                     "complete": True, "matched": [{"episode_title": "Episode"}]},
+                    {"podcast_title": "Example Show Fan Podcast", "feed_url": "https://fan.test/feed",
+                     "complete": True, "matched": [{"episode_title": "Episode"}]},
+                ],
+            }]}), encoding="utf-8")
+            self.assertEqual(batch.feeds_from_preview(path),
+                             {"Example Show": "https://example.test/feed"})
+
+    def test_preview_rejects_multiple_exact_name_feeds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "preview.json"
+            path.write_text(json.dumps({"shows": [{
+                "show": "Example Show",
+                "candidate_previews": [
+                    {"podcast_title": "Example Show", "feed_url": "https://one.test/feed",
+                     "complete": True, "matched": [{"episode_title": "Episode"}]},
+                    {"podcast_title": "Example Show", "feed_url": "https://two.test/feed",
+                     "complete": True, "matched": [{"episode_title": "Episode"}]},
+                ],
+            }]}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "multiple exact-name"):
+                batch.feeds_from_preview(path)
+
     def test_incomplete_feed_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
