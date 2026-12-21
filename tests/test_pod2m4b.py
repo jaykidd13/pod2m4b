@@ -79,6 +79,28 @@ not a timestamp
         )
 
 
+    def test_timestamp_items_ignores_backwards_chapter_marker(self):
+        notes = """(0:00) Intro
+(1:43) Spoilers ahead
+(5:47) Main reaction
+(2:17:25) Midnight Meter
+(2:39) Outro"""
+        self.assertEqual(
+            pod2m4b.timestamp_items(notes, 9984.888),
+            [(0, "Intro"), (103000, "Spoilers ahead"),
+             (347000, "Main reaction"), (8245000, "Midnight Meter")],
+        )
+
+    def test_timestamp_items_keeps_valid_mm_ss_chronology(self):
+        notes = """0:00 Intro
+2:39 Short segment
+5:47 Main segment"""
+        self.assertEqual(
+            pod2m4b.timestamp_items(notes, 600),
+            [(0, "Intro"), (159000, "Short segment"),
+             (347000, "Main segment")],
+        )
+
 class MetadataTests(unittest.TestCase):
     def test_extract_notes_and_links_deduplicates_values(self):
         notes, links = pod2m4b.extract_notes({

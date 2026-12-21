@@ -295,8 +295,16 @@ def _pod2m4b_note_text(note_text):
 
 
 def timestamp_items(note_text,duration):
+    """Extract chapter markers, ignoring duplicate and backwards timestamps.
+
+    Show-note timestamps are published in playback order. A malformed marker
+    such as an outro at 2:39 after a segment at 2:17:25 must not be sorted
+    into the beginning of the audiobook.
+    """
     note_text = _pod2m4b_note_text(note_text)
     found=[]
+    seen=set()
+    last_ms=-1
     for line in note_text.splitlines():
         m=TS_RE.match(line)
         if not m or not m.group('label'):
@@ -305,17 +313,17 @@ def timestamp_items(note_text,duration):
             sec=ts_seconds(m.group('t'))
         except (ValueError,IndexError):
             continue
-        if 0 <= sec < duration-0.25:
-            label=m.group('label').strip()
-            if label:
-                found.append((round(sec*1000),label))
-    unique=[]
-    seen=set()
-    for ms,label in found:
-        if ms not in seen:
-            unique.append((ms,label))
+        if not 0 <= sec < duration-0.25:
+            continue
+        ms=round(sec*1000)
+        if ms in seen or (ms != 0 and ms < last_ms):
+            continue
+        label=m.group('label').strip()
+        if label:
+            found.append((ms,label))
             seen.add(ms)
-    return unique
+            last_ms=ms
+    return found
 
 def esc(value):
     return (str(value).replace('\\','\\\\').replace('=','\\=')
