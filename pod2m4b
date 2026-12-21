@@ -331,7 +331,7 @@ def timestamp_items(note_text,duration):
     return sorted(found, key=lambda item: item[0])
 
 def esc(value):
-    return (str(value).replace('\\','\\').replace('=','\\=')
+    return (str(value).replace('\\','\\\\').replace('=','\\=')
             .replace(';','\\;').replace('#','\\#')
             .replace('\r',' ').replace('\n',' '))
 
@@ -706,17 +706,17 @@ def _pod2m4b_fetch_rss_notes(feed_url, item_title, timeout=20, max_bytes=8 * 102
         import html
         raw = payload.decode("utf-8", errors="replace")
         item_nodes = []
-        blocks = re.findall(r"<item\\b[^>]*>(.*?)</item\\s*>", raw, flags=re.I | re.S)
+        blocks = re.findall(r"<item\b[^>]*>(.*?)</item\s*>", raw, flags=re.I | re.S)
         for block in blocks:
             fields = {}
             for tag in ("title", "encoded", "description", "summary", "content"):
                 match = re.search(
-                    r"<(?:[\\w.-]+:)?" + tag + r"\\b[^>]*>(.*?)</(?:[\\w.-]+:)?" + tag + r"\\s*>",
+                    r"<(?:[\w.-]+:)?" + tag + r"\b[^>]*>(.*?)</(?:[\w.-]+:)?" + tag + r"\s*>",
                     block, flags=re.I | re.S,
                 )
                 if match:
                     value = match.group(1).strip()
-                    value = re.sub(r"^<!\\[CDATA\\[|\\]\\]>$", "", value, flags=re.S).strip()
+                    value = re.sub(r"^<!\[CDATA\[|\]\]>$", "", value, flags=re.S).strip()
                     fields[tag] = html.unescape(value)
             if fields:
                 item_nodes.append(fields)
@@ -1165,7 +1165,8 @@ def main():
             print(f'SCANNING_SHOW [{show_index}/{len(source_dirs)}]: {sd.name}')
             candidates = sorted(
                 (item for item in sd.iterdir()
-                 if item.is_file() and item.suffix.lower() in EXTS),
+                 if item.is_file() and item.suffix.lower() in EXTS
+                 and (not args.episode_source or item.resolve() == target)),
                 key=lambda item: item.name.casefold(),
             )
             print(f'SHOW_FILES: {len(candidates)} | {sd.name}')
