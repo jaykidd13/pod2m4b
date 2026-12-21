@@ -7,6 +7,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 LOADER = importlib.machinery.SourceFileLoader("pod2m4b_under_test", str(ROOT / "pod2m4b"))
 SPEC = importlib.util.spec_from_loader(LOADER.name, LOADER)
 POD2M4B = importlib.util.module_from_spec(SPEC)
+import sys
+sys.modules[LOADER.name] = POD2M4B
 LOADER.exec_module(POD2M4B)
 
 
