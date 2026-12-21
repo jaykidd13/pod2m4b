@@ -1299,6 +1299,125 @@ def _pod2m4b_rss_discovery_from_audit(report_path, limit=10):
     return result
 
 
+def _pod2m4b_preview_rss_matches(feed_url, episode_titles, timeout=20,
+                                 max_bytes=8 * 1024 * 1024, chunk_size=64 * 1024):
+    """Read one complete bounded feed and report exact title matches only."""
+    from urllib.parse import urlparse
+    parsed = urlparse(str(feed_url))
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise RuntimeError("RSS feed URL must be an absolute HTTP(S) URL")
+    wanted = {}
+    for title in episode_titles:
+        original = str(title or "").strip()
+        normalized = " ".join(original.split()).casefold()
+        if normalized:
+            wanted.setdefault(normalized, []).append(original)
+    if not wanted:
+        return {"matched": [], "unmatched": [], "ambiguous": [], "complete": True}
+    parser = ET.XMLPullParser(events=("end",))
+    found = {key: [] for key in wanted}
+    bytes_read = 0
+    parse_error = None
+    request = urllib.request.Request(feed_url, headers={
+        "User-Agent": "pod2m4b/1.0 (+https://github.com/jaykidd13/pod2m4b)"
+    })
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        while bytes_read < max_bytes:
+            chunk = response.read(min(chunk_size, max_bytes - bytes_read))
+            if not chunk:
+                break
+            bytes_read += len(chunk)
+            try:
+                parser.feed(chunk)
+                for _event, element in parser.read_events():
+                    if element.tag.rsplit("}", 1)[-1].split(":")[-1].casefold() in ("item", "entry"):
+                        fields = {}
+                        for child in element:
+                            name = child.tag.rsplit("}", 1)[-1].split(":")[-1].casefold()
+                            value = "".join(child.itertext()).strip()
+                            if value and name not in fields:
+                                fields[name] = value
+                        normalized = " ".join(fields.get("title", "").split()).casefold()
+                        if normalized in found:
+                            found[normalized].append({
+                                "title": fields.get("title", ""),
+                                "has_notes": bool(next((fields[k].strip() for k in
+                                    ("encoded", "description", "summary", "content")
+                                    if fields.get(k, "").strip()), "")),
+                            })
+                        element.clear()
+            except ET.ParseError as exc:
+                parse_error = exc
+                break
+    if bytes_read >= max_bytes:
+        raise RuntimeError(f"RSS feed exceeded {max_bytes} byte preview safety limit; no matches certified")
+    try:
+        parser.close()
+    except ET.ParseError as exc:
+        parse_error = parse_error or exc
+    if parse_error:
+        raise RuntimeError(f"RSS XML invalid; exact-match preview incomplete: {parse_error}") from parse_error
+    matched, ambiguous, unmatched = [], [], []
+    for key, originals in wanted.items():
+        items = found[key]
+        if len(originals) > 1:
+            ambiguous.append({"episode_title": originals[0],
+                              "source_occurrences": len(originals),
+                              "match_count": len(items),
+                              "reason": "duplicate_episode_titles_in_source_audit"})
+        elif len(items) > 1:
+            ambiguous.append({"episode_title": originals[0], "match_count": len(items),
+                              "reason": "duplicate_exact_titles_in_feed"})
+        elif len(items) == 1:
+            matched.append({"episode_title": originals[0], **items[0]})
+        else:
+            unmatched.append(originals[0])
+    return {"matched": matched, "unmatched": unmatched, "ambiguous": ambiguous,
+            "complete": True, "bytes_read": bytes_read}
+
+
+def _pod2m4b_rss_match_preview_from_audit(report_path, show_limit=2,
+                                          candidate_limit=2, timeout=20):
+    """Discover feeds and preview exact title matches; never applies notes."""
+    report = json.loads(Path(report_path).read_text(encoding="utf-8"))
+    if not isinstance(report, dict) or not isinstance(report.get("episodes"), list):
+        raise RuntimeError("audit report must contain an episodes array")
+    if not 1 <= show_limit <= 10 or not 1 <= candidate_limit <= 5:
+        raise RuntimeError("show and candidate limits must be 1-10 and 1-5")
+    missing = {}
+    for episode in report["episodes"]:
+        if episode.get("status") == "NO_SHOW_NOTES":
+            show = str(episode.get("show") or "").strip()
+            title = str(episode.get("title") or "").strip()
+            if show and title:
+                missing.setdefault(show, []).append(title)
+    ranked = sorted(missing, key=lambda name: (-len(missing[name]), name.casefold()))[:show_limit]
+    discovery = _pod2m4b_discover_rss_feeds(ranked, limit=show_limit, timeout=min(timeout, 15))
+    output = []
+    for show in discovery["shows"]:
+        row = {"show": show["show"], "missing_episode_count": len(missing[show["show"]]),
+               "candidate_previews": []}
+        for candidate in show.get("candidates", [])[:candidate_limit]:
+            preview = {"podcast_title": candidate.get("podcast_title", ""),
+                       "feed_url": candidate["feed_url"]}
+            try:
+                preview.update(_pod2m4b_preview_rss_matches(
+                    candidate["feed_url"], missing[show["show"]], timeout=timeout))
+                preview["status"] = (
+                    "EXACT_TITLE_MATCH_REQUIRES_HUMAN_REVIEW"
+                    if any(item["has_notes"] for item in preview["matched"])
+                    else "EXACT_TITLE_MATCH_WITHOUT_NOTES"
+                    if preview["matched"] else "NO_EXACT_TITLE_MATCH"
+                )
+            except Exception as exc:
+                preview.update({"status": "PREVIEW_ERROR", "error": str(exc)})
+            row["candidate_previews"].append(preview)
+        output.append(row)
+    return {"preview_version": 1, "read_only": True,
+            "warning": "Exact title matches are evidence for manual review only. No notes are applied and no media is changed.",
+            "shows": output}
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--dry-run',action='store_true')
@@ -1306,6 +1425,9 @@ def main():
     ap.add_argument('--audit-json', action='store_true', help='emit machine-readable JSON audit report')
     ap.add_argument('--discover-rss-from-audit', type=Path, help='read an audit JSON and discover candidate podcast RSS feeds; no media changes')
     ap.add_argument('--rss-discovery-limit', type=int, default=10, help='maximum number of shows to search (1-50; default 10)')
+    ap.add_argument('--preview-rss-matches-from-audit', type=Path, help='read-only exact episode-title match preview from candidate feeds')
+    ap.add_argument('--rss-preview-shows', type=int, default=2, help='number of highest-priority shows to preview (1-10; default 2)')
+    ap.add_argument('--rss-preview-candidates', type=int, default=2, help='candidate feeds per show (1-5; default 2)')
     ap.add_argument('--force',action='store_true')
     ap.add_argument('--no-txt', action='store_true', help='do not write companion episode TXT files')
     ap.add_argument('--show',help='process only this exact show-folder name')
@@ -1323,6 +1445,12 @@ def main():
     args=ap.parse_args()
     if args.discover_rss_from_audit:
         result = _pod2m4b_rss_discovery_from_audit(args.discover_rss_from_audit, args.rss_discovery_limit)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    if args.preview_rss_matches_from_audit:
+        result = _pod2m4b_rss_match_preview_from_audit(
+            args.preview_rss_matches_from_audit, args.rss_preview_shows,
+            args.rss_preview_candidates)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     if args.audit or args.audit_json:

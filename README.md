@@ -6,11 +6,12 @@ from Podcast Addict downloads.
 ## Release status
 
 The current `main` branch includes bounded streaming RSS show-notes lookup,
-a read-only source-library audit, and date-first filenames for new M4B outputs.
-The GitHub Actions regression matrix has passed for the RSS change, audit, and
-filename change on Python 3.11, 3.12, and 3.13 before merge. Post-merge
-verification is still in progress. The Termux executable has **not** yet been
-updated to this latest source; do not treat the GitHub merge as a device install.
+read-only source-library audit, date-first filenames, and read-only candidate
+RSS feed discovery from audit reports. The regression matrix passed on Python
+3.11, 3.12, and 3.13 for the merged discovery change. A separate pull request
+adds exact episode-title match preview; it remains subject to CI and review.
+The Termux executable has **not** yet been updated to the latest source; do not
+treat a GitHub merge as a device install.
 
 
 ## Runtime
@@ -151,6 +152,24 @@ warnings, and a per-episode status: `READY`, `NEEDS_REVIEW`,
 report. An invalid source produces a nonzero exit status. The audit scans
 supported audio files one folder below the configured source directory and
 does not write to the source or output library.
+
+## Read-only RSS recovery preview
+
+After creating an audit JSON report, discover candidate feeds and compare exact
+episode titles without changing any audio or metadata:
+
+```sh
+python pod2m4b --preview-rss-matches-from-audit /path/to/audit.json \
+  --rss-preview-shows 2 --rss-preview-candidates 2
+```
+
+The preview checks the highest-priority shows first. It scans each candidate
+feed once with a byte ceiling, requires a complete valid feed, and reports
+unique exact-title matches, unmatched titles, and duplicate-title ambiguities.
+A title match is only evidence for manual review; no show notes are applied.
+Candidate feed identity and episode suitability still require human verification.
+Feeds that are malformed, too large, or unavailable are reported as preview
+errors rather than treated as matches.
 
 ## Exact RSS show-notes recovery
 
