@@ -380,13 +380,6 @@ def resolve_publication_date(*, tags, title, show):
                 continue
 
     # Source 4: Podcast Index (only when user has configured free API credentials).
-    # Apple search may discover the official feed; it is not itself date evidence.
-    try:
-        apple_feed = _apple_feed_for_show(show)
-        if apple_feed and apple_feed not in feed_urls:
-            feed_urls.append(apple_feed)
-    except Exception:
-        apple_feed = ""
     for feed in feed_urls:
         try:
             found = _podcast_index_date(
@@ -422,7 +415,7 @@ def resolve_publication_date(*, tags, title, show):
 
     # Apple's show search is discovery only; its feed is then checked as RSS.
     try:
-        feed = apple_feed or _apple_feed_for_show(show)
+        feed = _apple_feed_for_show(show)
         if feed:
             found = _rss_date_for_exact_title(
                 feed, title, guid=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_guid", "episode_guid", "guid") if tags.get(k)), ""),
