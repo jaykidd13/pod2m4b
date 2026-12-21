@@ -419,6 +419,54 @@ def timestamp_items(note_text,duration):
             last_ms=max(last_ms, ms)
     return sorted(found, key=lambda item: item[0])
 
+def _pod2m4b_embedded_chapter_items(info, duration):
+    """Read existing source chapters without inventing titles or boundaries."""
+    items = []
+    for chapter in (info or {}).get("chapters", []):
+        try:
+            start = float(chapter.get("start_time"))
+            ms = round(start * 1000)
+            title = str(chapter.get("tags", {}).get("title", "")).strip()
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if title and 0 <= start < duration - 0.25:
+            items.append((ms, title))
+    return items
+
+
+def _pod2m4b_split_timestamped_notes(note_text, duration):
+    """Move accepted timestamped note lines to chapters; retain descriptive text."""
+    plain = _pod2m4b_note_text(str(note_text or ""))
+    chapter_items = timestamp_items(plain, duration)
+    accepted_starts = {start for start, _title in chapter_items}
+    remaining = []
+    for line in plain.splitlines():
+        match = TS_RE.match(line)
+        if match and match.group("label") and accepted_starts:
+            try:
+                start = round(ts_seconds(match.group("t")) * 1000)
+            except (ValueError, IndexError):
+                start = None
+            if start in accepted_starts:
+                continue
+        remaining.append(line)
+
+    # Remove internal section labels whose only contents were timestamped
+    # entries. Keep headings whenever descriptive text or links remain.
+    cleaned = []
+    for index, line in enumerate(remaining):
+        if re.fullmatch(r"\s*\[[A-Z][A-Z _-]*\]\s*", line):
+            next_content = next(
+                (item.strip() for item in remaining[index + 1:] if item.strip()),
+                "",
+            )
+            if not next_content or re.fullmatch(
+                r"\[[A-Z][A-Z _-]*\]", next_content
+            ):
+                continue
+        cleaned.append(line)
+    return chapter_items, "\n".join(cleaned).strip()
+
 def esc(value):
     return (str(value).replace('\\','\\\\').replace('=','\\=')
             .replace(';','\\;').replace('#','\\#')
@@ -608,10 +656,20 @@ def _pod2m4b_single(args):
         note_text = "\n\n".join(f"[{k.upper()}]\n{v}" for k, v in notes)
         if links:
             note_text += "\n\n[LINKS]\n" + "\n".join(links)
+        note_chapters, note_text = _pod2m4b_split_timestamped_notes(
+            note_text, duration / 1000
+        )
+        embedded_chapters = _pod2m4b_embedded_chapter_items(
+            info, duration / 1000
+        )
+        chapters_by_start = {start: label for start, label in embedded_chapters}
+        for start, label in note_chapters:
+            chapters_by_start.setdefault(start, label)
 
         episode = {
             "path": source, "title": title, "duration_ms": duration,
-            "subchapters": timestamp_items(note_text, duration / 1000)
+            "subchapters": sorted(chapters_by_start.items()),
+            "info": info,
         }
         global_tags = {
             key: value for key, value in tags.items()
@@ -1130,17 +1188,23 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
         note_blob += "\n\n[HTML LINKS]\n" + "\n".join(all_links)
 
     note_blob = _pod2m4b_dedupe_repeated_note_blocks(note_blob)
-    items = timestamp_items(note_blob, episode["duration_ms"] / 1000)
+    note_items, note_blob = _pod2m4b_split_timestamped_notes(
+        note_blob, episode["duration_ms"] / 1000
+    )
+    embedded_items = _pod2m4b_embedded_chapter_items(
+        episode.get("info"), episode["duration_ms"] / 1000
+    )
+    # Preserve source-embedded chapter titles at matching starts; timestamped
+    # notes fill gaps. Explicit sidecars remain the highest-precedence source.
+    by_start = {start: title for start, title in embedded_items}
+    for start, title in note_items:
+        by_start.setdefault(start, title)
+    chapter_marker_count = len(note_items)
     if sidecar.is_file():
         parsed = _pod2m4b_read_sidecar(sidecar, episode["duration_ms"])
-        items.extend((start, title) for start, _end, title in parsed)
-    # Explicit sidecar and note timestamps are both retained; exact-start duplicates
-    # prefer the explicit sidecar title because it is appended last.
-    by_start = {}
-    for start, title in items:
-        by_start[start] = title
+        for start, _end, title in parsed:
+            by_start[start] = title
     subchapters = sorted(by_start.items())
-    chapter_marker_count = len(subchapters)
     chapter_title = episode["title"]
     if subchapters and subchapters[0][0] == 0:
         # A sidecar may intentionally name the opening chapter at zero.
