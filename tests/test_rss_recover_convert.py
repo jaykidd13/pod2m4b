@@ -27,7 +27,8 @@ class BatchRecoveryTests(unittest.TestCase):
             feed = {"complete": True, "matched": [
                 {"episode_title": "Good", "has_notes": True,
                  "publication_date": "2024-05-06"},
-                {"episode_title": "No notes", "has_notes": False},
+                {"episode_title": "No notes", "has_notes": False,
+                 "publication_date": "2024-05-07"},
             ], "ambiguous": [{"episode_title": "Ambiguous",
                               "reason": "duplicate_exact_titles_in_feed"}]}
             with patch.object(batch.pod2m4b, "_pod2m4b_preview_rss_matches",
