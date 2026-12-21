@@ -72,6 +72,9 @@ def build_plan(audit_path: Path, feeds: dict[str, str], timeout: int = 20) -> di
                 item.update(status="AMBIGUOUS", reason=ambiguous[title].get("reason", "ambiguous exact title"))
             elif not match:
                 item.update(status="UNMATCHED", reason="no unique exact RSS title match")
+            elif not match.get("publication_date"):
+                item.update(status="HOLD_UNVERIFIED_RSS_DATE",
+                            reason="exact RSS item has no complete publication date")
             elif not (match.get("has_notes") or match.get("has_chapters")):
                 item.update(status="MATCH_WITHOUT_NOTES_OR_CHAPTERS",
                             reason="exact RSS item contains neither readable notes nor Podcasting 2.0 chapter JSON")
@@ -89,7 +92,7 @@ def build_plan(audit_path: Path, feeds: dict[str, str], timeout: int = 20) -> di
         "read_only": True,
         "applied": False,
         "counts": {status: sum(row["status"] == status for row in plan)
-                   for status in ("READY", "AMBIGUOUS", "UNMATCHED", "MATCH_WITHOUT_NOTES_OR_CHAPTERS", "INVALID_AUDIT_ROW")},
+                   for status in ("READY", "AMBIGUOUS", "UNMATCHED", "HOLD_UNVERIFIED_RSS_DATE", "MATCH_WITHOUT_NOTES_OR_CHAPTERS", "INVALID_AUDIT_ROW")},
         "episodes": plan,
         "skipped_shows": skipped,
     }
