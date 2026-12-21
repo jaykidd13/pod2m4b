@@ -8,9 +8,9 @@ from Podcast Addict downloads.
 The current `main` branch includes bounded streaming RSS show-notes lookup,
 read-only source-library audit and feed discovery, exact-title RSS matching,
 duration-checked chapter preview, and a resumable batch RSS-to-M4B recovery
-workflow. The merged regression suite has passed on Python 3.11, 3.12, and
-3.13. Python 3.14 is now included in CI because current Termux installations
-may use it; its result must pass before claiming 3.14 compatibility.
+workflow, including Podcasting 2.0 chapter JSON recovery for an explicitly
+selected episode with a unique exact RSS title match. The merged regression
+suite has passed on Python 3.11, 3.12, 3.13, and 3.14.
 The Termux executable has **not** yet been updated to the latest source; do not
 treat a GitHub merge as a device install.
 
@@ -196,11 +196,16 @@ New M4B outputs use:
 YYYY-MM-DD - Podcast Name - Episode Title.m4b
 ```
 
-The date comes from embedded publication-date metadata. If no usable embedded
-date exists, the filename uses `Unknown Date`; the download file's modification
-time is not substituted. Names are sanitized and length-limited. Duplicate
-episode titles retain a source-filename suffix. This applies only to new
-conversions: existing M4B files are not renamed by the converter.
+The date prefix represents the download date: an explicit date in the
+Podcast Addict download filename is preferred; otherwise the source file's
+modification time is converted through the authoritative `America/Detroit`
+clock. This filesystem timestamp is the available local download-time proxy
+and can reflect copy/restore time if a file was moved. Publication date remains
+separate metadata and is included only when verified from embedded tags or RSS;
+it is never replaced with today's date or a fabricated date. Names are
+sanitized and length-limited. Duplicate episode titles receive a short stable
+hash of the source path. This applies only to new conversions: existing M4B
+files are not renamed by the converter.
 
 ## Read-only library audit
 
@@ -295,9 +300,11 @@ M4Bs are therefore never replaced. The converter re-fetches the exact RSS item,
 probes the actual source duration, parses timestamps against that duration,
 writes chapters into the M4B, validates the muxed chapter boundaries and full
 audio decode, and writes a companion TXT only when one does not already exist.
-Publication-date tags and date-first filenames continue through the normal
-conversion path. Failed or ambiguous episodes are not converted, and source
-audio is never modified.
+Verified publication-date tags and download-date filenames continue through
+the normal conversion path. When an exact RSS item provides Podcasting 2.0
+chapter JSON, the selected episode's chapter markers can also be recovered
+through the same duration-checked chapter pipeline. Failed or ambiguous
+episodes are not converted, and source audio is never modified.
 
 ```sh
 python rss_recover_convert.py --help
