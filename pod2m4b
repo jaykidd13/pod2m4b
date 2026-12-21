@@ -720,7 +720,9 @@ def _pod2m4b_episode_title(tags, source_path):
     tagged = str(tags.get("title", "")).strip()
     if (not tagged or tagged.casefold().startswith("default_mp3_")
             or tagged == Path(source_path).stem
-            or re.match(r"^\\d+_20\\d{2}-\\d{2}-\\d{2}", tagged)):
+            or (tagged.split("_", 1)[0].isdigit() and len(tagged.split("_", 1)) > 1
+                and tagged.split("_", 1)[1][:4].isdigit()
+                and tagged.split("_", 1)[1][4:5] == "-")):
         return filename_title
     return tagged
 
