@@ -257,6 +257,19 @@ def _pod2m4b_existing_output_valid(path, expected_chapters, expected_duration_ms
 def duration_ms(info):
     return round(float(info['format']['duration'])*1000)
 
+
+def _pod2m4b_validate_embedded_notes(info, note_text):
+    """Confirm available show notes survived the M4B metadata mux."""
+    expected = " ".join(str(note_text or "").split())
+    if not expected:
+        return
+    tags = tagmap(info)
+    for key in ("description", "comment"):
+        actual = " ".join(str(tags.get(key, "")).split())
+        if actual == expected:
+            return
+    raise RuntimeError("M4B validation failed: show notes are missing from description/comment metadata")
+
 def tagmap(info):
     out = {}
     sources = [info.get('format',{}).get('tags',{})]
@@ -653,6 +666,7 @@ def _pod2m4b_single(args):
                 f"duration={actual_ms}ms expected={duration}ms"
             )
         _pod2m4b_validate_chapters(check.get("chapters", []), chapters)
+        _pod2m4b_validate_embedded_notes(check, note_text)
 
         decode = subprocess.run(
             ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error",
@@ -1182,6 +1196,7 @@ def _pod2m4b_build_episode(
     meta, chapters, total_ms, note_blob, sub_count = _pod2m4b_episode_meta(
         episode, html_paths, sidecar
     )
+    embedded_note_text = note_blob
     write_txt = not no_txt and bool(note_blob.strip())
     note_blob = (
         f"{show}\n{episode['title']}\n"
@@ -1267,6 +1282,7 @@ def _pod2m4b_build_episode(
                 f"duration={actual_ms}ms expected={total_ms}ms"
             )
         _pod2m4b_validate_chapters(check.get("chapters", []), chapters)
+        _pod2m4b_validate_embedded_notes(check, embedded_note_text)
 
         decode = subprocess.run(
             ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error",
