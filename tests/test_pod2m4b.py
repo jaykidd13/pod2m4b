@@ -120,6 +120,21 @@ class RssNotesTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "required"):
             pod2m4b._pod2m4b_fetch_rss_notes("https://example.test/feed.xml", "")
 
+    def test_rss_recovers_complete_item_when_trailing_cdata_is_malformed(self):
+        payload = b"""<rss><channel>
+          <item><title>Exact episode</title><description><![CDATA[(0:00) Intro
+(1:30) Main]]></description></item>
+          <item><title>Broken trailing episode</title><description><![CDATA[unfinished"""
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_args): return False
+            def read(self, _limit): return payload
+        with patch.object(pod2m4b.urllib.request, "urlopen", return_value=Response()):
+            notes = pod2m4b._pod2m4b_fetch_rss_notes(
+                "https://example.test/feed.xml", "Exact episode"
+            )
+        self.assertIn("(1:30) Main", notes)
+
 
 
     def test_timestamp_items_recovers_small_local_inversion_but_rejects_bad_outro(self):
