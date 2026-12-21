@@ -1853,7 +1853,8 @@ def main():
             duplicate_stems[key] = duplicate_stems.get(key, 0) + 1
         print(
             f'DOWNLOAD_ORDER: newest-first | episodes={total} | '
-            f'shows={shows} | probe_failed={probe_failed}'
+            f'shows={shows} | probe_failed={probe_failed} '
+            f'available={available_candidates} deferred={deferred_candidates}'
         )
         for index, episode in enumerate(queue, 1):
             show = episode['show']
