@@ -1336,7 +1336,8 @@ class ReadOnlyAuditTests(unittest.TestCase):
             with patch.object(pod2m4b, "probe", return_value=info), redirect_stdout(log):
                 result = pod2m4b._pod2m4b_audit(args)
             self.assertEqual(result, 0)
-            self.assertIn("READY", log.getvalue())
+            self.assertIn("NO_SHOW_NOTES", log.getvalue())
+            self.assertIn("chapters=1", log.getvalue())
             self.assertFalse(output.exists())
             self.assertEqual(episode.read_bytes(), b"unchanged")
 
