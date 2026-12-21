@@ -894,6 +894,17 @@ def _pod2m4b_build_episode(
         shutil.rmtree(work, ignore_errors=True)
 
 
+def _pod2m4b_download_sort_key(episode):
+    """Sort downloaded episodes newest-first using source file mtime."""
+    stat = episode["path"].stat()
+    return (
+        -stat.st_mtime_ns,
+        episode.get("show", "").casefold(),
+        episode["path"].name.casefold(),
+        str(episode["path"]).casefold(),
+    )
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--dry-run',action='store_true')
@@ -934,6 +945,85 @@ def main():
         key = _pod2m4b_safe_stem(source_dir.name).casefold()
         sanitized_show_counts[key] = sanitized_show_counts.get(key, 0) + 1
     try:
+        if not args.combine_show:
+            # Probe every show first, then build one library-wide queue.  This
+            # prevents alphabetical show grouping from overriding download time.
+            queue = []
+            show_episode_counts = {}
+            for sd in source_dirs:
+                if args.show and sd.name != args.show:
+                    continue
+                for p in sd.iterdir():
+                    if not p.is_file() or p.suffix.lower() not in EXTS:
+                        continue
+                    try:
+                        info = probe(p)
+                        audio = [s for s in info.get('streams', [])
+                                 if s.get('codec_type') == 'audio']
+                        if not audio:
+                            print(f'SKIP_NO_AUDIO: {p.name}')
+                            continue
+                        tags = tagmap(info)
+                        notes, links = extract_notes(tags)
+                        title = tags.get('title') or p.stem
+                        note_text = '\n\n'.join(
+                            f'[{k.upper()}]\n{v}' for k, v in notes)
+                        if links:
+                            note_text += '\n\n[LINKS]\n' + '\n'.join(links)
+                        dur = duration_ms(info)
+                        queue.append({
+                            'path': p, 'info': info, 'tags': tags,
+                            'title': title, 'notes': note_text,
+                            'duration_ms': dur,
+                            'subchapters': timestamp_items(note_text, dur / 1000),
+                            'show': sd.name,
+                        })
+                        show_episode_counts[sd.name] = (
+                            show_episode_counts.get(sd.name, 0) + 1)
+                    except Exception as ex:
+                        print(f'SKIP_PROBE_ERROR: {p.name}: {ex}')
+            queue.sort(key=_pod2m4b_download_sort_key)
+            total = len(queue)
+            shows = len(show_episode_counts)
+            print(f'DOWNLOAD_ORDER: newest-first | episodes={total} | shows={shows}')
+            for index, episode in enumerate(queue, 1):
+                show = episode['show']
+                episode['output_stem'] = _pod2m4b_episode_output_stem(
+                    episode['title'], episode['path'], False)
+                print(
+                    f'QUEUE [{index}/{total}]: '
+                    f'{dt.datetime.fromtimestamp(episode["path"].stat().st_mtime).astimezone().isoformat()} '
+                    f'| {show} / {episode["title"]}'
+                )
+                try:
+                    result = _pod2m4b_build_episode(
+                        args, show, episode, args.output / 'Podcast-Notes',
+                        include_show_html=(show_episode_counts[show] == 1),
+                        output_show=_pod2m4b_show_output_name(
+                            show,
+                            sanitized_show_counts[
+                                _pod2m4b_safe_stem(show).casefold()
+                            ] > 1,
+                        ),
+                    )
+                    if result == "built":
+                        built += 1
+                    elif result == "skipped":
+                        skipped += 1
+                    processed += 1
+                except Exception as ex:
+                    print(
+                        f'FAILED: {show} / {episode["title"]}: {ex}',
+                        file=__import__('sys').stderr
+                    )
+                    failed += 1
+                    processed += 1
+            print(
+                f'SUMMARY: shows={shows} built={built} skipped={skipped} '
+                f'failed={failed} processed={processed} remaining=0'
+            )
+            return 1 if failed else 0
+
         for sd in source_dirs:
             if args.show and sd.name != args.show:
                 continue
