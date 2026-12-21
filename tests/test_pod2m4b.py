@@ -786,6 +786,7 @@ class MultiShowPipelineTests(unittest.TestCase):
                     "duration": "10.0",
                     "tags": {
                         "title": Path(path).stem,
+                        "date": "2026-12-21",
                         "lyrics-eng": "Useful episode notes",
                     },
                 }
