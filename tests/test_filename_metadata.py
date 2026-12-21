@@ -55,7 +55,7 @@ class FilenameMetadataTests(unittest.TestCase):
             pathlib.Path("/downloads/Example Show/source.mp3"),
             False,
             show="Example Show",
-            publication_date="Unknown Date",
+            download_date="Unknown Date",
         )
         self.assertEqual(name, "Example Show - Episode Title")
         self.assertNotIn("Unknown Date", name)
@@ -66,9 +66,31 @@ class FilenameMetadataTests(unittest.TestCase):
             pathlib.Path("/downloads/Example Show/source.mp3"),
             False,
             show="Example Show",
-            publication_date="2026-04-12",
+            download_date="2026-04-12",
         )
         self.assertEqual(name, "2026-04-12 - Example Show - Episode Title")
+
+    def test_filename_download_date_does_not_become_publication_date(self):
+        source = pathlib.Path("8196393_2026-04-12-200733_881480.mp3")
+        download_date, download_source = POD2M4B._pod2m4b_download_date(
+            source, 1770000000
+        )
+        publication_date, publication_source = POD2M4B._pod2m4b_publication_date({})
+        self.assertEqual(download_date, "2026-04-12")
+        self.assertEqual(download_source, "filename:explicit-download-date")
+        self.assertEqual(publication_date, "Unknown Date")
+        self.assertEqual(publication_source, "unavailable")
+
+    def test_download_date_falls_back_to_filesystem_mtime(self):
+        source = pathlib.Path("episode-without-date.mp3")
+        download_date, source_name = POD2M4B._pod2m4b_download_date(
+            source, 1770000000
+        )
+        self.assertEqual(
+            download_date,
+            __import__("datetime").datetime.fromtimestamp(1770000000).date().isoformat(),
+        )
+        self.assertEqual(source_name, "filesystem:mtime")
 
     def test_parses_rss_publication_date(self):
         date_value, source = POD2M4B._pod2m4b_rss_publication_date(
