@@ -172,10 +172,22 @@ class PublicationDateTests(unittest.TestCase):
             result = publication_dates._podcast_index_date('https://publisher.example/feed', 'Same Title')
         self.assertIsNone(result)
 
-    def test_malformed_https_metadata_link_does_not_crash_resolution(self):
+    def test_verified_and_held_results_record_utc_retrieval_time(self):
+        verified = publication_dates.resolve_publication_date(
+            tags={'originaldate': '2024-05-06'}, title='Episode', show='Show'
+        )
+        self.assertEqual(verified['status'], 'VERIFIED')
+        self.assertTrue(verified['retrieved_at'].endswith('Z'))
+        publication_dates.dt.datetime.fromisoformat(
+            verified['retrieved_at'].replace('Z', '+00:00')
+        )
+
         with patch.object(publication_dates, '_apple_feed_for_show', return_value=None):
-            result = publication_dates.resolve_publication_date(tags={'url': 'https:///broken'}, title='Example', show='Show')
-        self.assertEqual(result['status'], 'HOLD')
+            held = publication_dates.resolve_publication_date(
+                tags={'url': 'https:///broken'}, title='Example', show='Show'
+            )
+        self.assertEqual(held['status'], 'HOLD')
+        self.assertTrue(held['retrieved_at'].endswith('Z'))
 
     def test_apple_discovered_feed_is_checked_for_exact_episode(self):
         date_result = {'date': '2024-05-06', 'source': 'rss', 'raw': 'Mon, 06 May 2024 00:00:00 GMT', 'url': 'https://publisher.example/feed', 'match': 'exact_guid'}
