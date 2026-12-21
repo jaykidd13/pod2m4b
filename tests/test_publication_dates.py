@@ -170,6 +170,13 @@ class PublicationDateTests(unittest.TestCase):
         self.assertEqual(result['date'], '2024-05-06')
         self.assertEqual(result['source'], 'apple_discovered_rss')
 
+    def test_atom_entry_id_is_used_as_episode_guid(self):
+        payload = b'''<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>tag:example.com,2024:episode-7</id><title>Episode Seven</title><published>2024-07-08T00:00:00Z</published></entry></feed>'''
+        with patch.object(publication_dates, '_fetch', return_value=payload):
+            result = publication_dates._rss_date_for_exact_title('https://publisher.example/feed', 'Different display title', guid='tag:example.com,2024:episode-7')
+        self.assertEqual(result['date'], '2024-07-08')
+        self.assertEqual(result['match'], 'exact_guid')
+
 
 if __name__ == "__main__":
     unittest.main()
