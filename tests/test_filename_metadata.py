@@ -47,6 +47,34 @@ class FilenameMetadataTests(unittest.TestCase):
         )
         self.assertEqual(title, "Episode")
 
+    def test_omits_missing_date_from_output_filename(self):
+        name = POD2M4B._pod2m4b_episode_output_stem(
+            "Episode Title",
+            pathlib.Path("/downloads/Example Show/source.mp3"),
+            False,
+            show="Example Show",
+            publication_date="Unknown Date",
+        )
+        self.assertEqual(name, "Example Show - Episode Title")
+        self.assertNotIn("Unknown Date", name)
+
+    def test_includes_verified_date_in_output_filename(self):
+        name = POD2M4B._pod2m4b_episode_output_stem(
+            "Episode Title",
+            pathlib.Path("/downloads/Example Show/source.mp3"),
+            False,
+            show="Example Show",
+            publication_date="2026-04-12",
+        )
+        self.assertEqual(name, "2026-04-12 - Example Show - Episode Title")
+
+    def test_parses_rss_publication_date(self):
+        date_value, source = POD2M4B._pod2m4b_rss_publication_date(
+            {"pubdate": "Sun, 12 Apr 2026 20:07:33 GMT"}
+        )
+        self.assertEqual(date_value, "2026-04-12")
+        self.assertEqual(source, "rss:pubdate")
+
     def test_rejects_invalid_calendar_date(self):
         _title, date_value = POD2M4B._pod2m4b_filename_metadata(
             pathlib.Path("episode_2026-02-31-200733.mp3")
