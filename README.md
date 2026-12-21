@@ -169,3 +169,21 @@ cannot be recovered within the configured scan ceiling, no guessed chapter
 metadata is generated. RSS recovery is only attempted when the source audio
 does not already provide show notes. Remove `--dry-run` only when the preview
 is correct and you intend to build the M4B.
+
+
+## Read-only RSS feed discovery
+
+After generating an audit JSON report, discover candidate podcast RSS feeds for
+shows with missing embedded show notes:
+
+```sh
+pod2m4b --discover-rss-from-audit "$HOME/.cache/pod2m4b/audit-datefix-YYYYMMDD-HHMMSS.json" \
+  --rss-discovery-limit 10 > "$HOME/.cache/pod2m4b/rss-candidates.json"
+```
+
+This uses Apple's iTunes Search API to suggest candidate feeds, prioritizing
+shows with the most `NO_SHOW_NOTES` episodes. It does **not** prove that a
+candidate feed belongs to a show, does not yet verify episode-title matches,
+and never downloads or applies show notes. Review candidate feeds before using
+them with the exact-title RSS fallback. The command is read-only with respect
+to the media library.
