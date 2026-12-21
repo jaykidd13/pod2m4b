@@ -34,6 +34,23 @@ authorization to apply notes. The batch converter performs its own exact-title
 feed scan and actual-duration timestamp validation before writing any M4B.
 
 
+## One-command Termux recovery intake (read-only)
+
+After authenticating the GitHub CLI in Termux and granting storage access, run:
+
+```sh
+gh api repos/jaykidd13/pod2m4b/contents/termux_recovery_preflight.sh --jq .content | base64 -d | bash
+```
+
+The runner updates an isolated checkout under `~/.cache/pod2m4b/release-main`
+without touching an existing worktree or install. It audits the Podcast Addict
+source library, discovers RSS candidates, compares exact normalized show names
+against the known Podcast Addict OPML exports, and previews up to five exact
+OPML matches against audited episode durations. It then runs the batch RSS
+preflight only. It never passes `--apply` or `--force`; no media, M4B, or
+sidecar is changed. Full logs and JSON reports remain under
+`~/.cache/pod2m4b`, and a compact summary is copied to the Termux clipboard.
+
 ## Runtime
 
 - Python 3
