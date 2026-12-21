@@ -143,7 +143,7 @@ def _rss_date_for_exact_title(feed_url, title, *, guid="", enclosure_url=""):
         for child in item:
             key = child.tag.rsplit("}", 1)[-1].casefold()
             fields.setdefault(key, "".join(child.itertext()).strip())
-            if key == "guid":
+            if key in ("guid", "id") and not item_guid:
                 item_guid = "".join(child.itertext()).strip()
             if key == "enclosure":
                 item_enclosure = child.attrib.get("url", "").strip()
