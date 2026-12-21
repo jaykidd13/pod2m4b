@@ -1,0 +1,66 @@
+name: Diagnostic regression tests
+
+on:
+  push:
+    branches: ["fix/episode-filename-metadata-20261221"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    name: Diagnose Python ${{ matrix.python-version }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - name: Check out PR branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Capture environment and run every CI command
+        id: diagnose
+        shell: bash
+        run: |
+          set +e
+          LOG="$RUNNER_TEMP/diagnostic-${{ matrix.python-version }}.log"
+          {
+            echo "=== COMMIT ==="
+            git rev-parse HEAD
+            echo "=== PYTHON ==="
+            python --version
+            python -m pip --version
+            echo "=== FILE INVENTORY ==="
+            find . -maxdepth 3 -type f | sort | head -400
+            echo "=== COMPILE ==="
+            python -m compileall -q pod2m4b tests
+            echo "COMPILE_EXIT_CODE=$?"
+            echo "=== SHELL SYNTAX ==="
+            bash -n termux_recovery_preflight.sh termux_download_first.sh
+            echo "SHELL_EXIT_CODE=$?"
+            echo "=== UNIT TESTS ==="
+            python -m unittest discover -s tests -v
+            echo "UNITTEST_EXIT_CODE=$?"
+            echo "=== CLI HELP ==="
+            python pod2m4b --help
+            echo "CLI_EXIT_CODE=$?"
+          } >"$LOG" 2>&1
+          cat "$LOG"
+          cp "$LOG" "$GITHUB_WORKSPACE/diagnostic-${{ matrix.python-version }}.log"
+      - name: Upload complete diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostic-python-${{ matrix.python-version }}
+          path: diagnostic-${{ matrix.python-version }}.log
+          if-no-files-found: error
+          retention-days: 14
