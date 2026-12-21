@@ -316,7 +316,7 @@ def timestamp_items(note_text,duration):
         if not 0 <= sec < duration-0.25:
             continue
         ms=round(sec*1000)
-        if ms in seen or ms < last_ms:
+        if ms in seen or (ms != 0 and ms < last_ms):
             continue
         label=m.group('label').strip()
         if label:
