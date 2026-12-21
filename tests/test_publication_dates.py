@@ -161,6 +161,15 @@ class PublicationDateTests(unittest.TestCase):
             result = publication_dates.resolve_publication_date(tags={'url': 'https:///broken'}, title='Example', show='Show')
         self.assertEqual(result['status'], 'HOLD')
 
+    def test_apple_discovered_feed_is_checked_for_exact_episode(self):
+        date_result = {'date': '2024-05-06', 'source': 'rss', 'raw': 'Mon, 06 May 2024 00:00:00 GMT', 'url': 'https://publisher.example/feed', 'match': 'exact_guid'}
+        with patch.object(publication_dates, '_apple_feed_for_show', return_value='https://publisher.example/feed') as apple, patch.object(publication_dates, '_rss_date_for_exact_title', return_value=date_result) as rss:
+            result = publication_dates.resolve_publication_date(tags={}, title='Example Episode', show='Example Show')
+        apple.assert_called_once_with('Example Show')
+        rss.assert_called_once()
+        self.assertEqual(result['date'], '2024-05-06')
+        self.assertEqual(result['source'], 'apple_discovered_rss')
+
 
 if __name__ == "__main__":
     unittest.main()
