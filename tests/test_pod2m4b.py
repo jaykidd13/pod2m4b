@@ -1475,7 +1475,7 @@ class RssDiscoveryTests(unittest.TestCase):
         self.assertTrue(result["complete"])
 
     def test_rss_preview_certifies_unique_exact_match_only_after_complete_feed(self):
-        payload = b"""<rss><channel>
+        payload = b"""<rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
           <item><title>Exact Episode</title><content:encoded><![CDATA[Show notes]]></content:encoded></item>
           <item><title>Another Episode</title><description>Other</description></item>
         </channel></rss>"""
