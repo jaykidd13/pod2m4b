@@ -4,12 +4,12 @@ set +e
 umask 077
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BASE="$HOME/.cache/pod2m4b"
-APP="$BASE/release-main"
+APP="$BASE/releases/main-$STAMP"
 SRC="/sdcard/Android/media/com.bambuna.podcastaddict/podcast"
 OUT="/sdcard/Download/AUDIOS"
 LOG="$BASE/download-first-$STAMP.log"
 SUMMARY="$BASE/download-first-summary-$STAMP.txt"
-mkdir -p "$BASE" || exit 1
+mkdir -p "$BASE/releases" || exit 1
 exec > >(tee -a "$LOG") 2>&1
 RC=0
 MODE=CONVERT
