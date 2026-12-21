@@ -753,13 +753,17 @@ def _pod2m4b_episode_output_stem(title, source_path, duplicate_title,
                                   show=None, publication_date=None):
     """Build a safe date - podcast - episode filename for new conversions."""
     source_path = Path(source_path)
-    date_part = _pod2m4b_safe_stem(publication_date or "Unknown Date", max_bytes=32)
+    date_part = str(publication_date or "").strip()
+    if date_part.casefold() in ("unknown date", "unavailable", "none", "null"):
+        date_part = ""
+    if date_part:
+        date_part = _pod2m4b_safe_stem(date_part, max_bytes=32)
     show_part = _pod2m4b_safe_stem(show or source_path.parent.name, max_bytes=80)
     title_part = _pod2m4b_safe_stem(title or source_path.stem, max_bytes=150)
     suffix = ""
     if duplicate_title:
         suffix = " - " + hashlib.sha256(str(source_path).encode("utf-8")).hexdigest()[:10]
-    fixed = f"{date_part} - {show_part} - "
+    fixed = (date_part + " - " if date_part else "") + show_part + " - "
     budget = max(1, 220 - len((fixed + suffix).encode("utf-8")))
     title_part = title_part.encode("utf-8")[:budget].decode("utf-8", errors="ignore").rstrip(" .") or "episode"
     return fixed + title_part + suffix
@@ -1367,6 +1371,27 @@ def _pod2m4b_rss_discovery_from_audit(report_path, limit=10):
     return result
 
 
+
+def _pod2m4b_rss_publication_date(fields):
+    """Return a verified full publication date from RSS/Atom item fields."""
+    from email.utils import parsedate_to_datetime
+    for key in ("pubdate", "published", "updated", "date", "dc:date"):
+        raw = str(fields.get(key, "")).strip()
+        if not raw:
+            continue
+        try:
+            value = dt.datetime.fromisoformat(raw.replace("Z", "+00:00")).date()
+            return value.isoformat(), "rss:" + key
+        except ValueError:
+            pass
+        try:
+            value = parsedate_to_datetime(raw).date()
+            return value.isoformat(), "rss:" + key
+        except (TypeError, ValueError, OverflowError):
+            pass
+    return "", "unavailable"
+
+
 def _pod2m4b_preview_rss_matches(feed_url, episode_titles, timeout=20,
                                  max_bytes=8 * 1024 * 1024, chunk_size=64 * 1024):
     """Read one complete bounded feed and report exact title matches only."""
@@ -1407,8 +1432,11 @@ def _pod2m4b_preview_rss_matches(feed_url, episode_titles, timeout=20,
                                 fields[name] = value
                         normalized = " ".join(fields.get("title", "").split()).casefold()
                         if normalized in found:
+                            publication_date, date_source = _pod2m4b_rss_publication_date(fields)
                             found[normalized].append({
                                 "title": fields.get("title", ""),
+                                "publication_date": publication_date,
+                                "publication_date_source": date_source,
                                 "has_notes": bool(next((fields[k].strip() for k in
                                     ("encoded", "description", "summary", "content")
                                     if fields.get(k, "").strip()), "")),
@@ -1467,7 +1495,9 @@ def _pod2m4b_rss_match_preview_from_audit(report_path, show_limit=2,
                "candidate_previews": []}
         for candidate in show.get("candidates", [])[:candidate_limit]:
             preview = {"podcast_title": candidate.get("podcast_title", ""),
-                       "feed_url": candidate["feed_url"]}
+                       "feed_url": candidate["feed_url"],
+                       "podcastaddict_search": "https://podcastaddict.com/",
+                       "podcastaddict_search_query": show[ "show" ]}
             try:
                 preview.update(_pod2m4b_preview_rss_matches(
                     candidate["feed_url"], missing[show["show"]], timeout=timeout))
