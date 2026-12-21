@@ -705,7 +705,8 @@ def _pod2m4b_filename_metadata(source_path):
             pass
 
     # Podcast Addict's generated default_mp3_* names are identifiers, not titles.
-    if stem.casefold().startswith("default_mp3_"):
+    if (stem.casefold().startswith("default_mp3_")
+            or re.match(r"^\\d+_20\\d{2}-\\d{2}-\\d{2}", stem)):
         title = "Episode"
     else:
         title = re.sub(r"(?i)(?:[_ -]\d{5,})+$", "", stem).strip(" _-.")
