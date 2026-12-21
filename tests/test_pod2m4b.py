@@ -1059,7 +1059,7 @@ class LockAndOptionalNotesTests(unittest.TestCase):
             }
             valid_info = {
                 "format": {"duration": "10.0", "tags": {
-                    "description": "New notes\n\n[PUBLICATION DATE PROVENANCE]\nPublication date: 2026-12-21\nSource: rss\nURL: https://publisher.example/feed.xml\nRaw value: Mon, 21 Dec 2026 00:00:00 GMT\nMatch: exact_guid\nRetrieved at: 2026-12-21T12:00:00Z", "comment": "New notes\n\n[PUBLICATION DATE PROVENANCE]\nPublication date: 2026-12-21\nSource: rss\nURL: https://publisher.example/feed.xml\nRaw value: Mon, 21 Dec 2026 00:00:00 GMT\nMatch: exact_guid\nRetrieved at: 2026-12-21T12:00:00Z",
+                    "description": "Useful embedded notes", "comment": "Useful embedded notes",
                 }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [{
