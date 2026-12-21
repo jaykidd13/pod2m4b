@@ -155,9 +155,9 @@ def apply_plan(plan: dict, source_root: Path, output_root: Path, dry_run: bool =
             "--episode-source", str(source),
             "--rss-feed-url", row["feed_url"],
             "--rss-item-title", row["title"],
-            "--verified-publication-date", row["publication_date"],
-            "--verified-publication-date-raw", row["publication_date_raw"],
-            "--verified-publication-date-source", row["publication_date_source"],
+            "--verified-publication-date", row.get("publication_date", ""),
+            "--verified-publication-date-raw", row.get("publication_date_raw", ""),
+            "--verified-publication-date-source", row.get("publication_date_source", ""),
             "--verified-publication-date-feed", row["feed_url"],
             "--verified-publication-date-match", "unique_exact_title",
         ]
