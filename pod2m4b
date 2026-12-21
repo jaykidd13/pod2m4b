@@ -659,25 +659,38 @@ def _pod2m4b_show_output_name(show, collision=False):
     return f"{prefix or 'show'}{suffix_text}"
 
 
-def _pod2m4b_episode_output_stem(title, source_path, duplicate_title):
-    source_path = Path(source_path)
-    base_stem = _pod2m4b_safe_stem(title or source_path.stem)
-    if not duplicate_title:
-        return base_stem
+def _pod2m4b_publication_date(tags):
+    """Return a trustworthy embedded publication date, never a download date."""
+    keys = ("date", "originaldate", "releasedate", "creation_time", "year")
+    for key in keys:
+        raw = str(tags.get(key, "")).strip()
+        if not raw:
+            continue
+        match = re.search(r"(?<!\d)(20\d{2}|19\d{2})(?:[-/]?(\d{2})(?:[-/]?(\d{2}))?)?", raw)
+        if not match:
+            continue
+        year, month, day = int(match.group(1)), int(match.group(2) or 1), int(match.group(3) or 1)
+        try:
+            return dt.date(year, month, day).isoformat(), "embedded:" + key
+        except ValueError:
+            continue
+    return "Unknown Date", "unavailable"
 
-    # Reserve filename space for the unique source suffix before truncating
-    # the human-readable title. Keep the extension so same-basename files
-    # such as episode.mp3 and episode.m4a remain distinct even for long titles.
-    source_suffix = source_path.suffix
-    source_name = _pod2m4b_safe_stem(
-        source_path.stem, max_bytes=max(1, 160 - len(source_suffix.encode("utf-8")))
-    )
-    suffix = f" - {source_name}{source_suffix}"
-    suffix_bytes = len(suffix.encode("utf-8"))
-    base_budget = max(1, 220 - suffix_bytes)
-    base_bytes = base_stem.encode("utf-8")[:base_budget]
-    base_stem = base_bytes.decode("utf-8", errors="ignore").rstrip(" .")
-    return f"{base_stem or 'episode'}{suffix}"
+
+def _pod2m4b_episode_output_stem(title, source_path, duplicate_title,
+                                  show=None, publication_date=None):
+    """Build a safe date - podcast - episode filename for new conversions."""
+    source_path = Path(source_path)
+    date_part = _pod2m4b_safe_stem(publication_date or "Unknown Date", max_bytes=32)
+    show_part = _pod2m4b_safe_stem(show or source_path.parent.name, max_bytes=80)
+    title_part = _pod2m4b_safe_stem(title or source_path.stem, max_bytes=150)
+    suffix = ""
+    if duplicate_title:
+        suffix = f" - {_pod2m4b_safe_stem(source_path.stem, max_bytes=80)}{source_path.suffix}"
+    fixed = f"{date_part} - {show_part} - "
+    budget = max(1, 220 - len((fixed + suffix).encode("utf-8")))
+    title_part = title_part.encode("utf-8")[:budget].decode("utf-8", errors="ignore").rstrip(" .") or "episode"
+    return fixed + title_part + suffix
 
 
 
@@ -1341,6 +1354,8 @@ def main():
                         'download_mtime': download_stat.st_mtime,
                         'info': info, 'tags': tags,
                         'title': title, 'notes': note_text,
+                        'publication_date': _pod2m4b_publication_date(tags)[0],
+                        'publication_date_source': _pod2m4b_publication_date(tags)[1],
                         'duration_ms': dur,
                         'subchapters': timestamp_items(note_text, dur / 1000),
                         'show': sd.name,
@@ -1378,6 +1393,8 @@ def main():
             episode['output_stem'] = _pod2m4b_episode_output_stem(
                 episode['title'], episode['path'],
                 duplicate_stems[duplicate_key] > 1,
+                show=show,
+                publication_date=episode.get('publication_date') or 'Unknown Date',
             )
             print(
                 f'QUEUE [{index}/{total}]: '
