@@ -29,7 +29,7 @@ class BatchRecoveryTests(unittest.TestCase):
                 {"episode_title": "No notes", "has_notes": False},
             ], "ambiguous": [{"episode_title": "Ambiguous",
                               "reason": "duplicate_exact_titles_in_feed"}]}
-            with patch.object(batch.preview.pod2m4b, "_pod2m4b_preview_rss_matches",
+            with patch.object(batch.pod2m4b, "_pod2m4b_preview_rss_matches",
                               return_value=feed):
                 plan = batch.build_plan(audit, {"Show": "https://example.test/feed"})
             statuses = {row["title"]: row["status"] for row in plan["episodes"]}
@@ -48,7 +48,7 @@ class BatchRecoveryTests(unittest.TestCase):
                 "source": str(root / "Show" / "E.mp3"), "show": "Show",
                 "title": "E", "duration_seconds": 10, "status": "NO_SHOW_NOTES",
             }]}), encoding="utf-8")
-            with patch.object(batch.preview.pod2m4b, "_pod2m4b_preview_rss_matches",
+            with patch.object(batch.pod2m4b, "_pod2m4b_preview_rss_matches",
                               return_value={"complete": False}):
                 with self.assertRaisesRegex(RuntimeError, "incomplete"):
                     batch.build_plan(audit, {"Show": "https://example.test/feed"})
