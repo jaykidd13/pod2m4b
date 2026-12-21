@@ -1,4 +1,7 @@
 import unittest
+from unittest.mock import patch
+import socket
+import publication_dates
 from publication_dates import parse_full_date, normalize_title, embedded_date
 
 
@@ -26,6 +29,36 @@ class PublicationDateTests(unittest.TestCase):
         result = embedded_date({"date": "2026-12-21", "originaldate": "2025-04-03"})
         self.assertEqual(result["date"], "2025-04-03")
         self.assertEqual(result["source"], "embedded:originaldate")
+
+    def test_rejects_private_literal_hosts(self):
+        for url in (
+            "https://127.0.0.1/feed.xml",
+            "https://10.0.0.2/feed.xml",
+            "https://[::1]/feed.xml",
+        ):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                publication_dates._validate_public_https_url(url)
+
+    def test_rejects_hostnames_resolving_to_private_addresses(self):
+        with patch.object(
+            socket, "getaddrinfo",
+            return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "",
+                           ("192.168.1.20", 443))],
+        ):
+            with self.assertRaisesRegex(ValueError, "non-public"):
+                publication_dates._validate_public_https_url(
+                    "https://publisher.example/feed.xml"
+                )
+
+    def test_redirect_handler_refuses_redirects(self):
+        handler = publication_dates._NoRedirect()
+        request = publication_dates.urllib.request.Request(
+            "https://public.example/feed.xml"
+        )
+        with self.assertRaises(publication_dates.urllib.error.HTTPError):
+            handler.redirect_request(
+                request, None, 302, "Found", {}, "https://127.0.0.1/private"
+            )
 
 
 if __name__ == "__main__":
