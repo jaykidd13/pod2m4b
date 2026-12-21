@@ -35,7 +35,7 @@ class BatchRecoveryTests(unittest.TestCase):
             statuses = {row["title"]: row["status"] for row in plan["episodes"]}
             self.assertEqual(statuses, {
                 "Good": "READY", "Ambiguous": "AMBIGUOUS",
-                "No notes": "MATCH_WITHOUT_NOTES",
+                "No notes": "MATCH_WITHOUT_NOTES_OR_CHAPTERS",
             })
             self.assertTrue(plan["read_only"])
             self.assertFalse(plan["applied"])
