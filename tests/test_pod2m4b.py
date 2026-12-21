@@ -79,6 +79,21 @@ not a timestamp
             [(60000, "Valid")],
         )
 
+    def test_repeated_show_notes_block_is_removed_before_chapter_parsing(self):
+        notes = """(0:00) Opening
+(2:00) First matchup
+(5:00) Second matchup
+(0:00) Opening
+(2:00) First matchup
+(5:00) Second matchup"""
+        cleaned = pod2m4b._pod2m4b_dedupe_repeated_note_blocks(notes)
+        self.assertEqual(cleaned.count("(0:00) Opening"), 1)
+        self.assertEqual(
+            pod2m4b.timestamp_items(cleaned, 600),
+            [(0, "Opening"), (120000, "First matchup"),
+             (300000, "Second matchup")],
+        )
+
 
     def test_timestamp_items_ignores_backwards_chapter_marker(self):
         notes = """(0:00) Intro
@@ -225,6 +240,15 @@ class MetadataTests(unittest.TestCase):
             ],
         })
         self.assertEqual(tags.get("title"), "Real episode title")
+
+    def test_extract_notes_deduplicates_same_description_across_metadata_fields(self):
+        repeated = "(0:00) Intro\n(2:00) First topic\n(5:00) Final topic"
+        notes, _links = pod2m4b.extract_notes({
+            "description": repeated,
+            "lyrics-eng": repeated,
+        })
+        self.assertEqual(len(notes), 1)
+        self.assertEqual(notes[0][1], repeated)
 
     def test_extract_notes_and_links_deduplicates_values(self):
         notes, links = pod2m4b.extract_notes({
