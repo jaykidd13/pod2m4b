@@ -764,7 +764,10 @@ class MultiShowPipelineTests(unittest.TestCase):
                 "chapters": [],
             }
             valid_output_info = {
-                "format": {"duration": "10.0", "tags": {}},
+                "format": {"duration": "10.0", "tags": {
+                    "description": "Useful episode notes",
+                    "comment": "Useful episode notes",
+                }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [{"start_time": "0", "end_time": "10"}],
             }
@@ -1029,7 +1032,9 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 "notes": "Useful embedded notes", "subchapters": [],
             }
             valid_info = {
-                "format": {"duration": "10.0", "tags": {}},
+                "format": {"duration": "10.0", "tags": {
+                    "description": "New notes", "comment": "New notes",
+                }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [{
                     "start_time": "0.000", "end_time": "10.000",
@@ -1122,7 +1127,10 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 "notes": "", "subchapters": [],
             }
             valid_output_info = {
-                "format": {"duration": "10.0", "tags": {}},
+                "format": {"duration": "10.0", "tags": {
+                    "description": "[LYRICS-ENG]\\nUseful episode notes",
+                    "comment": "[LYRICS-ENG]\\nUseful episode notes",
+                }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [{
                     "start_time": "0.000", "end_time": "10.000",
