@@ -5,12 +5,13 @@ from Podcast Addict downloads.
 
 ## Release status
 
-The episode-first converter and reliability improvements are merged into
-`main`. The production Termux executable was updated on 2026-12-20 and
-verified against the released source blob
-`d090c1616ca0d113503cc137e57686d80d0030ad`. The previous executable was
-backed up before installation. The installed CLI help check passed and all
-46 post-install unit tests passed.
+The current `main` branch includes bounded streaming RSS show-notes lookup,
+a read-only source-library audit, and date-first filenames for new M4B outputs.
+The GitHub Actions regression matrix has passed for the RSS change, audit, and
+filename change on Python 3.11, 3.12, and 3.13 before merge. Post-merge
+verification is still in progress. The Termux executable has **not** yet been
+updated to this latest source; do not treat the GitHub merge as a device install.
+
 
 ## Runtime
 
@@ -39,10 +40,10 @@ one folder per show:
 ```text
 AUDIOS/
   Show Name/
-    Episode One.m4b
-    Episode One.txt
-    Episode Two.m4b
-    Episode Two.txt
+    YYYY-MM-DD - Show Name - Episode One.m4b
+    YYYY-MM-DD - Show Name - Episode One.txt
+    YYYY-MM-DD - Show Name - Episode Two.m4b
+    YYYY-MM-DD - Show Name - Episode Two.txt
 ```
 
 This keeps every episode's timestamp markers on that episode's own timeline.
@@ -118,3 +119,53 @@ A dry run can preview the default episode-first output without converting audio:
 ```sh
 python pod2m4b --dry-run
 ```
+
+
+## Date-first filenames for new builds
+
+New M4B outputs use:
+
+```text
+YYYY-MM-DD - Podcast Name - Episode Title.m4b
+```
+
+The date comes from embedded publication-date metadata. If no usable embedded
+date exists, the filename uses `Unknown Date`; the download file's modification
+time is not substituted. Names are sanitized and length-limited. Duplicate
+episode titles retain a source-filename suffix. This applies only to new
+conversions: existing M4B files are not renamed by the converter.
+
+## Read-only library audit
+
+Preview the source library without converting, renaming, or modifying media:
+
+```sh
+python pod2m4b --audit
+python pod2m4b --audit-json
+```
+
+The audit reports source readability, audio streams, duration, embedded tags,
+date provenance, show-note availability, parsed chapter timestamps, timestamp
+warnings, and a per-episode status: `READY`, `NEEDS_REVIEW`,
+`NO_SHOW_NOTES`, or `INVALID_SOURCE`. JSON mode emits a machine-readable
+report. An invalid source produces a nonzero exit status. The audit scans
+supported audio files one folder below the configured source directory and
+does not write to the source or output library.
+
+## Exact RSS show-notes recovery
+
+When an episode has no embedded notes, an exact RSS item can be supplied:
+
+```sh
+python pod2m4b --dry-run --episode-source "/path/to/episode.mp3" \
+  --rss-feed-url "https://example.com/feed.xml" \
+  --rss-item-title "Exact episode title"
+```
+
+RSS is read incrementally with bounded chunks and a maximum scan size. Only an
+exact episode-title match is eligible; neighboring episode notes are never
+used. Network lookup has a timeout and URL validation. If the requested item
+cannot be recovered within the configured scan ceiling, no guessed chapter
+metadata is generated. RSS recovery is only attempted when the source audio
+does not already provide show notes. Remove `--dry-run` only when the preview
+is correct and you intend to build the M4B.
