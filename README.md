@@ -152,6 +152,24 @@ report. An invalid source produces a nonzero exit status. The audit scans
 supported audio files one folder below the configured source directory and
 does not write to the source or output library.
 
+## Read-only RSS recovery preview
+
+After creating an audit JSON report, discover candidate feeds and compare exact
+episode titles without changing any audio or metadata:
+
+```sh
+python pod2m4b --preview-rss-matches-from-audit /path/to/audit.json \
+  --rss-preview-shows 2 --rss-preview-candidates 2
+```
+
+The preview checks the highest-priority shows first. It scans each candidate
+feed once with a byte ceiling, requires a complete valid feed, and reports
+unique exact-title matches, unmatched titles, and duplicate-title ambiguities.
+A title match is only evidence for manual review; no show notes are applied.
+Candidate feed identity and episode suitability still require human verification.
+Feeds that are malformed, too large, or unavailable are reported as preview
+errors rather than treated as matches.
+
 ## Exact RSS show-notes recovery
 
 When an episode has no embedded notes, an exact RSS item can be supplied:
