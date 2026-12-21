@@ -135,6 +135,32 @@ class PublicationDateTests(unittest.TestCase):
             result = publication_dates._apple_feed_for_show("Example Show")
         self.assertIsNone(result)
 
+    def test_podcast_index_prefers_guid_over_duplicate_titles(self):
+        payload = {'items': [
+            {'guid': 'one', 'title': 'Same Title', 'datePublished': 1704067200},
+            {'guid': 'two', 'title': 'Same Title', 'datePublished': 1735689600},
+        ]}
+        import json
+        with patch.dict('os.environ', {'PODCASTINDEX_API_KEY': 'test-key', 'PODCASTINDEX_API_SECRET': 'test-secret'}), patch.object(publication_dates, '_fetch', return_value=json.dumps(payload).encode()):
+            result = publication_dates._podcast_index_date('https://publisher.example/feed', 'Same Title', guid='two')
+        self.assertEqual(result['date'], '2025-01-01')
+        self.assertEqual(result['match'], 'exact_guid')
+
+    def test_podcast_index_duplicate_title_without_identifier_is_held(self):
+        payload = {'items': [
+            {'guid': 'one', 'title': 'Same Title', 'datePublished': 1704067200},
+            {'guid': 'two', 'title': 'Same Title', 'datePublished': 1735689600},
+        ]}
+        import json
+        with patch.dict('os.environ', {'PODCASTINDEX_API_KEY': 'test-key', 'PODCASTINDEX_API_SECRET': 'test-secret'}), patch.object(publication_dates, '_fetch', return_value=json.dumps(payload).encode()):
+            result = publication_dates._podcast_index_date('https://publisher.example/feed', 'Same Title')
+        self.assertIsNone(result)
+
+    def test_malformed_https_metadata_link_does_not_crash_resolution(self):
+        with patch.object(publication_dates, '_apple_feed_for_show', return_value=None):
+            result = publication_dates.resolve_publication_date(tags={'url': 'https:///broken'}, title='Example', show='Show')
+        self.assertEqual(result['status'], 'HOLD')
+
 
 if __name__ == "__main__":
     unittest.main()
