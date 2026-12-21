@@ -108,7 +108,7 @@ class BatchRecoveryTests(unittest.TestCase):
             subprocess.run([
                 "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                 "-f", "lavfi", "-i", "sine=frequency=440:duration=5",
-                "-metadata", "title=Exact Episode", "-c:a", "libmp3lame",
+                "-metadata", "title=Exact Episode", "-metadata", "date=2026-12-21", "-c:a", "libmp3lame",
                 "-b:a", "64k", str(source),
             ], check=True)
             audit = root / "audit.json"
