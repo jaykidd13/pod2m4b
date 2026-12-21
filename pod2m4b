@@ -1193,6 +1193,8 @@ def main():
                             rss_title = args.rss_item_title or title
                             note_text = '[RSS SHOW NOTES]\n' + _pod2m4b_fetch_rss_notes(
                                 args.rss_feed_url, rss_title)
+                            if not tags.get('title') and args.rss_item_title:
+                                title = args.rss_item_title
                         except Exception as ex:
                             print(f'RSS_NOTES_FALLBACK_FAILED: {p.name}: {ex}')
                     if not note_text.strip() and selected_source and args.podcastaddict_episode_url:
