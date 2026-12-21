@@ -659,6 +659,30 @@ def _pod2m4b_show_output_name(show, collision=False):
     return f"{prefix or 'show'}{suffix_text}"
 
 
+def _pod2m4b_filename_metadata(source_path):
+    """Recover only explicit dates and discard Podcast Addict's opaque IDs."""
+    source_path = Path(source_path)
+    stem = source_path.stem
+    date_value = "Unknown Date"
+    match = re.search(
+        r"(?<!\\d)(20\\d{2})-(\\d{2})-(\\d{2})(?:[-_](\\d{6}))?(?!\\d)",
+        stem,
+    )
+    if match:
+        try:
+            date_value = dt.date(*map(int, match.group(1, 2, 3))).isoformat()
+        except ValueError:
+            pass
+
+    # Podcast Addict's generated default_mp3_* names are identifiers, not titles.
+    if stem.casefold().startswith("default_mp3_"):
+        title = "Episode"
+    else:
+        title = re.sub(r"(?i)(?:[_ -]\\d{5,})+$", "", stem).strip(" _-.")
+        title = title or "Episode"
+    return title, date_value
+
+
 def _pod2m4b_publication_date(tags):
     """Return a complete embedded publication date; never invent month/day."""
     keys = ("date", "originaldate", "releasedate", "creation_time", "year")
@@ -1537,7 +1561,8 @@ def main():
                         continue
                     tags = tagmap(info)
                     notes, links = extract_notes(tags)
-                    title = tags.get('title') or p.stem
+                    filename_title, filename_date = _pod2m4b_filename_metadata(p)
+                    title = tags.get('title') or filename_title
                     note_text = '\n\n'.join(
                         f'[{k.upper()}]\n{v}' for k, v in notes)
                     if links:
@@ -1565,8 +1590,8 @@ def main():
                         'download_mtime': download_stat.st_mtime,
                         'info': info, 'tags': tags,
                         'title': title, 'notes': note_text,
-                        'publication_date': _pod2m4b_publication_date(tags)[0],
-                        'publication_date_source': _pod2m4b_publication_date(tags)[1],
+                        'publication_date': (lambda embedded: embedded[0] if embedded[0] != 'Unknown Date' else filename_date)(_pod2m4b_publication_date(tags)),
+                        'publication_date_source': (lambda embedded: embedded[1] if embedded[0] != 'Unknown Date' else ('filename:explicit-date' if filename_date != 'Unknown Date' else 'unavailable'))(_pod2m4b_publication_date(tags)),
                         'duration_ms': dur,
                         'subchapters': timestamp_items(note_text, dur / 1000),
                         'show': sd.name,
