@@ -962,7 +962,7 @@ def _pod2m4b_fetch_rss_chapter_text(feed_url, item_title, duration_seconds,
         minutes, secs = divmod(remainder, 60)
         lines.append(f"{hours:02d}:{minutes:02d}:{secs:02d} {label}")
         last_ms = start_ms
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 class _PodcastAddictNotesParser(HTMLParser):
@@ -1778,7 +1778,7 @@ def main():
                                 dur / 1000
                             )
                             if rss_chapters:
-                                note_text += "\\n\\n[RSS CHAPTERS]\\n" + rss_chapters
+                                note_text += "\n\n[RSS CHAPTERS]\n" + rss_chapters
                         except Exception as ex:
                             print(f'RSS_CHAPTERS_FALLBACK_FAILED: {p.name}: {ex}')
                     download_date, download_date_source = _pod2m4b_download_date(
