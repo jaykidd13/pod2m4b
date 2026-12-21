@@ -58,7 +58,7 @@ if [ "$MODE" = SYSTEM_STATUS ]; then
 fi
 echo "SOURCE_AUDIO_IS_READ_ONLY=YES"
 echo "EXISTING_M4B_OVERWRITE=DISABLED"
-echo "QUEUE_POLICY=LIBRARY_WIDE_NEWEST_DOWNLOAD_FIRST"
+echo "QUEUE_POLICY=LIBRARY_WIDE_NEWEST_100_DOWNLOADS_FIRST"
 echo "Starting production converter..."
 if [ "$MODE" = DRY_RUN ]; then python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --dry-run
 else python "$APP/pod2m4b" --source "$SRC" --output "$OUT"; fi
