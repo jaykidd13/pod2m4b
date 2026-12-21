@@ -74,7 +74,7 @@ def format_status() -> str:
         if _LOCAL_ZONE is not None else
         "Android device timezone (OS rules; Python tzdata unavailable)"
     )
-    return "\\n".join((
+    return "\n".join((
         "POD2M4B SYSTEM STATUS",
         f"Local date: {current.date().isoformat()}",
         f"Local time: {current.strftime('%I:%M:%S %p %Z')} (UTC{current.strftime('%z')})",
