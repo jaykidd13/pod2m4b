@@ -112,10 +112,21 @@ def apply_plan(plan: dict, source_root: Path, output_root: Path, dry_run: bool =
         if dry_run:
             command.append("--dry-run")
         completed = subprocess.run(command, text=True, capture_output=True, check=False)
+        if completed.returncode != 0:
+            status = "CONVERSION_FAILED"
+        elif dry_run:
+            status = "DRY_RUN_OK"
+        elif "SUCCESS:" in completed.stdout:
+            status = "CONVERTED"
+        elif "SKIP_VALIDATED:" in completed.stdout:
+            status = "SKIPPED_VALIDATED"
+        elif "SKIP_UNVERIFIED_EXISTING:" in completed.stdout:
+            status = "SKIPPED_UNVERIFIED_EXISTING"
+        else:
+            status = "NO_CONFIRMED_OUTPUT"
         results.append({
             "show": row["show"], "title": row["title"],
-            "status": "CONVERTED" if completed.returncode == 0 and not dry_run else
-                      "DRY_RUN_OK" if completed.returncode == 0 else "CONVERSION_FAILED",
+            "status": status,
             "returncode": completed.returncode,
             "stdout": completed.stdout[-12000:],
             "stderr": completed.stderr[-4000:],
@@ -148,7 +159,8 @@ def main() -> int:
             return 0
         outcomes = apply_plan(plan, args.source, args.output)
         print(json.dumps({"applied": True, "results": outcomes}, ensure_ascii=False, indent=2))
-        return 1 if any(row["status"] != "CONVERTED" for row in outcomes) else 0
+        acceptable = {"CONVERTED", "SKIPPED_VALIDATED"}
+        return 1 if any(row["status"] not in acceptable for row in outcomes) else 0
     except Exception as exc:
         print("ERROR: " + str(exc), file=sys.stderr)
         return 1
