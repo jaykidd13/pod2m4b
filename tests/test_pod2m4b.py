@@ -1493,6 +1493,27 @@ class RssDiscoveryTests(unittest.TestCase):
         self.assertTrue(result["matched"][0]["has_notes"])
         self.assertEqual(result["unmatched"], [])
 
+    def test_rss_preview_fails_closed_for_duplicate_source_episode_titles(self):
+        payload = b"""<rss><channel>
+          <item><title>Exact Episode</title><description>Notes</description></item>
+        </channel></rss>"""
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_args): return False
+            def read(self, limit):
+                nonlocal payload
+                chunk, payload = payload[:limit], payload[limit:]
+                return chunk
+        with patch.object(pod2m4b.urllib.request, "urlopen", return_value=Response()):
+            result = pod2m4b._pod2m4b_preview_rss_matches(
+                "https://example.test/feed.xml",
+                ["Exact Episode", " exact   episode "],
+            )
+        self.assertEqual(result["matched"], [])
+        self.assertEqual(result["ambiguous"][0]["source_occurrences"], 2)
+        self.assertEqual(result["ambiguous"][0]["reason"],
+                         "duplicate_episode_titles_in_source_audit")
+
     def test_rss_preview_rejects_incomplete_feed_at_byte_limit(self):
         payload = b"<rss><channel>" + (b"<!-- padding -->" * 100)
         class Response:
