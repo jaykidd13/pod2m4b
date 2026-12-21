@@ -93,11 +93,12 @@ class FilenameMetadataTests(unittest.TestCase):
         self.assertEqual(source_name, "filesystem:mtime")
 
     def test_parses_rss_publication_date(self):
-        date_value, source = POD2M4B._pod2m4b_rss_publication_date(
+        date_value, source, raw_value = POD2M4B._pod2m4b_rss_publication_date(
             {"pubdate": "Sun, 12 Apr 2026 20:07:33 GMT"}
         )
         self.assertEqual(date_value, "2026-04-12")
         self.assertEqual(source, "rss:pubdate")
+        self.assertEqual(raw_value, "Sun, 12 Apr 2026 20:07:33 GMT")
 
     def test_rejects_invalid_calendar_date(self):
         _title, date_value = POD2M4B._pod2m4b_filename_metadata(
