@@ -16,7 +16,7 @@ class FilenameMetadataTests(unittest.TestCase):
             pathlib.Path("8196393_2026-04-12-200733_881480.mp3")
         )
         self.assertEqual(date_value, "2026-04-12")
-        self.assertEqual(title, "8196393_2026-04-12-200733")
+        self.assertEqual(title, "Episode")
 
     def test_hides_opaque_default_mp3_identifier(self):
         title, date_value = POD2M4B._pod2m4b_filename_metadata(
