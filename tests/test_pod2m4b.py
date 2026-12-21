@@ -797,6 +797,7 @@ class MultiShowPipelineTests(unittest.TestCase):
                 # fixture that can silently diverge as notes are normalized.
                 tags = {}
                 for argument in command:
+                    argument = str(argument)
                     for key in ("description", "comment"):
                         prefix = f"{key}="
                         if argument.startswith(prefix):
