@@ -1306,8 +1306,12 @@ def _pod2m4b_preview_rss_matches(feed_url, episode_titles, timeout=20,
     parsed = urlparse(str(feed_url))
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise RuntimeError("RSS feed URL must be an absolute HTTP(S) URL")
-    wanted = {" ".join(str(title or "").split()).casefold(): str(title)
-              for title in episode_titles if " ".join(str(title or "").split())}
+    wanted = {}
+    for title in episode_titles:
+        original = str(title or "").strip()
+        normalized = " ".join(original.split()).casefold()
+        if normalized:
+            wanted.setdefault(normalized, []).append(original)
     if not wanted:
         return {"matched": [], "unmatched": [], "ambiguous": [], "complete": True}
     parser = ET.XMLPullParser(events=("end",))
@@ -1354,14 +1358,20 @@ def _pod2m4b_preview_rss_matches(feed_url, episode_titles, timeout=20,
     if parse_error:
         raise RuntimeError(f"RSS XML invalid; exact-match preview incomplete: {parse_error}") from parse_error
     matched, ambiguous, unmatched = [], [], []
-    for key, original in wanted.items():
+    for key, originals in wanted.items():
         items = found[key]
-        if len(items) > 1:
-            ambiguous.append({"episode_title": original, "match_count": len(items)})
+        if len(originals) > 1:
+            ambiguous.append({"episode_title": originals[0],
+                              "source_occurrences": len(originals),
+                              "match_count": len(items),
+                              "reason": "duplicate_episode_titles_in_source_audit"})
+        elif len(items) > 1:
+            ambiguous.append({"episode_title": originals[0], "match_count": len(items),
+                              "reason": "duplicate_exact_titles_in_feed"})
         elif len(items) == 1:
-            matched.append({"episode_title": original, **items[0]})
+            matched.append({"episode_title": originals[0], **items[0]})
         else:
-            unmatched.append(original)
+            unmatched.append(originals[0])
     return {"matched": matched, "unmatched": unmatched, "ambiguous": ambiguous,
             "complete": True, "bytes_read": bytes_read}
 
@@ -1393,8 +1403,12 @@ def _pod2m4b_rss_match_preview_from_audit(report_path, show_limit=2,
             try:
                 preview.update(_pod2m4b_preview_rss_matches(
                     candidate["feed_url"], missing[show["show"]], timeout=timeout))
-                preview["status"] = ("EXACT_TITLE_MATCH_REQUIRES_HUMAN_REVIEW"
-                                     if preview["matched"] else "NO_EXACT_TITLE_MATCH")
+                preview["status"] = (
+                    "EXACT_TITLE_MATCH_REQUIRES_HUMAN_REVIEW"
+                    if any(item["has_notes"] for item in preview["matched"])
+                    else "EXACT_TITLE_MATCH_WITHOUT_NOTES"
+                    if preview["matched"] else "NO_EXACT_TITLE_MATCH"
+                )
             except Exception as exc:
                 preview.update({"status": "PREVIEW_ERROR", "error": str(exc)})
             row["candidate_previews"].append(preview)
