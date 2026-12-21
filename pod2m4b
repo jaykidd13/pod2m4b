@@ -1345,14 +1345,14 @@ def _pod2m4b_preview_rss_matches(feed_url, episode_titles, timeout=20,
             except ET.ParseError as exc:
                 parse_error = exc
                 break
+    if bytes_read >= max_bytes:
+        raise RuntimeError(f"RSS feed exceeded {max_bytes} byte preview safety limit; no matches certified")
     try:
         parser.close()
     except ET.ParseError as exc:
         parse_error = parse_error or exc
     if parse_error:
         raise RuntimeError(f"RSS XML invalid; exact-match preview incomplete: {parse_error}") from parse_error
-    if bytes_read >= max_bytes:
-        raise RuntimeError(f"RSS feed exceeded {max_bytes} byte preview safety limit; no matches certified")
     matched, ambiguous, unmatched = [], [], []
     for key, original in wanted.items():
         items = found[key]
