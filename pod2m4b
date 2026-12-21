@@ -115,7 +115,7 @@ def _pod2m4b_acquire_lock(lock):
             # have reused it, so verify the command line before calling it ours.
             try:
                 command_line = Path(f"/proc/{pid}/cmdline").read_bytes()
-                command_line = command_line.replace(b"\\0", b" ").decode(
+                command_line = command_line.replace(bytes([0]), b" ").decode(
                     "utf-8", errors="replace"
                 ).casefold()
             except OSError as exc:
