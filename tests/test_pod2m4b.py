@@ -1106,6 +1106,36 @@ class LockAndOptionalNotesTests(unittest.TestCase):
 
 
 
+class DateFirstFilenameTests(unittest.TestCase):
+    def test_embedded_publication_date_and_show_are_in_filename(self):
+        date, source = pod2m4b._pod2m4b_publication_date({"date": "2026-12-20T23:30:00-05:00"})
+        self.assertEqual(date, "2026-12-20")
+        self.assertEqual(source, "embedded:date")
+        stem = pod2m4b._pod2m4b_episode_output_stem(
+            "Championship Preview", Path("/podcasts/Cover 3/episode.mp3"),
+            False, show="Cover 3", publication_date=date,
+        )
+        self.assertEqual(stem, "2026-12-20 - Cover 3 - Championship Preview")
+
+    def test_missing_publication_date_is_explicit_not_download_mtime(self):
+        date, source = pod2m4b._pod2m4b_publication_date({})
+        self.assertEqual((date, source), ("Unknown Date", "unavailable"))
+        stem = pod2m4b._pod2m4b_episode_output_stem(
+            "Episode", Path("/podcasts/Show/episode.mp3"), False,
+            show="Show", publication_date=date,
+        )
+        self.assertEqual(stem, "Unknown Date - Show - Episode")
+
+    def test_filename_sanitizes_components_and_disambiguates_duplicates(self):
+        stem = pod2m4b._pod2m4b_episode_output_stem(
+            "A/B: Episode", Path("/podcasts/Show/a-b.mp3"), True,
+            show="Show? Name", publication_date="2026-12-20",
+        )
+        self.assertNotIn("/", stem)
+        self.assertNotIn(":", stem)
+        self.assertIn("2026-12-20 - Show_ Name - A_B_ Episode - a-b.mp3", stem)
+
+
 class DownloadOrderTests(unittest.TestCase):
     def test_episode_queue_filter_matches_one_exact_source(self):
         first = {"path": Path("/podcasts/show/one.mp3"), "show": "Show"}
