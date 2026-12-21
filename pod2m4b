@@ -1714,26 +1714,61 @@ def main():
                 folder.name.casefold(),
             ),
         )
-    sanitized_show_counts = {}
-    for source_dir in source_dirs:
-        key = _pod2m4b_safe_stem(source_dir.name).casefold()
-        sanitized_show_counts[key] = sanitized_show_counts.get(key, 0) + 1
     try:
-            # Probe every show first, then build one library-wide queue.  This
-        # prevents alphabetical show grouping from overriding download time.
+        # Rank source files by download timestamp before probing. This makes
+        # the 100-episode cap exact: an older file never backfills a failed
+        # or unconvertible member of the newest-100 set.
+        ranked_candidates = []
+        candidate_stat_failed = 0
+        for sd in source_dirs:
+            if args.show and sd.name != args.show:
+                continue
+            for item in sd.iterdir():
+                if (not item.is_file() or item.suffix.lower() not in EXTS
+                        or (args.episode_source and item.resolve() != target)):
+                    continue
+                try:
+                    stat = item.stat()
+                    ranked_candidates.append((
+                        -stat.st_mtime_ns, sd.name.casefold(),
+                        item.name.casefold(), str(item).casefold(), sd, item,
+                    ))
+                except OSError as exc:
+                    candidate_stat_failed += 1
+                    print(f'SKIP_STAT_ERROR: {item.name}: {exc}')
+        ranked_candidates.sort(key=lambda row: row[:4])
+        available_candidates = len(ranked_candidates)
+        if args.episode_source:
+            selected_candidates = ranked_candidates
+        else:
+            selected_candidates = ranked_candidates[:100]
+        deferred_candidates = max(0, available_candidates - len(selected_candidates))
+        selected_by_show = {}
+        for row in selected_candidates:
+            selected_by_show.setdefault(row[4], []).append(row[5])
+        print(
+            f'EPISODE_CAP: maximum=100 | available={available_candidates} '
+            f'| selected={len(selected_candidates)} | deferred={deferred_candidates}'
+        )
+        sanitized_show_counts = {}
+        for source_dir in source_dirs:
+            if source_dir not in selected_by_show:
+                continue
+            key = _pod2m4b_safe_stem(source_dir.name).casefold()
+            sanitized_show_counts[key] = sanitized_show_counts.get(key, 0) + 1
+
+        # Probe only the globally newest 100 downloads, across all shows.
         queue = []
         show_episode_counts = {}
         for show_index, sd in enumerate(source_dirs, 1):
-            if args.show and sd.name != args.show:
-                continue
-            print(f'SCANNING_SHOW [{show_index}/{len(source_dirs)}]: {sd.name}')
             candidates = sorted(
-                (item for item in sd.iterdir()
-                 if item.is_file() and item.suffix.lower() in EXTS
-                 and (not args.episode_source or item.resolve() == target)),
+                selected_by_show.get(sd, []),
                 key=lambda item: item.name.casefold(),
             )
-            print(f'SHOW_FILES: {len(candidates)} | {sd.name}')
+            if not candidates:
+                continue
+            print(f'SCANNING_SHOW [{show_index}/{len(source_dirs)}]: {sd.name}')
+            print(f'SHOW_FILES_SELECTED: {len(candidates)} | {sd.name}')
             for probe_index, p in enumerate(candidates, 1):
                 print(f'PROBING [{probe_index}/{len(candidates)}]: {p.name}')
                 try:
@@ -1805,6 +1840,7 @@ def main():
         queue.sort(key=_pod2m4b_download_sort_key)
         queue = _pod2m4b_filter_episode_queue(queue, args.episode_source)
         total = len(queue)
+        probe_failed += candidate_stat_failed
         shows = len(show_episode_counts)
         duplicate_stems = {}
         for episode in queue:
@@ -1864,7 +1900,8 @@ def main():
         print(
             f'SUMMARY: shows={shows} built={built} skipped={skipped} '
             f'failed={failed + probe_failed} processed={processed} '
-            f'probe_failed={probe_failed} remaining={probe_failed}'
+            f'probe_failed={probe_failed} remaining={probe_failed} '
+            f'deferred_by_cap={deferred_candidates}'
         )
         return 1 if failed or probe_failed else 0
 
