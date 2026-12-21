@@ -985,11 +985,28 @@ def main():
             queue.sort(key=_pod2m4b_download_sort_key)
             total = len(queue)
             shows = len(show_episode_counts)
+            duplicate_stems = {}
+            for episode in queue:
+                key = (
+                    episode['show'],
+                    _pod2m4b_safe_stem(
+                        episode['title'] or episode['path'].stem
+                    ).casefold(),
+                )
+                duplicate_stems[key] = duplicate_stems.get(key, 0) + 1
             print(f'DOWNLOAD_ORDER: newest-first | episodes={total} | shows={shows}')
             for index, episode in enumerate(queue, 1):
                 show = episode['show']
+                duplicate_key = (
+                    show,
+                    _pod2m4b_safe_stem(
+                        episode['title'] or episode['path'].stem
+                    ).casefold(),
+                )
                 episode['output_stem'] = _pod2m4b_episode_output_stem(
-                    episode['title'], episode['path'], False)
+                    episode['title'], episode['path'],
+                    duplicate_stems[duplicate_key] > 1,
+                )
                 print(
                     f'QUEUE [{index}/{total}]: '
                     f'{dt.datetime.fromtimestamp(episode["path"].stat().st_mtime).astimezone().isoformat()} '
