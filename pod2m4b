@@ -1234,7 +1234,7 @@ def _pod2m4b_build_episode(
         f"Duration: {episode['duration_ms'] / 1000:.3f}s\n\n"
         + note_blob.rstrip() + "\n"
     )
-    if write_txt:
+    if write_txt and has_provenance:
         note_blob = note_blob.rstrip() + "\n\n" + provenance_block + "\n"
     if output.exists() and not args.force:
         if _pod2m4b_existing_output_valid(output, chapters, total_ms):
