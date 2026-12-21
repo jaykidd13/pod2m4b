@@ -1,5 +1,6 @@
 """Regression tests for the preserved pod2m4b implementation."""
 import importlib.machinery
+import os
 import io
 import sys
 import importlib.util
@@ -1062,3 +1063,46 @@ class LockAndOptionalNotesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DownloadOrderTests(unittest.TestCase):
+    def test_global_queue_sorts_newest_download_first_across_shows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            older = root / "older.mp3"
+            newest = root / "newest.mp3"
+            middle = root / "middle.mp3"
+            for path in (older, newest, middle):
+                path.write_bytes(b"x")
+            os.utime(older, (100, 100))
+            os.utime(newest, (300, 300))
+            os.utime(middle, (200, 200))
+            queue = [
+                {"path": older, "show": "Zulu"},
+                {"path": newest, "show": "Alpha"},
+                {"path": middle, "show": "Bravo"},
+            ]
+            queue.sort(key=pod2m4b._pod2m4b_download_sort_key)
+            self.assertEqual(
+                [item["path"].name for item in queue],
+                ["newest.mp3", "middle.mp3", "older.mp3"],
+            )
+
+    def test_equal_download_times_use_deterministic_show_and_filename_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            alpha = root / "same-a.mp3"
+            bravo = root / "same-b.mp3"
+            alpha.write_bytes(b"x")
+            bravo.write_bytes(b"x")
+            os.utime(alpha, (500, 500))
+            os.utime(bravo, (500, 500))
+            queue = [
+                {"path": bravo, "show": "Zulu"},
+                {"path": alpha, "show": "Alpha"},
+            ]
+            queue.sort(key=pod2m4b._pod2m4b_download_sort_key)
+            self.assertEqual(
+                [(item["show"], item["path"].name) for item in queue],
+                [("Alpha", "same-a.mp3"), ("Zulu", "same-b.mp3")],
+            )
