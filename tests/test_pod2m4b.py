@@ -701,7 +701,7 @@ class EpisodeFirstChapterTests(unittest.TestCase):
                     episode, [html], sidecar
                 )
             )
-        self.assertEqual(count, 3)
+        self.assertEqual(count, 1)  # Only one marker came from show notes.
         self.assertEqual(
             [(start, title) for start, _end, title in chapters],
             [(0, "Sidecar opening"), (20000, "From show notes"),
