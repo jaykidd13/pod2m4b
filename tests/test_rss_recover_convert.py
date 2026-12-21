@@ -25,7 +25,8 @@ class BatchRecoveryTests(unittest.TestCase):
                  "duration_seconds": 120, "status": "NO_SHOW_NOTES"},
             ]}), encoding="utf-8")
             feed = {"complete": True, "matched": [
-                {"episode_title": "Good", "has_notes": True},
+                {"episode_title": "Good", "has_notes": True,
+                 "publication_date": "2024-05-06"},
                 {"episode_title": "No notes", "has_notes": False},
             ], "ambiguous": [{"episode_title": "Ambiguous",
                               "reason": "duplicate_exact_titles_in_feed"}]}
@@ -121,7 +122,7 @@ class BatchRecoveryTests(unittest.TestCase):
                 }],
             }), encoding="utf-8")
             payload = (b'<?xml version="1.0"?><rss><channel><item>'
-                       b'<title>Exact Episode</title><description><![CDATA['
+                       b'<title>Exact Episode</title><pubDate>Mon, 21 Dec 2026 00:00:00 GMT</pubDate><description><![CDATA['
                        b'Introductory show notes\n00:00 Intro\n00:01 First topic\n00:03 Second topic\nThanks for listening.'
                        b']]></description></item></channel></rss>')
 
