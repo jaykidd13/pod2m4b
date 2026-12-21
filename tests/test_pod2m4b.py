@@ -1113,7 +1113,6 @@ class DownloadOrderTests(unittest.TestCase):
             output_root = root / "output"
             state_root = root / "state"
             state_root.mkdir()
-            paths = []
             for show, filename, timestamp in (
                 ("Zulu Show", "older.mp3", 100),
                 ("Alpha Show", "newest.mp3", 300),
@@ -1124,7 +1123,6 @@ class DownloadOrderTests(unittest.TestCase):
                 path = folder / filename
                 path.write_bytes(b"fixture")
                 os.utime(path, (timestamp, timestamp))
-                paths.append(path)
 
             source_info = {
                 "format": {"duration": "10.0", "tags": {}},
@@ -1132,6 +1130,7 @@ class DownloadOrderTests(unittest.TestCase):
                 "chapters": [],
             }
             processed = []
+            output_log = io.StringIO()
             args = [
                 "pod2m4b", "--dry-run", "--source", str(source_root),
                 "--output", str(output_root),
@@ -1145,11 +1144,13 @@ class DownloadOrderTests(unittest.TestCase):
                 patch.object(pod2m4b, "_pod2m4b_build_episode", side_effect=fake_build),
                 patch.object(pod2m4b, "STATE", state_root),
                 patch.object(sys, "argv", args),
-                redirect_stdout(io.StringIO()),
+                redirect_stdout(output_log),
             ):
                 result = pod2m4b.main()
 
             self.assertEqual(result, 0)
+            self.assertIn("DOWNLOAD_ORDER: newest-first | episodes=3 | shows=3", output_log.getvalue())
+            self.assertIn("SCANNING_SHOW [", output_log.getvalue())
             self.assertEqual(
                 processed,
                 [
@@ -1158,6 +1159,90 @@ class DownloadOrderTests(unittest.TestCase):
                     ("Zulu Show", "older.mp3"),
                 ],
             )
+
+
+    def test_combine_show_orders_episodes_newest_first(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_root = root / "source"
+            for show, entries in (
+                ("Older Show", (("old.mp3", 100), ("new.mp3", 300))),
+                ("Middle Show", (("mid.mp3", 200),)),
+            ):
+                folder = source_root / show
+                folder.mkdir(parents=True)
+                for filename, timestamp in entries:
+                    path = folder / filename
+                    path.write_bytes(b"fixture")
+                    os.utime(path, (timestamp, timestamp))
+
+            source_info = {
+                "format": {"duration": "10.0", "tags": {}},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [],
+            }
+            captured = []
+            def fake_metadata(show, episodes, _gap):
+                captured.append((show, [item["path"].name for item in episodes]))
+                return ";FFMETADATA1\\n", [], 10000
+
+            args = [
+                "pod2m4b", "--combine-show", "--dry-run",
+                "--source", str(source_root), "--output", str(root / "output"),
+            ]
+            with (
+                patch.object(pod2m4b, "probe", return_value=source_info),
+                patch.object(pod2m4b, "ffmeta_text", side_effect=fake_metadata),
+                patch.object(sys, "argv", args),
+                redirect_stdout(io.StringIO()),
+            ):
+                result = pod2m4b.main()
+
+            self.assertEqual(result, 0)
+            self.assertEqual(
+                captured,
+                [
+                    ("Older Show", ["new.mp3", "old.mp3"]),
+                    ("Middle Show", ["mid.mp3"]),
+                ],
+            )
+
+    def test_probe_failure_is_reported_and_returns_nonzero(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folder = root / "source" / "Show"
+            folder.mkdir(parents=True)
+            bad = folder / "bad.mp3"
+            good = folder / "good.mp3"
+            bad.write_bytes(b"bad")
+            good.write_bytes(b"good")
+            os.utime(bad, (300, 300))
+            os.utime(good, (200, 200))
+            source_info = {
+                "format": {"duration": "10.0", "tags": {}},
+                "streams": [{"codec_type": "audio", "tags": {}}],
+                "chapters": [],
+            }
+            def fake_probe(path):
+                if Path(path).name == "bad.mp3":
+                    raise RuntimeError("fixture probe failure")
+                return source_info
+            args = [
+                "pod2m4b", "--dry-run", "--source", str(root / "source"),
+                "--output", str(root / "output"),
+            ]
+            output_log = io.StringIO()
+            with (
+                patch.object(pod2m4b, "probe", side_effect=fake_probe),
+                patch.object(pod2m4b, "_pod2m4b_build_episode", return_value="dry-run"),
+                patch.object(sys, "argv", args),
+                redirect_stdout(output_log),
+            ):
+                result = pod2m4b.main()
+
+            self.assertEqual(result, 1)
+            self.assertIn("probe_failed=1", output_log.getvalue())
+            self.assertIn("SKIP_PROBE_ERROR: bad.mp3", output_log.getvalue())
 
 if __name__ == "__main__":
     unittest.main()
