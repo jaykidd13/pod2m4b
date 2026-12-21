@@ -717,7 +717,7 @@ class MultiShowPipelineTests(unittest.TestCase):
             )
             for show in ("Show Alpha", "Show Beta"):
                 for index in (1, 2):
-                    stem = f"episode-{index:02d}"
+                    stem = f"Unknown Date - {show} - episode-{index:02d}"
                     self.assertTrue(
                         (output_root / show / f"{stem}.m4b").is_file()
                     )
