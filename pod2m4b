@@ -1168,6 +1168,13 @@ def _pod2m4b_build_episode(
     args, show, episode, notes_root, include_show_html=False, output_show=None
 ):
     """Create one validated M4B per source episode, without changing its source."""
+    publication_date = publication_dates.parse_full_date(
+        episode.get("publication_date")
+    )
+    if not publication_date:
+        raise RuntimeError(
+            "refusing to build M4B without a verified complete publication date"
+        )
     show_dir = args.output / (output_show or _pod2m4b_safe_stem(show))
     if not args.dry_run:
         show_dir.mkdir(parents=True, exist_ok=True)
@@ -1267,8 +1274,8 @@ def _pod2m4b_build_episode(
             "-map_metadata", "0", "-map_chapters", "1",
             "-metadata", f"title={episode['title']}",
             "-metadata", f"album={show}",
-            "-metadata", f"date={episode['publication_date']}",
-            "-metadata", f"creation_time={episode['publication_date']}T00:00:00Z",
+            "-metadata", f"date={publication_date}",
+            "-metadata", f"creation_time={publication_date}T00:00:00Z",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
         ]
         if embedded_note_text.strip():
