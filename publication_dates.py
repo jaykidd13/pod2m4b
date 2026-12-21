@@ -12,7 +12,10 @@ import html
 import json
 import os
 import re
+import socket
+import ipaddress
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -65,14 +68,57 @@ def embedded_date(tags):
     return None
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(
+            req.full_url, code, "redirects are not followed for date lookups",
+            headers, fp
+        )
+
+
+def _validate_public_https_url(url):
+    parsed = urllib.parse.urlsplit(str(url))
+    if (parsed.scheme.casefold() != "https" or not parsed.hostname
+            or parsed.username or parsed.password or parsed.fragment):
+        raise ValueError("date lookup requires a clean absolute HTTPS URL")
+    host = parsed.hostname.rstrip(".").encode("idna").decode("ascii")
+    try:
+        literal = ipaddress.ip_address(host.strip("[]"))
+        addresses = [literal]
+    except ValueError:
+        try:
+            addresses = [
+                ipaddress.ip_address(item[4][0])
+                for item in socket.getaddrinfo(
+                    host, parsed.port or 443, type=socket.SOCK_STREAM
+                )
+            ]
+        except OSError as exc:
+            raise ValueError("date lookup hostname did not resolve safely") from exc
+    if not addresses or any(
+        not address.is_global or address.is_multicast or address.is_reserved
+        for address in addresses
+    ):
+        raise ValueError("date lookup host resolves to a non-public address")
+    return urllib.parse.urlunsplit(
+        (parsed.scheme, parsed.netloc, parsed.path or "/", parsed.query, "")
+    )
+
+
 def _fetch(url, *, headers=None, timeout=TIMEOUT, max_bytes=MAX_BYTES):
-    parsed = urllib.parse.urlparse(str(url))
-    if parsed.scheme != "https" or not parsed.hostname:
-        raise ValueError("date lookup requires an absolute HTTPS URL")
-    request_headers = {"User-Agent": USER_AGENT, "Accept": "application/rss+xml, application/atom+xml, application/json, text/html"}
+    safe_url = _validate_public_https_url(url)
+    request_headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "application/rss+xml, application/atom+xml, application/json, text/html",
+    }
     request_headers.update(headers or {})
-    request = urllib.request.Request(url, headers=request_headers)
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    request = urllib.request.Request(safe_url, headers=request_headers)
+    # Ignore environment proxy settings and reject redirects rather than allowing
+    # an otherwise-public URL to redirect into a private/local network.
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), _NoRedirect()
+    )
+    with opener.open(request, timeout=timeout) as response:
         data = response.read(max_bytes + 1)
     if len(data) > max_bytes:
         raise ValueError("response exceeded date-lookup size limit")
