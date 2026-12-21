@@ -1276,6 +1276,11 @@ def _pod2m4b_build_episode(
             "-metadata", f"album={show}",
             "-metadata", f"date={publication_date}",
             "-metadata", f"creation_time={publication_date}T00:00:00Z",
+            "-metadata", f"publication_date_source={episode.get('publication_date_source', '')}",
+            "-metadata", f"publication_date_url={episode.get('publication_date_url', '')}",
+            "-metadata", f"publication_date_raw={episode.get('publication_date_raw', '')}",
+            "-metadata", f"publication_date_match={episode.get('publication_date_match', '')}",
+            "-metadata", f"publication_date_retrieved_at={episode.get('publication_date_retrieved_at', '')}",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
         ]
         if embedded_note_text.strip():
@@ -1945,6 +1950,8 @@ def main():
                         'publication_date_source': publication_date_source,
                         'publication_date_url': resolved_date.get('url', ''),
                         'publication_date_raw': resolved_date.get('raw', ''),
+                        'publication_date_match': resolved_date.get('match', 'none'),
+                        'publication_date_retrieved_at': resolved_date.get('retrieved_at', ''),
                         'publication_date_status': resolved_date.get('status', 'HOLD'),
                         'duration_ms': dur,
                         'subchapters': timestamp_items(note_text, dur / 1000),
