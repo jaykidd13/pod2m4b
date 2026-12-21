@@ -869,10 +869,12 @@ def _pod2m4b_fetch_rss_chapter_text(feed_url, item_title, duration_seconds,
             seconds = float(raw_start)
         except (TypeError, ValueError):
             continue
-        if seconds != seconds or seconds < 0:
+        # Compare against the finite episode duration before multiplying.
+        # This safely rejects NaN, infinities, and enormous numeric values.
+        if seconds != seconds or seconds < 0 or seconds >= duration_seconds - 0.25:
             continue
         start_ms = round(seconds * 1000)
-        if start_ms >= duration_ms - 250 or start_ms <= last_ms:
+        if start_ms <= last_ms:
             continue
         whole_seconds = start_ms // 1000
         hours, remainder = divmod(whole_seconds, 3600)
