@@ -8,15 +8,34 @@ is ever passed. Source audio and audit JSON remain untouched.
 from __future__ import annotations
 
 import argparse
+import importlib.machinery
+import importlib.util
 import json
 import subprocess
 import sys
 from pathlib import Path
-
-import rss_chapter_preview as preview
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
 CONVERTER = ROOT / "pod2m4b"
+LOADER = importlib.machinery.SourceFileLoader("pod2m4b_batch", str(CONVERTER))
+SPEC = importlib.util.spec_from_loader(LOADER.name, LOADER)
+pod2m4b = importlib.util.module_from_spec(SPEC)
+LOADER.exec_module(pod2m4b)
+
+
+def parse_feed_mapping(values: list[str]) -> dict[str, str]:
+    mapping = {}
+    for value in values:
+        show, separator, url = value.partition("=")
+        show, url = show.strip(), url.strip()
+        parsed = urlparse(url)
+        if not separator or not show or parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError("invalid --feed mapping: " + repr(value))
+        if show in mapping and mapping[show] != url:
+            raise ValueError("conflicting feed URLs for show: " + show)
+        mapping[show] = url
+    return mapping
 
 
 def build_plan(audit_path: Path, feeds: dict[str, str], timeout: int = 20) -> dict:
@@ -36,12 +55,10 @@ def build_plan(audit_path: Path, feeds: dict[str, str], timeout: int = 20) -> di
             continue
         titles = [str(row.get("title") or "").strip() for row in missing]
         if any(not title for title in titles):
-            raise ValueError(f"{show}: audit contains an episode without an exact title")
-        result = preview.pod2m4b._pod2m4b_preview_rss_matches(
-            feed_url, titles, timeout=timeout
-        )
+            raise ValueError(show + ": audit contains an episode without an exact title")
+        result = pod2m4b._pod2m4b_preview_rss_matches(feed_url, titles, timeout=timeout)
         if not result.get("complete"):
-            raise RuntimeError(f"{show}: RSS feed scan incomplete; refusing batch")
+            raise RuntimeError(show + ": RSS feed scan incomplete; refusing batch")
         matched = {row["episode_title"]: row for row in result.get("matched", [])}
         ambiguous = {row["episode_title"]: row for row in result.get("ambiguous", [])}
         for row in missing:
@@ -118,12 +135,11 @@ def main() -> int:
     if not 1 <= args.timeout <= 60:
         parser.error("--timeout must be between 1 and 60 seconds")
     try:
-        feeds = preview.parse_feed_mapping(args.feed)
+        feeds = parse_feed_mapping(args.feed)
         if not feeds:
-            parser.error("supply at least one --feed SHOW=URL mapping")
-        if Path(args.source).expanduser().resolve() != Path(
-            json.loads(args.audit_json.read_text(encoding="utf-8"))["source"]
-        ).expanduser().resolve():
+            parser.error("supply at least one explicit --feed SHOW=URL mapping")
+        audit = json.loads(args.audit_json.read_text(encoding="utf-8"))
+        if Path(args.source).expanduser().resolve() != Path(audit["source"]).expanduser().resolve():
             raise ValueError("--source must exactly match the source root recorded in the audit")
         plan = build_plan(args.audit_json, feeds, timeout=args.timeout)
         print(json.dumps(plan, ensure_ascii=False, indent=2))
@@ -132,9 +148,9 @@ def main() -> int:
             return 0
         outcomes = apply_plan(plan, args.source, args.output)
         print(json.dumps({"applied": True, "results": outcomes}, ensure_ascii=False, indent=2))
-        return 1 if any(row["status"] not in ("CONVERTED",) for row in outcomes) else 0
+        return 1 if any(row["status"] != "CONVERTED" for row in outcomes) else 0
     except Exception as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print("ERROR: " + str(exc), file=sys.stderr)
         return 1
 
 
