@@ -340,7 +340,8 @@ def resolve_publication_date(*, tags, title, show):
     links = []
     for key in ("url", "purl", "website", "link", "podcast_url"):
         raw = str(tags.get(key, "")).strip()
-        if raw.startswith("https://") and raw not in links:
+        parsed = urllib.parse.urlparse(raw)
+        if parsed.scheme.casefold() == "https" and parsed.hostname and raw not in links:
             links.append(raw)
 
     feed_urls = []
