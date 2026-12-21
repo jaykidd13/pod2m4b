@@ -1535,9 +1535,11 @@ def _pod2m4b_audit(args):
             notes, _links = extract_notes(tags)
             note_text = "\n\n".join(f"[{key.upper()}]\n{value}" for key, value in notes)
             row["show_notes_source"] = ",".join(key for key, _value in notes) or "none"
-            row["show_notes_present"] = bool(note_text.strip())
             duration = row["duration_seconds"]
-            parsed = timestamp_items(note_text, duration) if note_text else []
+            parsed, descriptive_notes = _pod2m4b_split_timestamped_notes(
+                note_text, duration
+            )
+            row["show_notes_present"] = bool(descriptive_notes)
             row["chapter_timestamps"] = len(parsed)
             raw_markers = []
             for line in _pod2m4b_note_text(note_text).splitlines():
