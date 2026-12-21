@@ -1668,13 +1668,16 @@ def main():
                         except Exception as ex:
                             print(f'PODCASTADDICT_NOTES_FALLBACK_FAILED: {p.name}: {ex}')
                     dur = duration_ms(info)
+                    download_date, download_date_source = _pod2m4b_download_date(
+                        p, download_stat.st_mtime
+                    )
                     queue.append({
                         'path': p, 'download_mtime_ns': download_stat.st_mtime_ns,
                         'download_mtime': download_stat.st_mtime,
                         'info': info, 'tags': tags,
                         'title': title, 'notes': note_text,
-                        'download_date': _pod2m4b_download_date(p, download_stat.st_mtime)[0],
-                        'download_date_source': _pod2m4b_download_date(p, download_stat.st_mtime)[1],
+                        'download_date': download_date,
+                        'download_date_source': download_date_source,
                         'publication_date': embedded_date,
                         'publication_date_source': embedded_date_source,
                         'duration_ms': dur,
