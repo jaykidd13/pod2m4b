@@ -30,6 +30,22 @@ class PublicationDateTests(unittest.TestCase):
         self.assertEqual(result["date"], "2025-04-03")
         self.assertEqual(result["source"], "embedded:originaldate")
 
+    def test_creation_time_is_not_treated_as_publication_date(self):
+        self.assertIsNone(embedded_date({"creation_time": "2026-12-21T13:45:00Z"}))
+
+    def test_page_upload_date_is_not_treated_as_publication_date(self):
+        html_page = """
+        <html><head><title>Episode One</title></head>
+        <body><script type="application/ld+json">
+        {"@type":"PodcastEpisode","name":"Episode One",
+         "uploadDate":"2026-12-21"}
+        </script></body></html>
+        """
+        with patch.object(publication_dates, "_fetch", return_value=html_page.encode()):
+            self.assertIsNone(publication_dates._page_date(
+                "https://example.com/episode", "Episode One", source="publisher"
+            ))
+
     def test_rejects_private_literal_hosts(self):
         for url in (
             "https://127.0.0.1/feed.xml",
