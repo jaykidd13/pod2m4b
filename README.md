@@ -206,3 +206,39 @@ candidate feed belongs to a show, does not yet verify episode-title matches,
 and never downloads or applies show notes. Review candidate feeds before using
 them with the exact-title RSS fallback. The command is read-only with respect
 to the media library.
+
+
+## Batch RSS recovery into real M4B conversions
+
+For a whole audited library, use the new batch bridge. It requires explicit,
+human-reviewed show-to-feed mappings. The default command is read-only: it
+scans each complete feed, accepts only unique exact episode-title matches
+whose RSS item contains notes, and prints a conversion-ready preflight plan.
+
+```sh
+python rss_recover_convert.py "$HOME/.cache/pod2m4b/audit.json" \
+  --source "/sdcard/Android/media/com.bambuna.podcastaddict/podcast" \
+  --output "/sdcard/Download/AUDIOS" \
+  --feed "Show One=https://example.com/show-one.xml" \
+  --feed "Show Two=https://example.com/show-two.xml"
+```
+
+After reviewing the plan, add `--apply` to run each READY episode through the
+existing `pod2m4b` converter. The bridge does not pass `--force`; existing
+M4Bs are therefore never replaced. The converter re-fetches the exact RSS item,
+probes the actual source duration, parses timestamps against that duration,
+writes chapters into the M4B, validates the muxed chapter boundaries and full
+audio decode, and writes a companion TXT only when one does not already exist.
+Publication-date tags and date-first filenames continue through the normal
+conversion path. Failed or ambiguous episodes are not converted, and source
+audio is never modified.
+
+```sh
+python rss_recover_convert.py --help
+```
+
+A complete-feed unique-title preflight is required before every batch run.
+Feed URLs must be checked by the operator to ensure they belong to the intended
+show. The bridge is resumable: rerun the same command after interruption;
+validated completed M4Bs are skipped by the converter. Keep the original audit
+JSON and review the per-episode result output.
