@@ -3,6 +3,7 @@
 from __future__ import annotations
 import argparse, hashlib, datetime as dt, json, os, re, shutil, subprocess, tempfile, urllib.request, xml.etree.ElementTree as ET
 import clock
+import publication_dates
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -1266,6 +1267,8 @@ def _pod2m4b_build_episode(
             "-map_metadata", "0", "-map_chapters", "1",
             "-metadata", f"title={episode['title']}",
             "-metadata", f"album={show}",
+            "-metadata", f"date={episode['publication_date']}",
+            "-metadata", f"creation_time={episode['publication_date']}T00:00:00Z",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
         ]
         if embedded_note_text.strip():
@@ -1884,6 +1887,11 @@ def main():
                     filename_title, filename_date = _pod2m4b_filename_metadata(p)
                     title = _pod2m4b_episode_title(tags, p)
                     embedded_date, embedded_date_source = _pod2m4b_publication_date(tags)
+                    resolved_date = publication_dates.resolve_publication_date(
+                        tags=tags, title=title, show=sd.name
+                    )
+                    publication_date = resolved_date.get("date") or embedded_date
+                    publication_date_source = resolved_date.get("source") or embedded_date_source
                     note_text = '\n\n'.join(
                         f'[{k.upper()}]\n{v}' for k, v in notes)
                     if links:
@@ -1926,8 +1934,11 @@ def main():
                         'title': title, 'notes': note_text,
                         'download_date': download_date,
                         'download_date_source': download_date_source,
-                        'publication_date': embedded_date,
-                        'publication_date_source': embedded_date_source,
+                        'publication_date': publication_date,
+                        'publication_date_source': publication_date_source,
+                        'publication_date_url': resolved_date.get('url', ''),
+                        'publication_date_raw': resolved_date.get('raw', ''),
+                        'publication_date_status': resolved_date.get('status', 'HOLD'),
                         'duration_ms': dur,
                         'subchapters': timestamp_items(note_text, dur / 1000),
                         'show': sd.name,
@@ -1939,6 +1950,18 @@ def main():
                     print(f'SKIP_PROBE_ERROR: {p.name}: {ex}')
         queue.sort(key=_pod2m4b_download_sort_key)
         queue = _pod2m4b_filter_episode_queue(queue, args.episode_source)
+        # Publication-date holds happen only after the global newest-100 set
+        # has been fixed. Held files never cause older candidates to backfill.
+        held = [episode for episode in queue
+                if not episode.get('publication_date')
+                or episode.get('publication_date_status') == 'HOLD']
+        for episode in held:
+            print(
+                f"HOLD_PUBLICATION_DATE: {episode['show']} / {episode['title']} "
+                f"| source={episode.get('publication_date_source', 'unavailable')} "
+                f"| raw={episode.get('publication_date_raw', '')!r}"
+            )
+        queue = [episode for episode in queue if episode not in held]
         total = len(queue)
         probe_failed += candidate_stat_failed
         shows = len(show_episode_counts)
@@ -1973,7 +1996,9 @@ def main():
             print(
                 f'QUEUE [{index}/{total}]: '
                 f'{clock.from_timestamp(episode["download_mtime"]).isoformat()} '
-                f'| {show} / {episode["title"]}'
+                f'| {show} / {episode["title"]} '
+                f'| publication={episode["publication_date"]} '
+                f'({episode["publication_date_source"]})'
             )
             try:
                 result = _pod2m4b_build_episode(
@@ -2002,7 +2027,8 @@ def main():
             f'SUMMARY: shows={shows} built={built} skipped={skipped} '
             f'failed={failed + probe_failed} processed={processed} '
             f'probe_failed={probe_failed} remaining={probe_failed} '
-            f'deferred_by_cap={deferred_candidates}'
+            f'deferred_by_cap={deferred_candidates} '
+            f'held_publication_date={len(held)}'
         )
         return 1 if failed or probe_failed else 0
 
