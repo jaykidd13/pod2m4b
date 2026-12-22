@@ -225,30 +225,34 @@ def main() -> int:
                 if str(ep.get("date_tags", {}).get(key, "")).strip()
             })
             try:
-                feed_url = explicit_feeds[0] if len(explicit_feeds) == 1 else ""
                 if len(explicit_feeds) > 1:
                     raise RuntimeError("multiple conflicting embedded RSS feed URLs for this show")
-                if not feed_url:
-                    feed_url = publication_dates._apple_feed_for_show(show)
-                if not feed_url:
-                    rss_stats["show_errors"].append({"show": show, "status": "NO_UNIQUE_EXACT_SHOW_FEED"})
-                    continue
-                requests = []
+                feed_url = explicit_feeds[0] if explicit_feeds else publication_dates._apple_feed_for_show(show)
                 for ep in episodes:
-                    tags = ep.get("date_tags", {})
-                    requests.append({
-                        "title": ep["title"],
-                        "guid": next((tags.get(k, "") for k in GUID_KEYS if tags.get(k)), ""),
-                        "enclosure_url": next((tags.get(k, "") for k in ENCLOSURE_KEYS if tags.get(k)), ""),
-                    })
-                evidence = publication_dates.resolve_rss_dates_for_episodes(feed_url, requests)
-                for ep, item in zip(episodes, evidence):
-                    if item:
-                        ep["publication_date"] = item["date"]
-                        ep["date_evidence"] = "rss:{}:{}:{}".format(item["match"], item["url"], item["raw"])
+                    evidence = publication_dates.resolve_publication_date(
+                        tags=ep.get("date_tags", {}),
+                        title=ep["title"],
+                        show=show,
+                        explicit_feed_url=feed_url or "",
+                    )
+                    if evidence and evidence.get("status") == "VERIFIED":
+                        ep["publication_date"] = evidence["date"]
+                        ep["date_evidence"] = "rss:{}:{}:{}:{}".format(
+                            evidence.get("source", ""),
+                            evidence.get("match", ""),
+                            evidence.get("url", ""),
+                            evidence.get("raw", ""),
+                        )
                         rss_stats["dates_recovered"] += 1
+                    else:
+                        rss_stats["show_errors"].append({
+                            "show": show, "episode": ep["title"],
+                            "status": "NO_EXACT_VERIFIED_DATE",
+                        })
             except Exception as exc:
-                rss_stats["show_errors"].append({"show": show, "status": "RSS_LOOKUP_ERROR", "error": str(exc)})
+                rss_stats["show_errors"].append({
+                    "show": show, "status": "RSS_LOOKUP_ERROR", "error": str(exc)
+                })
     rows, orphan_outputs = reconcile(sources, outputs)
     for row in rows:
         if row["disposition"] in ("READY", "REVIEW", "BLOCKED", "UNMATCHED"):
