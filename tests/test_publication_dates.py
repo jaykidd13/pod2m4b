@@ -111,15 +111,38 @@ class PublicationDateTests(unittest.TestCase):
                     "https://publisher.example/feed.xml"
                 )
 
-    def test_redirect_handler_refuses_redirects(self):
-        handler = publication_dates._NoRedirect()
+    def test_redirect_handler_revalidates_destination_before_following(self):
+        handler = publication_dates._SafeRedirect()
         request = publication_dates.urllib.request.Request(
             "https://public.example/feed.xml"
         )
-        with self.assertRaises(publication_dates.urllib.error.HTTPError):
-            handler.redirect_request(
-                request, None, 302, "Found", {}, "https://127.0.0.1/private"
+        with patch.object(
+            publication_dates, "_validate_public_https_url",
+            side_effect=lambda url: url,
+        ) as validate:
+            redirected = handler.redirect_request(
+                request, None, 302, "Found", {}, "https://cdn.example/feed.xml"
             )
+        validate.assert_called_once_with("https://cdn.example/feed.xml")
+        self.assertEqual(redirected.full_url, "https://cdn.example/feed.xml")
+
+    def test_redirect_handler_rejects_private_destination(self):
+        handler = publication_dates._SafeRedirect()
+        request = publication_dates.urllib.request.Request(
+            "https://public.example/feed.xml"
+        )
+        with patch.object(
+            publication_dates, "_validate_public_https_url",
+            side_effect=ValueError("non-public redirect target"),
+        ):
+            with self.assertRaisesRegex(ValueError, "non-public"):
+                handler.redirect_request(
+                    request, None, 302, "Found", {},
+                    "https://127.0.0.1/private"
+                )
+
+    def test_rss_response_limit_covers_large_feeds(self):
+        self.assertEqual(publication_dates.MAX_BYTES, 16 * 1024 * 1024)
 
 
     def test_rss_prefers_exact_guid_over_duplicate_titles(self):
