@@ -2,7 +2,7 @@ import unittest
 from recovery_runner import candidate_matches, chapter_details, duration_compatible, norm, parse_date, reconcile
 
 def row(show="Show", title="Episode 1", duration=600, path="/x"):
-    return {"show":show,"title":title,"identity":norm(title),"duration_seconds":duration,"path":path,"chapters":0,"chapter_details":[],"size_bytes":100,"publication_date":"2026-12-21"}
+    return {"show":show,"title":title,"identity":norm(title),"duration_seconds":duration,"path":path,"chapters":0,"chapter_details":[],"size_bytes":100,"publication_date":"2026-12-21","date_evidence":"embedded:date=2026-12-21"}
 
 class RecoveryRunnerTests(unittest.TestCase):
     def test_exact_unique_match(self):
