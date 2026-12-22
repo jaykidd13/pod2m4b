@@ -5,6 +5,14 @@ import os
 from pathlib import Path
 
 
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def prune_deleted_sources(source_root: Path, output_root: Path, apply: bool = False) -> int:
     source_root = source_root.expanduser().resolve()
     output_root = output_root.expanduser().resolve()
@@ -23,7 +31,7 @@ def prune_deleted_sources(source_root: Path, output_root: Path, apply: bool = Fa
             if path.suffix.lower() not in extensions:
                 continue
             try:
-                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                digest = sha256_file(path)
             except OSError as exc:
                 raise RuntimeError(f"source scan incomplete ({path}): {exc}; refusing cleanup")
             source_hashes.setdefault(digest, []).append(path.resolve())
@@ -48,7 +56,7 @@ def prune_deleted_sources(source_root: Path, output_root: Path, apply: bool = Fa
             print(f"HOLD_OUTPUT_PATH_MISMATCH: {output}")
             continue
         try:
-            current_output_digest = hashlib.sha256(output.read_bytes()).hexdigest()
+            current_output_digest = sha256_file(output)
         except OSError as exc:
             raise RuntimeError(f"cannot verify output {output}: {exc}; refusing cleanup")
         if current_output_digest != output_digest:
@@ -61,7 +69,7 @@ def prune_deleted_sources(source_root: Path, output_root: Path, apply: bool = Fa
             continue
         if source.is_file():
             try:
-                current = hashlib.sha256(source.read_bytes()).hexdigest()
+                current = sha256_file(source)
             except OSError as exc:
                 raise RuntimeError(f"cannot verify source {source}: {exc}; refusing cleanup")
             if current != digest:
