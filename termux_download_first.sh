@@ -30,7 +30,7 @@ finish() {
 fail() { echo "BLOCKED: $1"; RC=1; finish; }
 echo "========== POD2M4B DOWNLOAD-FIRST =========="
 echo "OPML is not used. Subscriptions do not determine the queue."
-echo "Downloaded files determine the queue; newest download first."
+echo "Downloaded files define the queue; verified publication date determines priority."
 for c in gh git python; do command -v "$c" >/dev/null 2>&1 || fail "Missing command: $c"; done
 if [ "$MODE" != SYSTEM_STATUS ]; then
   for c in ffmpeg ffprobe; do command -v "$c" >/dev/null 2>&1 || fail "Missing command: $c"; done
@@ -58,8 +58,8 @@ if [ "$MODE" = SYSTEM_STATUS ]; then
 fi
 echo "SOURCE_AUDIO_IS_READ_ONLY=YES"
 echo "EXISTING_M4B_OVERWRITE=DISABLED"
-echo "QUEUE_POLICY=LIBRARY_WIDE_NEWEST_100_DOWNLOADS_FIRST"
-echo "Starting production converter..."
+echo "QUEUE_POLICY=LIBRARY_WIDE_NEWEST_100_VERIFIED_PUBLICATION_DATES_FIRST"
+echo "Starting production converter: verified publication date, newest first..."
 if [ "$MODE" = DRY_RUN ]; then python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --dry-run
 else python "$APP/pod2m4b" --source "$SRC" --output "$OUT"; fi
 RC=$?
