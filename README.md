@@ -56,20 +56,23 @@ available for rollback.
 After authenticating GitHub CLI in Termux and granting storage access, run:
 
 ```sh
-gh api repos/jaykidd13/pod2m4b/contents/termux_download_first.sh --jq .content | base64 -d | bash
+gh api 'repos/jaykidd13/pod2m4b/contents/termux_download_first.sh?ref=feat%2Fpublication-date-first-queue-20261222' --jq .content | base64 -d | bash
 ```
 
 This runs the production converter against the downloaded Podcast Addict audio
 folder. **Downloaded files—not OPML subscriptions—define the queue.** The
-converter probes downloaded episodes, resolves verified publication dates, and
-then selects **at most the 100 newest publication-dated episodes across the
+converter probes all downloaded episodes, resolves verified publication dates,
+and then selects **at most the 100 newest publication-dated episodes across the
 entire library**, not 100 per show. Episodes are processed globally by
 publication date, newest first; filesystem download timestamps are retained as
 download provenance only and never determine priority. Episodes without a
 verified full publication date are held for review and are not assigned a
 guessed date. The cap is applied after date resolution, so an unknown-date
 episode cannot displace a verified episode. RSS is not required when a trusted
-embedded or other supported publication-date source is available.
+embedded or other supported publication-date source is available. Because
+priority cannot be known until dates are resolved, this full-library preflight
+takes longer than the previous download-time-first scan; Apple show-feed
+discovery is cached per show during each run.
 
 The default invocation performs conversion. Existing M4Bs are not overwritten,
 source downloads are read-only, and outputs go through the production
