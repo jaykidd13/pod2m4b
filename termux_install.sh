@@ -5,8 +5,8 @@ umask 077
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BASE="$HOME/.local/share/pod2m4b"
 RELEASES="$BASE/releases"
-RELEASE_BRANCH="feat/authoritative-recovery-runner-20261221"
-RELEASE="$RELEASES/orphan-cleanup-$STAMP"
+RELEASE_BRANCH="feat/publication-date-first-queue-20261222"
+RELEASE="$RELEASES/publication-date-first-$STAMP"
 BACKUP="$HOME/.local/backups/pod2m4b/install-$STAMP"
 LOG="$HOME/.cache/pod2m4b/install-$STAMP.log"
 SUMMARY="$HOME/.cache/pod2m4b/install-summary-$STAMP.txt"
@@ -46,7 +46,7 @@ command -v git >/dev/null 2>&1 || fail "Git is unavailable."
 [ ! -e "$RELEASE" ] || fail "Release destination already exists: $RELEASE"
 
 STAGE="$RELEASES/.stage-$STAMP"
-git clone --depth 1 --branch "$RELEASE_BRANCH" https://github.com/jaykidd13/pod2m4b.git "$STAGE" || fail "Could not clone the main release."
+git clone --depth 1 --branch "$RELEASE_BRANCH" https://github.com/jaykidd13/pod2m4b.git "$STAGE" || fail "Could not clone the publication-date-first release."
 for file in pod2m4b clock.py publication_dates.py orphan_cleanup.py; do
   [ -s "$STAGE/$file" ] || fail "Release is missing required file: $file"
 done
