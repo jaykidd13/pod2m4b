@@ -381,7 +381,7 @@ def resolve_publication_date(*, tags, title, show, explicit_feed_url=""):
     evidence = []
     found = embedded_date(tags)
     if found:
-        return _with_retrieval_timestamp({**found, "status": "VERIFIED", "corroboration": evidence})
+        return _with_retrieval_timestamp({**found, "status": "VERIFIED", "corroboration": evidence, "diagnostics": []})
 
     links = []
     for key in ("url", "purl", "website", "link", "podcast_url"):
