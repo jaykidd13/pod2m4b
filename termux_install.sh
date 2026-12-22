@@ -5,7 +5,7 @@ umask 077
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BASE="$HOME/.local/share/pod2m4b"
 RELEASES="$BASE/releases"
-RELEASE_BRANCH="feat/publication-date-first-queue-20261222"
+RELEASE_BRANCH="release/date-first-resolver-fix-20261222"
 RELEASE="$RELEASES/publication-date-first-$STAMP"
 BACKUP="$HOME/.local/backups/pod2m4b/install-$STAMP"
 LOG="$HOME/.cache/pod2m4b/install-$STAMP.log"
