@@ -40,10 +40,10 @@ Install the complete release instead of copying only the `pod2m4b` Python
 script into `$PREFIX/bin`:
 
 ```sh
-gh api 'repos/jaykidd13/pod2m4b/contents/termux_install.sh?ref=feat%2Fauthoritative-recovery-runner-20261221' --jq .content | base64 -d | bash
+gh api 'repos/jaykidd13/pod2m4b/contents/termux_install.sh?ref=feat%2Fpublication-date-first-queue-20261222' --jq .content | base64 -d | bash
 ```
 
-The installer stages the tested orphan-cleanup branch under
+The installer stages the publication-date-first release branch under
 `~/.local/share/pod2m4b/releases`, verifies the CLI and companion-module
 imports from outside the checkout, backs up any existing launcher, and
 atomically installs a small launcher that points to the staged release.
