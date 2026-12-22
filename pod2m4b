@@ -1966,9 +1966,11 @@ def main():
             try:
                 items = list(sd.iterdir())
             except OSError as exc:
-                candidate_stat_failed += 1
-                print(f'SKIP_SHOW_SCAN_ERROR: {sd}: {exc}')
-                continue
+                print(f'FATAL_SHOW_SCAN_ERROR: {sd}: {exc}')
+                raise RuntimeError(
+                    f"cannot establish complete library-wide publication-date order; "
+                    f"show folder scan failed: {sd}"
+                ) from exc
             for item in items:
                 if (not item.is_file() or item.suffix.lower() not in EXTS
                         or (args.episode_source and item.resolve() != target)):
@@ -1977,8 +1979,11 @@ def main():
                     item.stat()
                     ranked_candidates.append((sd, item))
                 except OSError as exc:
-                    candidate_stat_failed += 1
-                    print(f'SKIP_STAT_ERROR: {item.name}: {exc}')
+                    print(f'FATAL_CANDIDATE_STAT_ERROR: {item}: {exc}')
+                    raise RuntimeError(
+                        "cannot establish complete library-wide publication-date "
+                        f"order; candidate stat failed: {item}"
+                    ) from exc
         ranked_candidates.sort(
             key=lambda row: (row[0].name.casefold(), row[1].name.casefold(),
                              str(row[1]).casefold())
