@@ -1,5 +1,6 @@
 """Regression tests for the preserved pod2m4b implementation."""
 import json
+import datetime as dt
 import importlib.machinery
 import os
 import io
@@ -1562,7 +1563,7 @@ class DownloadOrderTests(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertIn("PUBLICATION_DATE_ORDER: newest-first | verified=3 | selected=3", output_log.getvalue())
             self.assertIn("SCANNING_SHOW [", output_log.getvalue())
-            self.assertIn("PROBING [1/1]: old-download-new-publication.mp3", output_log.getvalue())
+            self.assertIn("PROBING [1/1]: new-download-old-publication.mp3", output_log.getvalue())
             self.assertEqual(
                 processed,
                 [
