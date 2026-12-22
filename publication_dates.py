@@ -407,6 +407,7 @@ def resolve_publication_date(*, tags, title, show, explicit_feed_url=""):
             feed_urls.append(url)
 
     # Source 2: original RSS/Atom feed.
+    attempts = []
     for feed in feed_urls:
         try:
             found = _rss_date_for_exact_title(
@@ -414,9 +415,10 @@ def resolve_publication_date(*, tags, title, show, explicit_feed_url=""):
                 enclosure_url=next((str(tags.get(k, "")).strip() for k in ("podcast_episode_url", "enclosure_url") if tags.get(k)), ""),
             )
             if found:
-                return _with_retrieval_timestamp({**found, "status": "VERIFIED", "corroboration": evidence})
-        except Exception:
-            continue
+                return _with_retrieval_timestamp({**found, "status": "VERIFIED", "corroboration": evidence, "diagnostics": attempts})
+            attempts.append({"source": "rss", "result": "no_exact_episode_match"})
+        except Exception as exc:
+            attempts.append({"source": "rss", "result": "lookup_error", "error": type(exc).__name__})
 
     # Source 3: Podcast Addict episode page.
     for url in links:
@@ -472,9 +474,24 @@ def resolve_publication_date(*, tags, title, show, explicit_feed_url=""):
             )
             if found:
                 return _with_retrieval_timestamp({**found, "source": "apple_discovered_rss",
-                        "status": "VERIFIED", "corroboration": evidence})
-    except Exception:
-        pass
+                        "status": "VERIFIED", "corroboration": evidence, "diagnostics": attempts})
+            attempts.append({"source": "apple_rss", "result": "no_exact_episode_match"})
+        else:
+            attempts.append({"source": "apple_search", "result": "exact_show_feed_not_found"})
+    except Exception as exc:
+        attempts.append({"source": "apple_search", "result": "lookup_error", "error": type(exc).__name__})
 
+    if not attempts:
+        attempts.append({"source": "metadata", "result": "no_usable_feed_or_episode_url"})
+    outcomes = {item.get("result") for item in attempts}
+    if "lookup_error" in outcomes:
+        reason = "LOOKUP_ERROR"
+    elif "no_exact_episode_match" in outcomes:
+        reason = "NO_EXACT_EPISODE_MATCH"
+    elif "exact_show_feed_not_found" in outcomes:
+        reason = "APPLE_SHOW_FEED_NOT_FOUND"
+    else:
+        reason = "NO_USABLE_DATE_METADATA"
     return _with_retrieval_timestamp({"date": "", "source": "unavailable", "raw": "", "url": "",
-            "match": "none", "status": "HOLD", "corroboration": evidence})
+            "match": "none", "status": "HOLD", "corroboration": evidence,
+            "diagnostics": attempts, "diagnostic_reason": reason})
