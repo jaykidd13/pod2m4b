@@ -2129,6 +2129,8 @@ def main():
                         'publication_date_match': resolved_date.get('match', 'none'),
                         'publication_date_retrieved_at': resolved_date.get('retrieved_at', ''),
                         'publication_date_status': resolved_date.get('status', 'HOLD'),
+                        'publication_date_diagnostics': resolved_date.get('diagnostics', []),
+                        'publication_date_diagnostic_reason': resolved_date.get('diagnostic_reason', ''),
                         'duration_ms': dur,
                         'subchapters': timestamp_items(note_text, dur / 1000),
                         'show': sd.name,
@@ -2151,7 +2153,8 @@ def main():
             print(
                 f"HOLD_PUBLICATION_DATE: {episode['show']} / {episode['title']} "
                 f"| source={episode.get('publication_date_source', 'unavailable')} "
-                f"| raw={episode.get('publication_date_raw', '')!r}"
+                f"| raw={episode.get('publication_date_raw', '')!r} "
+                f"| reason={episode.get('publication_date_diagnostic_reason', 'NOT_RECORDED')}"
             )
         eligible = [episode for episode in queue if episode not in held]
         if args.episode_source:
