@@ -2134,9 +2134,11 @@ def main():
                 f"| raw={episode.get('publication_date_raw', '')!r}"
             )
         eligible = [episode for episode in queue if episode not in held]
-        eligible.sort(key=_pod2m4b_publication_sort_key)
         if args.episode_source:
-            selected_queue, deferred_queue = eligible, []
+            selected_queue = sorted(
+                eligible, key=_pod2m4b_publication_sort_key
+            )
+            deferred_queue = []
         else:
             selected_queue, deferred_queue = _pod2m4b_select_publication_queue(
                 eligible, limit=100
