@@ -1,6 +1,7 @@
 from __future__ import annotations
 import hashlib
 import json
+import os
 from pathlib import Path
 
 
@@ -14,14 +15,18 @@ def prune_deleted_sources(source_root: Path, output_root: Path, apply: bool = Fa
         return 0
     extensions = {'.mp3', '.m4a', '.m4b', '.aac', '.ogg', '.opus', '.flac', '.wav', '.wma'}
     source_hashes = {}
-    for path in source_root.rglob('*'):
-        if not path.is_file() or path.suffix.lower() not in extensions:
-            continue
-        try:
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        except OSError as exc:
-            raise RuntimeError(f"source scan incomplete ({path}): {exc}; refusing cleanup")
-        source_hashes.setdefault(digest, []).append(path.resolve())
+    def scan_error(exc):
+        raise RuntimeError(f"source scan incomplete: {exc}; refusing cleanup")
+    for directory, _dirs, files in os.walk(source_root, onerror=scan_error):
+        for filename in files:
+            path = Path(directory) / filename
+            if path.suffix.lower() not in extensions:
+                continue
+            try:
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            except OSError as exc:
+                raise RuntimeError(f"source scan incomplete ({path}): {exc}; refusing cleanup")
+            source_hashes.setdefault(digest, []).append(path.resolve())
     candidates = []
     recorded = 0
     for sidecar in output_root.rglob('*.source.json'):
