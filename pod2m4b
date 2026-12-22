@@ -1444,7 +1444,7 @@ def _pod2m4b_build_episode(
             'source_sha256': source_identity_sha256,
             'output_path': str(output.resolve()),
             'schema_version': 1,
-        }, ensure_ascii=False, indent=2) + '\\n', encoding='utf-8')
+        }, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         os.replace(identity_tmp, identity_path)
         print(f"SUCCESS: {output}")
         print(
