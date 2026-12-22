@@ -896,10 +896,10 @@ def _pod2m4b_publication_date(tags):
     return "Unknown Date", "unavailable"
 
 def _pod2m4b_episode_output_stem(title, source_path, duplicate_title,
-                                  show=None, download_date=None):
-    """Build a safe date - podcast - episode filename for new conversions."""
+                                  show=None, publication_date=None):
+    """Build a safe publication-date - podcast - episode filename."""
     source_path = Path(source_path)
-    date_part = str(download_date or "").strip()
+    date_part = str(publication_date or "").strip()
     if date_part.casefold() in ("unknown date", "unavailable", "none", "null"):
         date_part = ""
     if date_part:
@@ -2184,7 +2184,7 @@ def main():
                 episode['title'], episode['path'],
                 duplicate_stems[duplicate_key] > 1,
                 show=show,
-                download_date=episode.get('publication_date') or 'Unknown Date',
+                publication_date=episode.get('publication_date') or 'Unknown Date',
             )
             print(
                 f'QUEUE [{index}/{total}]: '
