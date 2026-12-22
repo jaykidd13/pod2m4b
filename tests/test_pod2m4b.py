@@ -22,6 +22,15 @@ pod2m4b = importlib.util.module_from_spec(SPEC)
 LOADER.exec_module(pod2m4b)
 
 
+class NoOverwritePolicyTests(unittest.TestCase):
+    def test_force_override_is_not_a_supported_cli_option(self):
+        with patch.object(sys, "argv", ["pod2m4b", "--force"]):
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as raised:
+                    pod2m4b.main()
+        self.assertEqual(raised.exception.code, 2)
+
+
 class SourceLifecycleIntegrationTests(unittest.TestCase):
     def test_dry_run_previews_orphans_without_deleting(self):
         with tempfile.TemporaryDirectory() as directory:
