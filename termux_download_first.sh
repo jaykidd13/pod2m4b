@@ -15,11 +15,19 @@ exec > >(tee -a "$LOG") 2>&1
 RC=0
 MODE=CONVERT
 LIMIT=6
-for arg in "$@"; do
+while [ "$#" -gt 0 ]; do
+  arg="$1"
+  shift
   case "$arg" in
     --dry-run) MODE=DRY_RUN ;;
     --system-status) MODE=SYSTEM_STATUS ;;
-    --limit) shift; [ "$#" -gt 0 ] || { echo "BLOCKED: --limit requires a number"; exit 2; }; LIMIT="$1"; case "$LIMIT" in *[!0-9]*|"") echo "BLOCKED: invalid --limit: $LIMIT"; exit 2 ;; esac; [ "$LIMIT" -ge 1 ] || { echo "BLOCKED: --limit must be at least 1"; exit 2; } ;;
+    --limit)
+      [ "$#" -gt 0 ] || { echo "BLOCKED: --limit requires a number"; exit 2; }
+      LIMIT="$1"
+      shift
+      case "$LIMIT" in *[!0-9]*|"") echo "BLOCKED: invalid --limit: $LIMIT"; exit 2 ;; esac
+      [ "$LIMIT" -ge 1 ] || { echo "BLOCKED: --limit must be at least 1"; exit 2; }
+      ;;
     *) echo "BLOCKED: unsupported option $arg"; exit 2 ;;
   esac
 done
