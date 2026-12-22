@@ -1494,7 +1494,7 @@ def _pod2m4b_publication_sort_key(episode):
     )
 
 
-def _pod2m4b_select_publication_queue(queue, limit=100):
+def _pod2m4b_select_publication_queue(queue, limit=6):
     """Return the newest publication-dated episodes and deferred remainder."""
     if limit < 1:
         raise ValueError("publication queue limit must be positive")
@@ -1870,6 +1870,7 @@ def _pod2m4b_reconcile_source_lifecycle(args):
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--dry-run',action='store_true')
+    ap.add_argument('--limit', type=int, default=6, help='maximum verified episodes to process (default: 6)')
     ap.add_argument('--prune-deleted-sources', action='store_true', help='preview M4Bs whose original source was deleted')
     ap.add_argument('--confirm-prune', action='store_true', help='delete previewed orphan M4Bs and companion TXT files')
     ap.add_argument('--audit', action='store_true', help='read-only audit of source episodes; no media changes')
@@ -1899,6 +1900,8 @@ def main():
     ap.add_argument('--single-title',help='title and default full-recording chapter title')
     ap.add_argument('--single-output-name',help='output filename for standalone mode')
     args=ap.parse_args()
+    if args.limit < 1:
+        ap.error('--limit must be at least 1')
     if args.confirm_prune and not args.prune_deleted_sources:
         ap.error('--confirm-prune requires --prune-deleted-sources')
     if args.prune_deleted_sources:
@@ -1972,7 +1975,7 @@ def main():
         _pod2m4b_reconcile_source_lifecycle(args)
         # Publication dates are not known until each downloaded episode is
         # probed and its metadata/date sources are resolved. Inspect every
-        # candidate first; apply the global 100-episode cap only after sorting
+        # candidate first; apply the global configurable episode cap only after sorting
         # verified publication dates. Download timestamps never rank episodes.
         ranked_candidates = []
         for sd in source_dirs:
@@ -2161,7 +2164,7 @@ def main():
             deferred_queue = []
         else:
             selected_queue, deferred_queue = _pod2m4b_select_publication_queue(
-                eligible, limit=100
+                eligible, limit=args.limit
             )
         deferred_candidates = len(deferred_queue)
         for episode in deferred_queue:
