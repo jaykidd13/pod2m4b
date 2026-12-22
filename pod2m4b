@@ -1305,15 +1305,15 @@ def _pod2m4b_build_episode(
     )
     if write_txt and has_provenance:
         note_blob = note_blob.rstrip() + "\n\n" + provenance_block + "\n"
-    if output.exists() and not args.force:
+    if output.exists():
         if _pod2m4b_existing_output_valid(output, chapters, total_ms):
             if write_txt and not notes_out.exists():
                 _pod2m4b_write_notes_if_missing(notes_out, note_blob)
             print(f"SKIP_VALIDATED: {output}")
         else:
-            print(f"SKIP_UNVERIFIED_EXISTING: {output} (use --force to replace)")
+            print(f"SKIP_UNVERIFIED_EXISTING: {output} (preserved; replacement is disabled)")
         return "skipped"
-    should_write_txt = write_txt and (args.force or not notes_out.exists())
+    should_write_txt = write_txt and not notes_out.exists()
 
     print(
         f"EPISODE: {show} / {episode['title']} | "
@@ -1409,15 +1409,9 @@ def _pod2m4b_build_episode(
             publish_paths = [output] + ([] if tmpnotes is None else [notes_out])
             for old in publish_paths:
                 if old.exists():
-                    if not args.force:
-                        raise RuntimeError(
-                            "output appeared during conversion; refusing publish"
-                        )
-                    backup = old.with_name(old.name + f".backup-{stamp}")
-                    if backup.exists():
-                        raise RuntimeError(f"backup already exists: {backup}")
-                    old.rename(backup)
-                    backups.append((backup, old))
+                    raise RuntimeError(
+                        f"output appeared during conversion; refusing overwrite: {old}"
+                    )
             os.rename(tmpout, output)
             published.append(output)
             tmpout = None
@@ -1854,6 +1848,25 @@ def _pod2m4b_rss_match_preview_from_audit(report_path, show_limit=2,
             "shows": output}
 
 
+def _pod2m4b_reconcile_source_lifecycle(args):
+    """Reconcile only identity-verified M4Bs after a full-library scan.
+
+    A normal full-library run applies cleanup. Dry-runs only preview it.
+    Targeted show/episode runs never prune unrelated outputs.
+    """
+    if args.show or args.episode_source:
+        print("ORPHAN_CLEANUP_MODE=SKIPPED_TARGETED_RUN")
+        return 0
+    apply = not args.dry_run
+    print(
+        "ORPHAN_CLEANUP_MODE=" +
+        ("APPLY_IDENTITY_VERIFIED" if apply else "PREVIEW_ONLY")
+    )
+    return orphan_cleanup.prune_deleted_sources(
+        args.source, args.output, apply=apply
+    )
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--dry-run',action='store_true')
@@ -1867,7 +1880,6 @@ def main():
     ap.add_argument('--preview-rss-matches-from-audit', type=Path, help='read-only exact episode-title match preview from candidate feeds')
     ap.add_argument('--rss-preview-shows', type=int, default=2, help='number of highest-priority shows to preview (1-10; default 2)')
     ap.add_argument('--rss-preview-candidates', type=int, default=2, help='candidate feeds per show (1-5; default 2)')
-    ap.add_argument('--force',action='store_true')
     ap.add_argument('--no-txt', action='store_true', help='do not write companion episode TXT files')
     ap.add_argument('--show',help='process only this exact show-folder name')
     ap.add_argument('--rss-feed-url', help='RSS feed URL used only when source audio has no show notes')
@@ -1954,6 +1966,10 @@ def main():
             key=lambda folder: folder.name.casefold(),
         )
     try:
+        # A full-library run also reconciles outputs whose original downloads
+        # the user deliberately removed after listening. Only hash-verified
+        # identity records are eligible; dry-runs never delete anything.
+        _pod2m4b_reconcile_source_lifecycle(args)
         # Publication dates are not known until each downloaded episode is
         # probed and its metadata/date sources are resolved. Inspect every
         # candidate first; apply the global 100-episode cap only after sorting

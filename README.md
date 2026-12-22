@@ -40,7 +40,7 @@ Install the complete release instead of copying only the `pod2m4b` Python
 script into `$PREFIX/bin`:
 
 ```sh
-gh api 'repos/jaykidd13/pod2m4b/contents/termux_install.sh?ref=feat%2Fpublication-date-first-queue-20261222' --jq .content | base64 -d | bash
+gh api 'repos/jaykidd13/pod2m4b/contents/termux_install.sh?ref=main' --jq .content | base64 -d | bash
 ```
 
 The installer stages the publication-date-first release branch under
@@ -56,7 +56,7 @@ available for rollback.
 After authenticating GitHub CLI in Termux and granting storage access, run:
 
 ```sh
-gh api 'repos/jaykidd13/pod2m4b/contents/termux_download_first.sh?ref=feat%2Fpublication-date-first-queue-20261222' --jq .content | base64 -d | bash
+gh api 'repos/jaykidd13/pod2m4b/contents/termux_download_first.sh?ref=main' --jq .content | base64 -d | bash
 ```
 
 This runs the production converter against the downloaded Podcast Addict audio
@@ -185,10 +185,19 @@ External FFmetadata chapter sidecars are episode-specific:
 - `AUDIOS/Podcast-Notes/Show Name/EpisodeFileStem.ffmeta`
 - `AUDIOS/Podcast-Notes/EpisodeFileStem.ffmeta`
 
-Safety remains unchanged: source downloads are read-only, existing outputs are
-not overwritten unless `--force` is supplied, and each new M4B is checked for
-one audio stream, expected chapter count, actual chapter start/end boundaries,
-duration, and full audio decode before publication. Chapter boundaries are
+Safety: source downloads are read-only and existing M4B files are never
+replaced. The former `--force` override has been removed. Every new M4B is
+checked for one audio stream, expected chapter count, actual chapter
+start/end boundaries, duration, and full audio decode before publication.
+
+On each full-library conversion run, Pod2M4B reconciles outputs against
+identity records written at conversion time. If the original source has been
+removed from the library, the matching M4B is removed on the next full run.
+This requires both a matching source SHA-256 identity record and an unchanged
+output SHA-256; moved sources are retained by hash, changed outputs are held,
+and incomplete source scans abort cleanup. Dry-runs only preview candidates.
+Targeted show/episode runs never prune unrelated outputs. Legacy M4Bs without
+identity records are never eligible for automatic cleanup. Chapter boundaries are
 compared with a one-second tolerance; a file with collapsed or shifted chapters
 is rejected before publication.
 

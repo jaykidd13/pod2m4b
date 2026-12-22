@@ -22,11 +22,29 @@ for arg in "$@"; do
   esac
 done
 finish() {
-  { echo "POD2M4B DOWNLOAD-FIRST RUN"; echo "MODE=$MODE"; echo "SOURCE=$SRC"; echo "OUTPUT=$OUT"; echo "LOG=$LOG"; echo "COMMAND_EXIT_CODE=$RC"; } > "$SUMMARY"
+  {
+    echo "POD2M4B DOWNLOAD-FIRST RUN"
+    echo "MODE=$MODE"
+    echo "SOURCE=$SRC"
+    echo "OUTPUT=$OUT"
+    echo "LOG=$LOG"
+    if [ -f "$LOG" ]; then
+      echo
+      echo "========== QUEUE AND LIFECYCLE RESULTS =========="
+      grep -E '^(SUMMARY:|ORPHAN_CLEANUP_|WOULD_DELETE_M4B:|DELETED_ORPHAN_M4B:|HOLD_|CONVERTER_EXIT_CODE=|BLOCKED:|ERROR:)' "$LOG" || true
+    fi
+    echo
+    echo "COMMAND_EXIT_CODE=$RC"
+  } > "$SUMMARY"
   cat "$SUMMARY"
   CLIPBOARD_STATUS=UNAVAILABLE
-  if command -v termux-clipboard-set >/dev/null 2>&1; then termux-clipboard-set < "$SUMMARY"; [ "$?" -eq 0 ] && CLIPBOARD_STATUS=COPIED || CLIPBOARD_STATUS=FAILED; fi
-  echo "COMMAND_EXIT_CODE=$RC"; echo "CLIPBOARD_STATUS=$CLIPBOARD_STATUS"; exit "$RC"
+  if command -v termux-clipboard-set >/dev/null 2>&1; then
+    termux-clipboard-set < "$SUMMARY"
+    [ "$?" -eq 0 ] && CLIPBOARD_STATUS=COPIED || CLIPBOARD_STATUS=FAILED
+  fi
+  echo "COMMAND_EXIT_CODE=$RC"
+  echo "CLIPBOARD_STATUS=$CLIPBOARD_STATUS"
+  exit "$RC"
 }
 fail() { echo "BLOCKED: $1"; RC=1; finish; }
 echo "========== POD2M4B DOWNLOAD-FIRST =========="
