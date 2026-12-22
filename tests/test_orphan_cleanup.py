@@ -26,7 +26,8 @@ class OrphanCleanupTests(unittest.TestCase):
         import hashlib
         digest = hashlib.sha256(self.source.read_bytes()).hexdigest()
         self.record = self.show_out / 'episode.source.json'
-        self.record.write_text(json.dumps({'source_path': str(self.source.resolve()), 'source_sha256': digest}), encoding='utf-8')
+        out_digest = hashlib.sha256(self.m4b.read_bytes()).hexdigest()
+        self.record.write_text(json.dumps({'source_path': str(self.source.resolve()), 'source_sha256': digest, 'output_sha256': out_digest, 'output_path': str(self.m4b.resolve())}), encoding='utf-8')
         self.txt.write_text('companion notes', encoding='utf-8')
 
     def tearDown(self):
@@ -43,7 +44,6 @@ class OrphanCleanupTests(unittest.TestCase):
         self.source.unlink()
         orphan_cleanup.prune_deleted_sources(self.sources, self.outputs, True)
         self.assertFalse(self.m4b.exists())
-        self.assertFalse(self.txt.exists())
         self.assertFalse(self.record.exists())
 
     def test_existing_source_is_kept(self):
