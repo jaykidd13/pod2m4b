@@ -1,0 +1,1397 @@
+POD2M4B AUTHORITATIVE RECOVERY INSPECTION
+READ ONLY — NO MEDIA, DATABASE, OR PROJECT FILES MODIFIED
+DATE: 2026-12-21T21:56:28
+HOME: /data/data/com.termux/files/home
+CACHE: /data/data/com.termux/files/home/.cache/pod2m4b
+REQUESTED_RELEASE: /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928
+OUTPUT: /data/data/com.termux/files/home/.cache/pod2m4b/authoritative-recovery-20261221-215628
+
+============================================================================
+1. INSTALLED APPLICATION INVENTORY
+============================================================================
+RELEASE_EXISTS: True
+APPLICATION_TEXT_FILES: 16
+
+CODE_FILE: /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/README.md
+ MATCHING_LINES: 108
+  L1: # pod2m4b
+  L3: A Termux/Android Python utility for building audiobook-style M4B files
+  L8: The current `main` branch includes bounded streaming RSS show-notes lookup,
+  L10: duration-checked chapter preview, and a resumable batch RSS-to-M4B recovery
+  L11: workflow, including Podcasting 2.0 chapter JSON recovery for an explicitly
+  L17: ### Read-only chapter recovery preview
+  L20: show, preview exact-match notes and validate timestamp markers against the
+  L21: audited source duration. This writes JSON to stdout only; it does not modify
+  L25: python rss_chapter_preview.py "$HOME/.cache/pod2m4b/audit.json" \
+  L28: > "$HOME/.cache/pod2m4b/chapter-preview.json"
+  L33: authorization to apply notes. The batch converter performs its own exact-title
+  L34: feed scan and actual-duration timestamp validation before writing any M4B.
+  L39: Install the complete release instead of copying only the `pod2m4b` Python
+  L43: gh api repos/jaykidd13/pod2m4b/contents/termux_install.sh --jq .content | base64 -d | bash
+  L47: `~/.local/share/pod2m4b/releases`, verifies the CLI and companion-module
+  L50: It does not scan, convert, rename, or modify podcast media. The previous
+
+CODE_FILE: /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/clock.py
+ MATCHING_LINES: 8
+  L39: def from_timestamp(timestamp: float) -> datetime:
+  L40: """Convert an epoch timestamp to Detroit/device-local time."""
+  L42: return datetime.fromtimestamp(timestamp, tz=timezone.utc).astimezone(_LOCAL_ZONE)
+  L43: # Calling astimezone for each timestamp lets the OS apply the correct
+  L45: return datetime.fromtimestamp(timestamp, tz=timezone.utc).astimezone()
+  L59: "device system clock (UTC instant converted with IANA timezone rules)"
+  L73: "device system clock + IANA timezone database"
+  L78: "POD2M4B SYSTEM STATUS",
+
+CODE_FILE: /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/publication_dates.py
+ MATCHING_LINES: 11
+  L24: USER_AGENT = "pod2m4b/1.0 (+https://github.com/jaykidd13/pod2m4b)"
+  L70: def _with_retrieval_timestamp(result):
+  L304: parsed = dt.datetime.fromtimestamp(int(raw), dt.timezone.utc).date().isoformat()
+  L346: return _with_retrieval_timestamp({**found, "status": "VERIFIED", "corroboration": evidence})
+  L379: return _with_retrieval_timestamp({**found, "status": "VERIFIED", "corroboration": evidence})
+  L389: return _with_retrieval_timestamp({**found, "status": "VERIFIED", "corroboration": evidence})
+  L401: return _with_retrieval_timestamp({**found, "status": "VERIFIED", "corroboration": evidence})
+  L413: return _with_retrieval_timestamp({**found, "status": "VERIFIED", "corroboration": evidence})
+  L423: return _with_retrieval_timestamp({**found, "status": "VERIFIED", "corroboration": evidence})
+  L436: return _with_retrieval_timestamp({**found, "source": "apple_discovered_rss",
+  L441: return _with_retrieval_timestamp({"date": "", "source": "unavailable", "raw": "", "url": "",
+
+CODE_FILE: /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_chapter_preview.py
+ MATCHING_LINES: 34
+  L2: """Read-only RSS chapter recovery preview for a local pod2m4b audit JSON.
+  L20: LOADER = importlib.machinery.SourceFileLoader(
+  L21: "pod2m4b_for_rss_preview", str(ROOT / "pod2m4b")
+  L24: pod2m4b = importlib.util.module_from_spec(SPEC)
+  L25: LOADER.exec_module(pod2m4b)
+  L44: duration = episode.get("duration_seconds")
+  L45: if not title or not isinstance(duration, (int, float)) or duration <= 0:
+  L46: raise ValueError("audit episode is missing a title or valid duration_seconds")
+  L48: notes = pod2m4b._pod2m4b_fetch_rss_notes(feed_url, title)
+  L49: plain = pod2m4b._pod2m4b_note_text(notes)
+  L50: duration_ms = round(float(duration) * 1000)
+  L51: parsed = pod2m4b.timestamp_items(plain, float(duration))
+  L58: match = pod2m4b.TS_RE.match(line)
+  L62: seconds = pod2m4b.ts_seconds(match.group("t"))
+  L64: issues.append("malformed_timestamp")
+  L68: if "duplicate_timestamp" not in issues:
+
+CODE_FILE: /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_recover_convert.py
+ MATCHING_LINES: 32
+  L2: """Batch RSS recovery through the production pod2m4b conversion workflow.
+  L4: Default behavior is read-only preflight. --apply invokes the existing converter
+  L20: CONVERTER = ROOT / "pod2m4b"
+  L21: LOADER = importlib.machinery.SourceFileLoader("pod2m4b_batch", str(CONVERTER))
+  L23: pod2m4b = importlib.util.module_from_spec(SPEC)
+  L24: LOADER.exec_module(pod2m4b)
+  L41: def build_plan(audit_path: Path, feeds: dict[str, str], timeout: int = 20) -> dict:
+  L46: plan = []
+  L51: if row.get("status") == "NO_SHOW_NOTES" and row.get("show") == show
+  L59: result = pod2m4b._pod2m4b_preview_rss_matches(feed_url, titles, timeout=timeout)
+  L69: "feed_url": feed_url, "audit_duration_seconds": row.get("duration_seconds"),
+  L81: elif not (match.get("has_notes") or match.get("has_chapters")):
+  L82: item.update(status="MATCH_WITHOUT_NOTES_OR_CHAPTERS",
+  L83: reason="exact RSS item contains neither readable notes nor Podcasting 2.0 chapter JSON")
+  L87: evidence = "RSS notes" if match.get("has_notes") else "Podcasting 2.0 chapter JSON"
+  L91: has_chapters=bool(match.get("has_chapters")),
+
+CODE_FILE: /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/termux_download_first.sh
+ MATCHING_LINES: 17
+  L2: # Download-first POD2M4B runner. Default: convert downloaded episodes.
+  L6: BASE="$HOME/.cache/pod2m4b"
+  L15: MODE=CONVERT
+  L24: { echo "POD2M4B DOWNLOAD-FIRST RUN"; echo "MODE=$MODE"; echo "SOURCE=$SRC"; echo "OUTPUT=$OUT"; echo "LOG=$LOG"; echo "COMMAND_EXIT_CODE=$RC"; } > "$SUMMARY"
+  L31: echo "========== POD2M4B DOWNLOAD-FIRST =========="
+  L32: echo "OPML is not used. Subscriptions do not determine the queue."
+  L33: echo "Downloaded files determine the queue; newest download first."
+  L36: for c in ffmpeg ffprobe; do command -v "$c" >/dev/null 2>&1 || fail "Missing command: $c"; done
+  L43: case "$ORIGIN" in *github.com/jaykidd13/pod2m4b*) ;; *) fail "Unexpected isolated checkout origin: $ORIGIN" ;; esac
+  L49: else gh repo clone jaykidd13/pod2m4b "$APP" || fail "Repository clone failed."; fi
+  L54: python "$APP/pod2m4b" --system-status
+  L60: echo "EXISTING_M4B_OVERWRITE=DISABLED"
+  L61: echo "QUEUE_POLICY=LIBRARY_WIDE_NEWEST_100_DOWNLOADS_FIRST"
+  L62: echo "Starting production converter..."
+  L63: if [ "$MODE" = DRY_RUN ]; then python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --dry-run
+  L64: else python "$APP/pod2m4b" --source "$SRC" --output "$OUT"; fi
+
+CODE_FILE: /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/termux_install.sh
+ MATCHING_LINES: 18
+  L6: BASE="$HOME/.local/share/pod2m4b"
+  L9: BACKUP="$HOME/.local/backups/pod2m4b/install-$STAMP"
+  L10: LOG="$HOME/.cache/pod2m4b/install-$STAMP.log"
+  L11: SUMMARY="$HOME/.cache/pod2m4b/install-summary-$STAMP.txt"
+  L13: BIN="$BIN_DIR/pod2m4b"
+  L16: mkdir -p "$HOME/.cache/pod2m4b" "$RELEASES" "$BACKUP" "$BIN_DIR" || exit 1
+  L20: echo "POD2M4B SAFE INSTALL"
+  L40: echo "POD2M4B SAFE INSTALL — $STAMP"
+  L48: git clone --depth 1 https://github.com/jaykidd13/pod2m4b.git "$STAGE" || fail "Could not clone the main release."
+  L49: for file in pod2m4b clock.py publication_dates.py; do
+  L57: env -u PYTHONPATH "$PYTHON" "$STAGE/pod2m4b" --help >/dev/null
+  L62: cp -p "$BIN" "$BACKUP/pod2m4b.previous" || fail "Could not back up the existing launcher."
+  L63: echo "PREVIOUS_LAUNCHER_BACKUP=$BACKUP/pod2m4b.previous"
+  L66: WRAPPER_TMP="$BIN_DIR/.pod2m4b.new-$STAMP"
+  L69: exec "$PYTHON" "$RELEASE/pod2m4b" "\$@"
+  L77: if [ -f "$BACKUP/pod2m4b.previous" ]; then
+
+CODE_FILE: /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/termux_recovery_preflight.sh
+ MATCHING_LINES: 21
+  L2: # Read-only POD2M4B intake: isolated update, source audit, OPML map, preview.
+  L6: BASE="$HOME/.cache/pod2m4b"
+  L16: PREVIEW="$BASE/chapter-preview-$STAMP.json"
+  L24: POD2M4B READ-ONLY INTAKE
+  L28: CHAPTER_PREVIEW=$PREVIEW
+  L31: No conversion was run; source audio, M4Bs, and sidecars were not modified.
+  L45: echo "========== POD2M4B READ-ONLY RECOVERY INTAKE =========="
+  L46: for c in gh git python ffmpeg ffprobe; do command -v "$c" >/dev/null 2>&1 || fail "Missing command: $c"; done
+  L56: case "$ORIGIN" in *github.com/jaykidd13/pod2m4b*) ;; *) fail "Unexpected isolated checkout origin: $ORIGIN";; esac
+  L68: gh repo clone jaykidd13/pod2m4b "$APP" || fail "Private repository clone failed."
+  L71: python "$APP/pod2m4b" --help >/dev/null || fail "Converter CLI check failed."
+  L72: python "$APP/rss_chapter_preview.py" --help >/dev/null || fail "Preview CLI check failed."
+  L75: python "$APP/pod2m4b" --source "$SRC" --audit-json > "$AUDIT"
+  L87: python "$APP/pod2m4b" --discover-rss-from-audit "$AUDIT" --rss-discovery-limit 50 > "$DISC"
+  L124: if row.get("status")=="NO_SHOW_NOTES" and row.get("show"): counts[str(row["show"])]+=1
+  L155: echo "========== TIMESTAMP / DURATION PREVIEW (READ ONLY) =========="
+
+CODE_FILE: /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/.github/workflows/tests.yml
+ MATCHING_LINES: 5
+  L27: - name: Install FFmpeg for muxer integration tests
+  L33: sudo apt-get install -y ffmpeg
+  L35: run: python -m compileall -q pod2m4b tests
+  L44: run: python pod2m4b --help
+  L48: env -u PYTHONPATH python "$GITHUB_WORKSPACE/pod2m4b" --help
+
+CODE_FILE: /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/tests/test_clock.py
+ MATCHING_LINES: 7
+  L11: def test_utc_instant_converts_to_previous_local_date(self):
+  L12: instant = datetime(2026, 1, 1, 2, 30, tzinfo=timezone.utc).timestamp()
+  L13: local = clock.from_timestamp(instant)
+  L19: before = clock.from_timestamp(datetime(2026, 3, 8, 6, 30, tzinfo=timezone.utc).timestamp())
+  L20: after = clock.from_timestamp(datetime(2026, 3, 8, 7, 30, tzinfo=timezone.utc).timestamp())
+  L26: before = clock.from_timestamp(datetime(2026, 11, 1, 5, 30, tzinfo=timezone.utc).timestamp())
+  L27: after = clock.from_timestamp(datetime(2026, 11, 1, 6, 30, tzinfo=timezone.utc).timestamp())
+
+CODE_FILE: /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/tests/test_filename_metadata.py
+ MATCHING_LINES: 20
+  L7: LOADER = importlib.machinery.SourceFileLoader("pod2m4b_under_test", str(ROOT / "pod2m4b"))
+  L9: POD2M4B = importlib.util.module_from_spec(SPEC)
+  L11: sys.modules[LOADER.name] = POD2M4B
+  L12: LOADER.exec_module(POD2M4B)
+  L17: title, date_value = POD2M4B._pod2m4b_filename_metadata(
+  L24: title, date_value = POD2M4B._pod2m4b_filename_metadata(
+  L33: title, _date_value = POD2M4B._pod2m4b_filename_metadata(
+  L39: title = POD2M4B._pod2m4b_episode_title(
+  L45: def test_rejects_numeric_timestamp_embedded_title(self):
+  L46: title = POD2M4B._pod2m4b_episode_title(
+  L52: def test_omits_missing_date_from_output_filename(self):
+  L53: name = POD2M4B._pod2m4b_episode_output_stem(
+  L63: def test_includes_verified_date_in_output_filename(self):
+  L64: name = POD2M4B._pod2m4b_episode_output_stem(
+  L75: download_date, download_source = POD2M4B._pod2m4b_download_date(
+  L78: publication_date, publication_source = POD2M4B._pod2m4b_publication_date({})
+
+CODE_FILE: /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/tests/test_pod2m4b.py
+ MATCHING_LINES: 425
+  L1: """Regression tests for the preserved pod2m4b implementation."""
+  L18: LOADER = importlib.machinery.SourceFileLoader("pod2m4b_under_test", str(ROOT / "pod2m4b"))
+  L20: pod2m4b = importlib.util.module_from_spec(SPEC)
+  L21: LOADER.exec_module(pod2m4b)
+  L24: class TimestampTests(unittest.TestCase):
+  L26: self.assertEqual(pod2m4b.ts_seconds("02:03.500"), 123.5)
+  L27: self.assertEqual(pod2m4b.ts_seconds("01:02:03"), 3723)
+  L29: def test_timestamp_items_keeps_valid_unique_in_range_markers(self):
+  L32: 00:01.500 Duplicate timestamp
+  L33: 100:00 Beyond duration
+  L34: not a timestamp
+  L38: pod2m4b.timestamp_items(notes, 100),
+  L42: def test_timestamp_items_parses_parenthesized_html_description_markers(self):
+  L51: pod2m4b.timestamp_items(notes, 5326.8),
+  L61: def test_timestamp_items_parses_br_separated_cinephobe_html(self):
+  L69: pod2m4b.timestamp_items(notes, 5893.9),
+
+CODE_FILE: /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/tests/test_publication_dates.py
+ MATCHING_LINES: 1
+  L130: def test_publisher_page_requires_exact_episode_identity(self):
+
+CODE_FILE: /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/tests/test_rss_chapter_preview.py
+ MATCHING_LINES: 22
+  L1: """Tests for read-only RSS chapter recovery preview."""
+  L8: import rss_chapter_preview as preview
+  L11: class RssChapterPreviewTests(unittest.TestCase):
+  L25: def test_exact_notes_are_parsed_and_checked_against_audit_duration(self):
+  L28: "duration_seconds": 600.0, "status": "NO_SHOW_NOTES",
+  L32: preview.pod2m4b, "_pod2m4b_fetch_rss_notes", return_value=notes
+  L35: self.assertEqual(result["status"], "TIMESTAMPS_VALIDATED_AGAINST_AUDIT_DURATION")
+  L36: self.assertEqual(result["accepted_timestamp_count"], 3)
+  L37: self.assertEqual(result["chapters"][1]["time_seconds"], 75.0)
+  L39: def test_out_of_range_timestamp_requires_review(self):
+  L42: "duration_seconds": 100.0, "status": "NO_SHOW_NOTES",
+  L45: preview.pod2m4b, "_pod2m4b_fetch_rss_notes",
+  L46: return_value="00:00 Intro\n02:00 Beyond duration",
+  L50: self.assertIn("out_of_range_timestamp", result["issues"])
+  L57: "duration_seconds": 60, "status": "NO_SHOW_NOTES",
+  L65: preview.pod2m4b, "_pod2m4b_preview_rss_matches",
+
+CODE_FILE: /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/tests/test_rss_podcast_chapters.py
+ MATCHING_LINES: 20
+  L1: """Podcasting 2.0 RSS chapter recovery integration tests."""
+  L11: LOADER = importlib.machinery.SourceFileLoader(
+  L12: "pod2m4b_rss_chapters_test", str(ROOT / "pod2m4b")
+  L15: converter = importlib.util.module_from_spec(SPEC)
+  L16: LOADER.exec_module(converter)
+  L19: class ChapterFeedHandler(http.server.BaseHTTPRequestHandler):
+  L21: if self.path == "/chapters.json":
+  L22: payload = json.dumps({"version": "1.2.0", "chapters": [
+  L25: {"startTime": 8, "title": "Beyond duration"},
+  L36: b'<podcast:chapters url="/chapters.json" type="application/json"/>'
+  L48: class Podcasting20ChapterTests(unittest.TestCase):
+  L51: cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), ChapterFeedHandler)
+  L62: def test_recovers_chapter_json_and_omits_out_of_range_entries(self):
+  L63: text = converter._pod2m4b_fetch_rss_chapter_text(
+  L70: parsed = converter.timestamp_items(text, 6)
+  L74: def test_nonmatching_episode_does_not_reuse_another_items_chapters(self):
+
+CODE_FILE: /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/tests/test_rss_recover_convert.py
+ MATCHING_LINES: 39
+  L8: import rss_recover_convert as batch
+  L21: "duration_seconds": 120, "status": "NO_SHOW_NOTES"},
+  L23: "duration_seconds": 120, "status": "NO_SHOW_NOTES"},
+  L25: "duration_seconds": 120, "status": "NO_SHOW_NOTES"},
+  L34: with patch.object(batch.pod2m4b, "_pod2m4b_preview_rss_matches",
+  L36: plan = batch.build_plan(audit, {"Show": "https://example.test/feed"})
+  L37: statuses = {row["title"]: row["status"] for row in plan["episodes"]}
+  L40: "No notes": "MATCH_WITHOUT_NOTES_OR_CHAPTERS",
+  L42: self.assertTrue(plan["read_only"])
+  L43: self.assertFalse(plan["applied"])
+  L81: "title": "E", "duration_seconds": 10, "status": "NO_SHOW_NOTES",
+  L83: with patch.object(batch.pod2m4b, "_pod2m4b_preview_rss_matches",
+  L86: batch.build_plan(audit, {"Show": "https://example.test/feed"})
+  L88: def test_apply_invokes_real_converter_without_force_or_overwrite(self):
+  L94: plan = {"episodes": [{
+  L100: result = batch.apply_plan(plan, root, root / "out")
+
+============================================================================
+2. EXISTING POD2M4B DATABASES
+============================================================================
+DATABASE_FILES_FOUND: 0
+
+============================================================================
+3. EXISTING CONVERSION PLANS, MANIFESTS, AND REPORTS
+============================================================================
+RELEVANT_DATA_FILES: 26
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/reconcile-v2-20261221-200101/MATCHES.csv | BYTES=36780
+
+CSV: /data/data/com.termux/files/home/.cache/pod2m4b/reconcile-v2-20261221-200101/MATCHES.csv
+SIZE: 36780
+COLUMNS: ['status', 'show', 'source', 'source_title', 'filename_title', 'duration_seconds', 'candidate_outputs']
+ROW_STATUS_COUNTS: {'NO_CANDIDATE': 235, 'MATCHED': 29, 'AMBIGUOUS': 1}
+ SAMPLE_ROW_1: {"status": "NO_CANDIDATE", "show": "40 and 20_ the WatchClicker Podcast", "source": "Episode_1216xjiz_855575.mp3", "source_title": "Episode 121", "filename_title": "episode 1216xjiz", "duration_seconds": "4045.18", "candidate_outputs": ""}
+ SAMPLE_ROW_2: {"status": "NO_CANDIDATE", "show": "40 and 20_ the WatchClicker Podcast", "source": "Stereo_Mix6tuc8_855342.mp3", "source_title": "", "filename_title": "stereo mix6tuc8", "duration_seconds": "4133.67", "candidate_outputs": ""}
+ SAMPLE_ROW_3: {"status": "NO_CANDIDATE", "show": "40 and 20_ the WatchClicker Podcast", "source": "Stereo_Mix9a2sr_855473.mp3", "source_title": "Bummin on Tremelo", "filename_title": "stereo mix9a2sr", "duration_seconds": "4296.23", "candidate_outputs": ""}
+ SAMPLE_ROW_4: {"status": "NO_CANDIDATE", "show": "60 Songs That Explain the _90s", "source": "GLT5532881950_876998.mp3", "source_title": "image", "filename_title": "glt5532881950", "duration_seconds": "5326.79", "candidate_outputs": ""}
+ SAMPLE_ROW_5: {"status": "NO_CANDIDATE", "show": "A Blog To Watch Weekly", "source": "215757e0-99f7-beb1-3eef-93bdc40ae8bb_855191.mp3", "source_title": "A Blog To Watch", "filename_title": "215757e0 99f7 beb1 3eef 93bdc40ae8bb", "duration_seconds": "3580.97", "candidate_outputs": ""}
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/reconciliation-20261221-195757/CONVERSION-REVIEW.csv | BYTES=86183
+
+CSV: /data/data/com.termux/files/home/.cache/pod2m4b/reconciliation-20261221-195757/CONVERSION-REVIEW.csv
+SIZE: 86183
+COLUMNS: ['status', 'show', 'source_file', 'source_path', 'source_title', 'source_duration_seconds', 'candidate_output']
+ROW_STATUS_COUNTS: {'REVIEW_MISSING': 189, 'MATCHED': 58, 'AMBIGUOUS': 18}
+ SAMPLE_ROW_1: {"status": "REVIEW_MISSING", "show": "40 and 20_ the WatchClicker Podcast", "source_file": "Episode_1216xjiz_855575.mp3", "source_path": "/storage/emulated/0/Android/media/com.bambuna.podcastaddict/podcast/40 and 20_ the WatchClicker Podcast/Episode_1216xjiz_855575.mp3", "source_title": "Episode 121", "source_duration_seconds": "4045.18", "candidate_output": "No confident same-show title match"}
+ SAMPLE_ROW_2: {"status": "REVIEW_MISSING", "show": "40 and 20_ the WatchClicker Podcast", "source_file": "Stereo_Mix6tuc8_855342.mp3", "source_path": "/storage/emulated/0/Android/media/com.bambuna.podcastaddict/podcast/40 and 20_ the WatchClicker Podcast/Stereo_Mix6tuc8_855342.mp3", "source_title": "Stereo_Mix6tuc8_855342", "source_duration_seconds": "4133.67", "candidate_output": "No confident same-show title match"}
+ SAMPLE_ROW_3: {"status": "REVIEW_MISSING", "show": "40 and 20_ the WatchClicker Podcast", "source_file": "Stereo_Mix9a2sr_855473.mp3", "source_path": "/storage/emulated/0/Android/media/com.bambuna.podcastaddict/podcast/40 and 20_ the WatchClicker Podcast/Stereo_Mix9a2sr_855473.mp3", "source_title": "Bummin on Tremelo", "source_duration_seconds": "4296.23", "candidate_output": "No confident same-show title match"}
+ SAMPLE_ROW_4: {"status": "MATCHED", "show": "60 Songs That Explain the _90s", "source_file": "GLT5532881950_876998.mp3", "source_path": "/storage/emulated/0/Android/media/com.bambuna.podcastaddict/podcast/60 Songs That Explain the _90s/GLT5532881950_876998.mp3", "source_title": "The Lonely Island — “Dick In A Box”", "source_duration_seconds": "5326.79", "candidate_output": "/sdcard/Download/AUDIOS/60 Songs That Explain the _90s/2026-12-02 - 60 Songs That Explain the _90s - The Lonely Island — “Dick In A Box”.m4b"}
+ SAMPLE_ROW_5: {"status": "REVIEW_MISSING", "show": "A Blog To Watch Weekly", "source_file": "215757e0-99f7-beb1-3eef-93bdc40ae8bb_855191.mp3", "source_path": "/storage/emulated/0/Android/media/com.bambuna.podcastaddict/podcast/A Blog To Watch Weekly/215757e0-99f7-beb1-3eef-93bdc40ae8bb_855191.mp3", "source_title": "A Blog To Watch", "source_duration_seconds": "3580.97", "candidate_output": "No confident same-show title match"}
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/reconciliation-20261221-195757/RECONCILIATION.txt | BYTES=27008
+ CONTENT_PREVIEW:
+  POD2M4B SOURCE / OUTPUT RECONCILIATION
+  MODE: READ_ONLY
+  SOURCE_FILES: 265
+  M4B_OUTPUTS: 88
+  MATCHED_HIGH_CONFIDENCE: 58
+  AMBIGUOUS_REQUIRES_REVIEW: 18
+  NO_CONFIDENT_MATCH_REQUIRES_REVIEW: 189
+  
+  IMPORTANT: REVIEW_MISSING is not an automatic conversion approval.
+  The matching uses source title metadata and same-show output names.
+  Existing M4Bs are never modified.
+  
+  AMBIGUOUS AND UNMATCHED CANDIDATES:
+  REVIEW_MISSING | 40 and 20_ the WatchClicker Podcast | Episode_1216xjiz_855575.mp3 | No confident same-show title match
+  REVIEW_MISSING | 40 and 20_ the WatchClicker Podcast | Stereo_Mix6tuc8_855342.mp3 | No confident same-show title match
+  REVIEW_MISSING | 40 and 20_ the WatchClicker Podcast | Stereo_Mix9a2sr_855473.mp3 | No confident same-show title match
+  REVIEW_MISSING | A Blog To Watch Weekly | 215757e0-99f7-beb1-3eef-93bdc40ae8bb_855191.mp3 | No confident same-show title match
+  REVIEW_MISSING | Adam Carolla Show | 2026-09-20acs_1_861594.mp3 | No confident same-show title match
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/chapter-integrity-20261221-195619.log | BYTES=26488
+ CONTENT_PREVIEW:
+  POD2M4B LIBRARY CHAPTER INTEGRITY
+  MODE: READ_ONLY
+  SOURCE_ROOT: /storage/emulated/0/Android/media/com.bambuna.podcastaddict/podcast
+  OUTPUT_ROOT: /sdcard/Download/AUDIOS
+  SHOW_FILTER: ALL SHOWS
+  RULE: one source-item boundary + all valid timestamped notes + embedded chapters
+  
+  SOURCE_FILES: 265
+  M4B_OUTPUTS: 88
+  PROBING_OUTPUT_METADATA...
+  MISSING_OUTPUT: 40 and 20_ the WatchClicker Podcast / Episode_1216xjiz_855575.mp3
+  MISSING_OUTPUT: 40 and 20_ the WatchClicker Podcast / Stereo_Mix6tuc8_855342.mp3
+  MISSING_OUTPUT: 40 and 20_ the WatchClicker Podcast / Stereo_Mix9a2sr_855473.mp3
+  OK_CHAPTERS: 60 Songs That Explain the _90s / GLT5532881950_876998.mp3 | chapters=7 timestamp_markers=7
+  MISSING_OUTPUT: A Blog To Watch Weekly / 215757e0-99f7-beb1-3eef-93bdc40ae8bb_855191.mp3
+  MISSING_OUTPUT: Adam Carolla Show / 2026-09-20acs_1_861594.mp3
+  OK_SINGLE_BOUNDARY: All Fantasy Everything / AFE - A Buffet_814705.mp3 | chapters=1 timestamp_markers=0
+  OK_SINGLE_BOUNDARY: All Fantasy Everything / AFE 505_850676.mp3 | chapters=1 timestamp_markers=0
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-publisher-chapters-20261221-195058.log | BYTES=994
+ CONTENT_PREVIEW:
+  CINEPHOBE PODCASTING 2.0 CHAPTER SOURCE CHECK
+  TARGET_EPISODES: 10
+  RSS_FETCH: OK
+  EXACT_RSS_MATCHES: 10 / 10
+  
+  The Cinephobe Glossary
+  PODCAST_CHAPTERS_URL: NONE
+  
+  Cinephobe Hall of Fame - Class of 2019
+  PODCAST_CHAPTERS_URL: NONE
+  
+  Cinephobe Hall of Fame - Class of 2020
+  PODCAST_CHAPTERS_URL: NONE
+  
+  Cinephobe Hall of Fame - Class of 2021
+  PODCAST_CHAPTERS_URL: NONE
+  
+  Cinephobe Hall of Fame - Class of 2022
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-chapter-provenance-20261221-195008.log | BYTES=28037
+ CONTENT_PREVIEW:
+  === 1. KNOWN-GOOD CLIP-SHOW M4B ===
+  MATCHES: 1
+  
+  FILE: 2025-07-10 - Cinephobe - Now That's What I Call Cinephobe! Vol. 1.m4b
+  DURATION: 5893.877551
+  FORMAT_TAGS:
+    TAG major_brand: M4A
+    TAG minor_version: 512
+    TAG compatible_brands: M4A isomiso2
+    TAG creation_time: 2025-07-10T00:00:00.000000Z
+    TAG title: Now That's What I Call Cinephobe! Vol. 1
+    TAG album: Cinephobe
+    TAG date: 2025-07-10
+    TAG encoder: Lavf63.16.100
+    TAG comment: [LYRICS-ENG]
+  
+  Zach, Amin and Mayes revisit classic moments from the show's history.
+  
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-full-chapter-conversion-20261221-174536.log | BYTES=529337
+ CONTENT_PREVIEW:
+  === CINEPHOBE FULL CHAPTER CONVERSION ===
+  SOURCE_FILES=11
+  CHAPTER_POLICY=source opening chapter + all valid timestamped notes + embedded chapters
+  OVERWRITE=DISABLED
+  SOURCE_AUDIO_MODIFICATION=DISABLED
+  
+  EPISODE_CAP: maximum=100 | available=11 | selected=11 | deferred=0
+  SCANNING_SHOW [10/89]: Cinephobe
+  SHOW_FILES_SELECTED: 11 | Cinephobe
+  PROBING [1/11]: GLSS2115612357_877458.mp3
+  PROBING [2/11]: GLSS2612672680_756891.mp3
+  PROBING [3/11]: GLSS2714011121_575149.mp3
+  PROBING [4/11]: GLSS3879728660_844010.mp3
+  PROBING [5/11]: GLSS4099235554_881641.mp3
+  PROBING [6/11]: GLSS4493375274_881045.mp3
+  PROBING [7/11]: GLSS5440193262_715212.mp3
+  PROBING [8/11]: GLSS5951349498_813499.mp3
+  PROBING [9/11]: GLSS6426454584_875588.mp3
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-full-chapter-conversion-20261221-174607.log | BYTES=523633
+ CONTENT_PREVIEW:
+  === CINEPHOBE FULL CHAPTER CONVERSION ===
+  SOURCE_FILES=11
+  CHAPTER_POLICY=source opening chapter + all valid timestamped notes + embedded chapters
+  OVERWRITE=DISABLED
+  SOURCE_AUDIO_MODIFICATION=DISABLED
+  
+  EPISODE_CAP: maximum=100 | available=11 | selected=11 | deferred=0
+  SCANNING_SHOW [10/89]: Cinephobe
+  SHOW_FILES_SELECTED: 11 | Cinephobe
+  PROBING [1/11]: GLSS2115612357_877458.mp3
+  PROBING [2/11]: GLSS2612672680_756891.mp3
+  PROBING [3/11]: GLSS2714011121_575149.mp3
+  PROBING [4/11]: GLSS3879728660_844010.mp3
+  PROBING [5/11]: GLSS4099235554_881641.mp3
+  PROBING [6/11]: GLSS4493375274_881045.mp3
+  PROBING [7/11]: GLSS5440193262_715212.mp3
+  PROBING [8/11]: GLSS5951349498_813499.mp3
+  PROBING [9/11]: GLSS6426454584_875588.mp3
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-notes-audit-20261221-190154.log | BYTES=226675
+ CONTENT_PREVIEW:
+  {
+    "audit_version": 1,
+    "source": "/storage/emulated/0/Android/media/com.bambuna.podcastaddict/podcast",
+    "episodes_scanned": 266,
+    "counts": {
+      "READY": 7,
+      "NEEDS_REVIEW": 113,
+      "NO_SHOW_NOTES": 146,
+      "INVALID_SOURCE": 0
+    },
+    "episodes": [
+      {
+        "source": "/storage/emulated/0/Android/media/com.bambuna.podcastaddict/podcast/40 and 20_ the WatchClicker Podcast/Episode_1216xjiz_855575.mp3",
+        "show": "40 and 20_ the WatchClicker Podcast",
+        "title": "Episode 121",
+        "status": "NO_SHOW_NOTES",
+        "issues": [],
+        "suggestions": [
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-chapter-audit-20261221-185816.log | BYTES=2685
+ CONTENT_PREVIEW:
+  CINEPHOBE CHAPTER AUDIT
+  FILES_FOUND: 11
+  
+  29 CHAPTERS | 2025-07-10 - Cinephobe - Now That's What I Call Cinephobe! Vol. 1.m4b
+    01. 0.000000 - Ep 106: American Ninja
+    02. 265.000000 - Ep 65: Jiu Jitsu
+    03. 451.000000 - Ep 45: Catwoman
+    04. 641.000000 - Ep 121: The Five Heartbeats
+    05. 812.000000 - Ep 171: Waterboy
+    06. 881.000000 - Ep 26: 6 Underground
+    07. 907.000000 - Ep 117: Cobra
+    08. 1037.000000 - Ep 189: MIB 2
+    09. 1108.000000 - Ep 185: Hard Rain
+    10. 1188.000000 - Ep 107: Eddie
+    11. 1238.000000 - Ep 2: Next
+    12. 1843.000000 - Ep 40: Along Came Polly
+    13. 2126.000000 - Ep 88: Nick Fury: Agent of Shield
+    14. 2267.000000 - Ep 155: Supertroopers
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-validator-source.txt | BYTES=2492
+ CONTENT_PREVIEW:
+  === VALIDATOR IMPLEMENTATION ===
+  /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/publication_dates.py:192:                "url": feed_url, "match": "unique_exact_title"}
+  /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/publication_dates.py:332:                "raw": item["raw"], "url": url, "match": "unique_exact_title"}
+  /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_chapter_preview.py:98:        "match_method": "unique_exact_title",
+  /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_chapter_preview.py:145:                    "match_method": "unique_exact_title",
+  /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_recover_convert.py:155:            "--episode-source", str(source),
+  /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_recover_convert.py:158:            "--verified-publication-date", row.get("publication_date", ""),
+  /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_recover_convert.py:159:            "--verified-publication-date-raw", row.get("publication_date_raw", ""),
+  /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_recover_convert.py:160:            "--verified-publication-date-source", row.get("publication_date_source", ""),
+  /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_recover_convert.py:161:            "--verified-publication-date-feed", row["feed_url"],
+  /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_recover_convert.py:162:            "--verified-publication-date-match", "unique_exact_title",
+  /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/tests/test_publication_dates.py:46:        self.assertEqual(result["match"], "unique_exact_title")
+  /data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/tests/test_rss_recover_convert.py:103:            self.assertIn("--episode-source", command)
+  
+  === RELEASE FILES ===
+  clock.py
+  pod2m4b
+  publication_dates.py
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-result-check.txt | BYTES=4499
+ CONTENT_PREVIEW:
+  === CONVERSION RESULTS ===
+  
+  === FINAL LOG LINES ===
+  === CINEPHOBE FULL CHAPTER CONVERSION ===
+  SOURCE_FILES=11
+  CHAPTER_POLICY=source opening chapter + all valid timestamped notes + embedded chapters
+  OVERWRITE=DISABLED
+  SOURCE_AUDIO_MODIFICATION=DISABLED
+  
+  EPISODE_CAP: maximum=100 | available=11 | selected=11 | deferred=0
+  SCANNING_SHOW [10/89]: Cinephobe
+  SHOW_FILES_SELECTED: 11 | Cinephobe
+  PROBING [1/11]: GLSS2115612357_877458.mp3
+  PROBING [2/11]: GLSS2612672680_756891.mp3
+  PROBING [3/11]: GLSS2714011121_575149.mp3
+  PROBING [4/11]: GLSS3879728660_844010.mp3
+  PROBING [5/11]: GLSS4099235554_881641.mp3
+  PROBING [6/11]: GLSS4493375274_881045.mp3
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-full-chapter-summary-20261221-174607.txt | BYTES=238
+ CONTENT_PREVIEW:
+  CINEPHOBE CONVERSION SUMMARY
+  SHOW=Cinephobe
+  LOG=/data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-full-chapter-conversion-20261221-174607.log
+  COMMAND_EXIT_CODE=0
+  
+  EPISODE_CAP: maximum=100 | available=11 | selected=11 | deferred=0
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-full-chapter-summary-20261221-174536.txt | BYTES=238
+ CONTENT_PREVIEW:
+  CINEPHOBE CONVERSION SUMMARY
+  SHOW=Cinephobe
+  LOG=/data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-full-chapter-conversion-20261221-174536.log
+  COMMAND_EXIT_CODE=0
+  
+  EPISODE_CAP: maximum=100 | available=11 | selected=11 | deferred=0
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/retry-held-10-plan-20261221-164927.json | BYTES=9001
+
+JSON: /data/data/com.termux/files/home/.cache/pod2m4b/retry-held-10-plan-20261221-164927.json
+TOP_LEVEL_KEYS: ['plan_version', 'read_only', 'applied', 'counts', 'episodes', 'skipped_shows']
+ plan_version: 1
+ read_only: True
+ applied: False
+ counts: dict, items=6
+ episodes: list, items=14
+ skipped_shows: list, items=0
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/audit-20261221-155056.json | BYTES=224443
+
+JSON: /data/data/com.termux/files/home/.cache/pod2m4b/audit-20261221-155056.json
+TOP_LEVEL_KEYS: ['audit_version', 'source', 'episodes_scanned', 'counts', 'episodes']
+ audit_version: 1
+ source: /sdcard/Android/media/com.bambuna.podcastaddict/podcast
+ episodes_scanned: 267
+ counts: dict, items=4
+ episodes: list, items=267
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/post-install-audit-20261221-154954.log | BYTES=73188
+ CONTENT_PREVIEW:
+  POD2M4B POST-INSTALL VERIFICATION
+  DATE=Mon Dec 21 15:49:54 EST 2026
+  EXECUTABLE=/data/data/com.termux/files/usr/bin/pod2m4b
+  
+  === LAUNCHER SMOKE TEST ===
+  HELP_EXIT_CODE=0
+  
+  === CLOCK / TIMEZONE STATUS ===
+  POD2M4B SYSTEM STATUS
+  Local date: 2026-12-21
+  Local time: 03:49:54 PM EST (UTC-0500)
+  Timezone: device-local (expected America/Detroit)
+  Daylight saving time: inactive
+  Clock source: Android device timezone (OS rules; Python tzdata unavailable)
+  CLOCK_EXIT_CODE=0
+  
+  === READ-ONLY MEDIA AUDIT ===
+  POD2M4B READ-ONLY AUDIT
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/next-results.txt | BYTES=332
+ CONTENT_PREVIEW:
+  EPISODES_SCANNED: 252
+  AUDIT_COUNTS: {"INVALID_SOURCE": 0, "NEEDS_REVIEW": 106, "NO_SHOW_NOTES": 139, "READY": 7}
+  SHOWS_CONSIDERED: 50
+  MISSING_EPISODES: 139
+  SHOWS_WITH_CANDIDATES: 50
+  LOOKUP_ERRORS: 0
+  EXACT_FEEDS_SELECTED_FOR_FIRST_PASS=0 (maximum 5; no fuzzy matching)
+  COMMAND_EXIT_CODE=0
+  COMMAND_EXIT_CODE=0
+  CLIPBOARD_STATUS=COPIED
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/audit-20261221-000226.json | BYTES=211905
+
+JSON: /data/data/com.termux/files/home/.cache/pod2m4b/audit-20261221-000226.json
+TOP_LEVEL_KEYS: ['audit_version', 'source', 'episodes_scanned', 'counts', 'episodes']
+ audit_version: 1
+ source: /sdcard/Android/media/com.bambuna.podcastaddict/podcast
+ episodes_scanned: 252
+ counts: dict, items=4
+ episodes: list, items=252
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/pilot-20261220-234427/pilot-audit.json | BYTES=2574
+
+JSON: /data/data/com.termux/files/home/.cache/pod2m4b/pilot-20261220-234427/pilot-audit.json
+TOP_LEVEL_KEYS: ['episodes']
+ episodes: list, items=3
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/chapter-preview-pilot.log | BYTES=507
+ CONTENT_PREVIEW:
+  ========== CHAPTER PREVIEW PILOT ==========
+  READ_ONLY=YES
+  MEDIA_MODIFIED=NO
+  NOTES_APPLIED=NO
+  curl: (22) The requested URL returned error: 404
+  curl: (22) The requested URL returned error: 404
+  curl: (22) The requested URL returned error: 404
+  BLOCKED: Could not download required source files.
+  
+  COMMAND_EXIT_CODE=1
+  REPORT=/data/data/com.termux/files/home/.cache/pod2m4b/chapter-preview-pilot.json
+  LOG=/data/data/com.termux/files/home/.cache/pod2m4b/chapter-preview-pilot.log
+  MEDIA_MODIFIED=NO
+  NOTES_APPLIED=NO
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/rss-match-preview-20261220-231517.json | BYTES=6604
+
+JSON: /data/data/com.termux/files/home/.cache/pod2m4b/rss-match-preview-20261220-231517.json
+TOP_LEVEL_KEYS: ['preview_version', 'read_only', 'warning', 'shows']
+ preview_version: 1
+ read_only: True
+ warning: Exact title matches are evidence for manual review only. No notes are applied and no media is changed.
+ shows: list, items=2
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/rss-match-preview-20261220-231439.json | BYTES=6604
+
+JSON: /data/data/com.termux/files/home/.cache/pod2m4b/rss-match-preview-20261220-231439.json
+TOP_LEVEL_KEYS: ['preview_version', 'read_only', 'warning', 'shows']
+ preview_version: 1
+ read_only: True
+ warning: Exact title matches are evidence for manual review only. No notes are applied and no media is changed.
+ shows: list, items=2
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/audit-datefix-20261220-223644.json | BYTES=211953
+
+JSON: /data/data/com.termux/files/home/.cache/pod2m4b/audit-datefix-20261220-223644.json
+TOP_LEVEL_KEYS: ['audit_version', 'source', 'episodes_scanned', 'counts', 'episodes']
+ audit_version: 1
+ source: /sdcard/Android/media/com.bambuna.podcastaddict/podcast
+ episodes_scanned: 252
+ counts: dict, items=4
+ episodes: list, items=252
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/audit-20261220-222922.json | BYTES=195222
+
+JSON: /data/data/com.termux/files/home/.cache/pod2m4b/audit-20261220-222922.json
+TOP_LEVEL_KEYS: ['audit_version', 'source', 'episodes_scanned', 'counts', 'episodes']
+ audit_version: 1
+ source: /sdcard/Android/media/com.bambuna.podcastaddict/podcast
+ episodes_scanned: 252
+ counts: dict, items=4
+ episodes: list, items=252
+FILE: /data/data/com.termux/files/home/.cache/pod2m4b/source-20261220-210323.json | BYTES=71578
+
+JSON: /data/data/com.termux/files/home/.cache/pod2m4b/source-20261220-210323.json
+TOP_LEVEL_KEYS: ['name', 'path', 'sha', 'size', 'url', 'html_url', 'git_url', 'download_url', 'type', 'content', 'encoding', '_links']
+ name: pod2m4b
+ path: pod2m4b
+ sha: 1af92c613329bff6ff3759e681f60f0fcee1dd0a
+ size: 51380
+ url: https://api.github.com/repos/jaykidd13/pod2m4b/contents/pod2m4b?ref=main
+ html_url: https://github.com/jaykidd13/pod2m4b/blob/main/pod2m4b
+ git_url: https://api.github.com/repos/jaykidd13/pod2m4b/git/blobs/1af92c613329bff6ff3759e681f60f0fcee1dd0a
+ download_url: https://raw.githubusercontent.com/jaykidd13/pod2m4b/main/pod2m4b?token=BWOETUVG3PM6F4FOXMC33DLLFCESRAA
+ type: file
+ content: IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwoiIiJCdWlsZCBwZXItc2hvdyBNNEIg
+ZmlsZXMgZnJvbSBQb2RjYXN0IEFkZGljdCBkb3dubG9hZHMsIHByZXNlcnZp
+bmcgbm90ZXMuIiIiCmZyb20gX19mdXR1cmVfXyBpbXBvcnQgYW5ub3RhdGlv
+bnMKaW1wb3J0IGFyZ3BhcnNlLCBoYXNobGliLCBkYXRldGltZSBhcyBkdCwg
+anNvbi
+ encoding: base64
+ _links: dict, items=3
+
+============================================================================
+4. V2 RECONCILIATION INPUT
+============================================================================
+V2_CSV_EXISTS: True
+
+CSV: /data/data/com.termux/files/home/.cache/pod2m4b/reconcile-v2-20261221-200101/MATCHES.csv
+SIZE: 36780
+COLUMNS: ['status', 'show', 'source', 'source_title', 'filename_title', 'duration_seconds', 'candidate_outputs']
+ROW_STATUS_COUNTS: {'NO_CANDIDATE': 235, 'MATCHED': 29, 'AMBIGUOUS': 1}
+ SAMPLE_ROW_1: {"status": "NO_CANDIDATE", "show": "40 and 20_ the WatchClicker Podcast", "source": "Episode_1216xjiz_855575.mp3", "source_title": "Episode 121", "filename_title": "episode 1216xjiz", "duration_seconds": "4045.18", "candidate_outputs": ""}
+ SAMPLE_ROW_2: {"status": "NO_CANDIDATE", "show": "40 and 20_ the WatchClicker Podcast", "source": "Stereo_Mix6tuc8_855342.mp3", "source_title": "", "filename_title": "stereo mix6tuc8", "duration_seconds": "4133.67", "candidate_outputs": ""}
+ SAMPLE_ROW_3: {"status": "NO_CANDIDATE", "show": "40 and 20_ the WatchClicker Podcast", "source": "Stereo_Mix9a2sr_855473.mp3", "source_title": "Bummin on Tremelo", "filename_title": "stereo mix9a2sr", "duration_seconds": "4296.23", "candidate_outputs": ""}
+ SAMPLE_ROW_4: {"status": "NO_CANDIDATE", "show": "60 Songs That Explain the _90s", "source": "GLT5532881950_876998.mp3", "source_title": "image", "filename_title": "glt5532881950", "duration_seconds": "5326.79", "candidate_outputs": ""}
+ SAMPLE_ROW_5: {"status": "NO_CANDIDATE", "show": "A Blog To Watch Weekly", "source": "215757e0-99f7-beb1-3eef-93bdc40ae8bb_855191.mp3", "source_title": "A Blog To Watch", "filename_title": "215757e0 99f7 beb1 3eef 93bdc40ae8bb", "duration_seconds": "3580.97", "candidate_outputs": ""}
+
+============================================================================
+5. EXISTING AUDIT REPORTS
+============================================================================
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/reconcile-v3-fixed-20261221-212455/REPORT.txt
+POD2M4B RECONCILIATION V3 — FIXED
+READ ONLY — NO MEDIA MODIFIED
+INPUT: /data/data/com.termux/files/home/.cache/pod2m4b/reconcile-v2-20261221-200101/MATCHES.csv
+OUTPUT: /data/data/com.termux/files/home/.cache/pod2m4b/reconcile-v3-fixed-20261221-212455
+
+CSV_ROWS: 265
+CSV_COLUMNS: status, show, source, source_title, filename_title, duration_seconds, candidate_outputs
+CSV_SOURCE_PATHS: 0
+CSV_M4B_PATHS: 0
+SOURCE_FILES: 0
+M4B_OUTPUTS: 0
+
+BLOCKED: Both source and output paths were not recovered.
+No conversion queue generated.
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/reconcile-v2-20261221-200101/REPORT.txt
+POD2M4B RECONCILIATION V2
+READ ONLY - NO MEDIA MODIFIED
+SOURCE_FILES: 265
+M4B_OUTPUTS: 88
+CONFIDENT_MATCHES: 29
+AMBIGUOUS_MATCHES: 1
+NO_CANDIDATE: 235
+
+PER-SHOW COUNTS:
+40 and 20_ the WatchClicker Podcast: NO_CANDIDATE=3
+60 Songs That Explain the _90s: NO_CANDIDATE=1
+A Blog To Watch Weekly: NO_CANDIDATE=1
+Adam Carolla Show: NO_CANDIDATE=1
+All Fantasy Everything: NO_CANDIDATE=4
+Andrew Morgan Watches (For Your Ears Only): NO_CANDIDATE=1
+Behind the Bastards: NO_CANDIDATE=4
+Black Men Can_t Jump _In Hollywood_: NO_CANDIDATE=2
+Blank Check with Griffin & David: NO_CANDIDATE=2
+Cinephobe: MATCHED=2, NO_CANDIDATE=9
+College Football Enquirer: NO_CANDIDATE=1
+Cover 3 College Football: NO_CANDIDATE=1
+Crime in Sports: MATCHED=4, NO_CANDIDATE=1
+Dissect: NO_CANDIDATE=45
+Doughboys: NO_CANDIDATE=5
+Eye On College Basketball: NO_CANDIDATE=2
+Fresh Air: MATCHED=1
+Funny Dinner! (free version for bums): MATCHED=1
+Gary Parrish Show: NO_CANDIDATE=1
+God Awful Movies: MATCHED=1
+Good For You: MATCHED=1
+Grits and Eggs Podcast: NO_CANDIDATE=1
+Higher Learning with Van Lathan and Rachel Lindsay: NO_CANDIDATE=1
+Hot Breath! (Learn Comedy from the Pros): MATCHED=1
+How Did This Get Made_: NO_CANDIDATE=7
+If Books Could Kill: NO_CANDIDATE=6
+Inside The Forest_ A Wake Forest Athletics Podcast: NO_CANDIDATE=1
+KSR: MATCHED=1
+Last Podcast On The Left: NO_CANDIDATE=2
+Locked On SEC – Daily College Football & Basketball Podcast: NO_CANDIDATE=1
+Lume Plotters: NO_CANDIDATE=1
+Married To Watches: NO_CANDIDATE=1
+Maybe Some Other Time: NO_CANDIDATE=27
+My Favorite Lyrics with Devon Walker: NO_CANDIDATE=1
+My Momma Told Me: NO_CANDIDATE=13
+My Watches Podcast: NO_CANDIDATE=1
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/reconciliation-20261221-195757/RECONCILIATION.txt
+POD2M4B SOURCE / OUTPUT RECONCILIATION
+MODE: READ_ONLY
+SOURCE_FILES: 265
+M4B_OUTPUTS: 88
+MATCHED_HIGH_CONFIDENCE: 58
+AMBIGUOUS_REQUIRES_REVIEW: 18
+NO_CONFIDENT_MATCH_REQUIRES_REVIEW: 189
+
+IMPORTANT: REVIEW_MISSING is not an automatic conversion approval.
+The matching uses source title metadata and same-show output names.
+Existing M4Bs are never modified.
+
+AMBIGUOUS AND UNMATCHED CANDIDATES:
+REVIEW_MISSING | 40 and 20_ the WatchClicker Podcast | Episode_1216xjiz_855575.mp3 | No confident same-show title match
+REVIEW_MISSING | 40 and 20_ the WatchClicker Podcast | Stereo_Mix6tuc8_855342.mp3 | No confident same-show title match
+REVIEW_MISSING | 40 and 20_ the WatchClicker Podcast | Stereo_Mix9a2sr_855473.mp3 | No confident same-show title match
+REVIEW_MISSING | A Blog To Watch Weekly | 215757e0-99f7-beb1-3eef-93bdc40ae8bb_855191.mp3 | No confident same-show title match
+REVIEW_MISSING | Adam Carolla Show | 2026-09-20acs_1_861594.mp3 | No confident same-show title match
+REVIEW_MISSING | Andrew Morgan Watches (For Your Ears Only) | de4b62630bbb1919c460f540f4c0eabf_855603.mp3 | No confident same-show title match
+REVIEW_MISSING | Behind the Bastards | Part_One_How_AI_Chatbots_Became_Cult_Leaders_801462.mp3 | No confident same-show title match
+REVIEW_MISSING | Behind the Bastards | Part_One_The_Zizians_How_Harry_Potter_Fanfic_Inspired_a_Death_Cult_572410.mp3 | No confident same-show title match
+REVIEW_MISSING | Behind the Bastards | Part_Two_How_AI_Chatbots_Became_Cult_Leaders_803360.mp3 | No confident same-show title match
+REVIEW_MISSING | Behind the Bastards | Part_Two_The_Zizians_Birth_of_a_Cult_Leader_572409.mp3 | No confident same-show title match
+REVIEW_MISSING | Black Men Can_t Jump _In Hollywood_ | BlackMenCantJumpInHollywood-CopOut_844017.mp3 | No confident same-show title match
+REVIEW_MISSING | Black Men Can_t Jump _In Hollywood_ | BlackMenCantJumpInHollywood-StomptheYard_863017.mp3 | No confident same-show title match
+REVIEW_MISSING | Blank Check with Griffin & David | 3296bce1276b7717968fcc07105597b0_864279.mp3 | No confident same-show title match
+REVIEW_MISSING | Blank Check with Griffin & David | 3ca607c2c9ee8079af502151cddc7134_872521.mp3 | No confident same-show title match
+AMBIGUOUS | Cinephobe | GLSS2612672680_756891.mp3 | 1.00: 2026-03-26 - Cinephobe - Cinephobe Hall of Fame - Class of 2020.m4b | 0.97: 2026-05-28 - Cinephobe - Cinephobe Hall of Fame - Class of 2021.m4b | 0.97: 2026-07-09 - Cinephobe - Cinephobe Hall of Fame - Class of 2022.m4b | 0.97: 2026-09-24 - C
+AMBIGUOUS | Cinephobe | GLSS3879728660_844010.mp3 | 1.00: 2026-07-09 - Cinephobe - Cinephobe Hall of Fame - Class of 2022.m4b | 0.97: 2026-03-26 - Cinephobe - Cinephobe Hall of Fame - Class of 2020.m4b | 0.97: 2026-05-28 - Cinephobe - Cinephobe Hall of Fame - Class of 2021.m4b | 0.97: 2026-09-24 - C
+AMBIGUOUS | Cinephobe | GLSS5440193262_715212.mp3 | 1.00: 2026-01-19 - Cinephobe - Cinephobe Hall of Fame - Class of 2019.m4b | 0.97: 2026-05-28 - Cinephobe - Cinephobe Hall of Fame - Class of 2021.m4b | 0.94: 2026-03-26 - Cinephobe - Cinephobe Hall of Fame - Class of 2020.m4b | 0.94: 2026-07-09 - C
+AMBIGUOUS | Cinephobe | GLSS5951349498_813499.mp3 | 1.00: 2026-05-28 - Cinephobe - Cinephobe Hall of Fame - Class of 2021.m4b | 0.97: 2026-01-19 - Cinephobe - Cinephobe Hall of Fame - Class of 2019.m4b | 0.97: 2026-03-26 - Cinephobe - Cinephobe Hall of Fame - Class of 2020.m4b | 0.97: 2026-07-09 - C
+AMBIGUOUS | Cinephobe | GLSS8151874777_862277.mp3 | 1.00: 2026-09-24 - Cinephobe - Cinephobe Hall of Fame - Class of 2023.m4b | 0.97: 2026-03-26 - Cinephobe - Cinephobe Hall of Fame - Class of 2020.m4b | 0.97: 2026-05-28 - Cinephobe - Cinephobe Hall of Fame - Class of 2021.m4b | 0.97: 2026-07-09 - C
+REVIEW_MISSING | College Football Enquirer | default_mp3_ywr3ahjkcgo_8a4750e0bcdd55dc93953f08c1a525c2_72005706_881590.mp3 | No confident same-show title match
+REVIEW_MISSING | Cover 3 College Football | 8191082_2026-04-12-160322_881688.mp3 | No confident same-show title match
+AMBIGUOUS | Crime in Sports | 81_-_An_Enemy_To_His_Own_Cause_-_The_Miraculousness_of_Ron_LeFlore_604055.mp3 | 1.00: 2017-08-21 - Crime in Sports - #81 - An Enemy To His Own Cause - The Miraculousness of Ron LeFlore.m4b | 1.00: 2026-12-09 - Crime in Sports - #81 - An Enemy To His Own Cause - The Mira
+AMBIGUOUS | Crime in Sports | Crime_In_Sports_ep_539_877578.mp3 | 0.86: 2026-12-08 - Crime in Sports - Crime_In_Sports_ep_539.m4b | 0.78: 2026-12-14 - Crime in Sports - Crime_In_Sports_ep_540.m4b
+AMBIGUOUS | Crime in Sports | Crime_In_Sports_ep_540_880714.mp3 | 0.86: 2026-12-14 - Crime in Sports - Crime_In_Sports_ep_540.m4b | 0.78: 2026-12-08 - Crime in Sports - Crime_In_Sports_ep_539.m4b
+REVIEW_MISSING | Dissect | GLT1116439252_579468.mp3 | No confident same-show title match
+REVIEW_MISSING | Dissect | GLT1139459688_579475.mp3 | No confident same-show title match
+REVIEW_MISSING | Dissect | GLT1433819653_579473.mp3 | No confident same-show title match
+REVIEW_MISSING | Dissect | GLT1518960390_579479.mp3 | No confident same-show title match
+REVIEW_MISSING | Dissect | GLT1869386093_579457.mp3 | No confident same-show title match
+REVIEW_MISSING | Dissect | GLT2306594060_579455.mp3 | No confident same-show title match
+REVIEW_MISSING | Dissect | GLT2359647335_579476.mp3 | No confident same-show title match
+REVIEW_MISSING | Dissect | GLT2589959626_579469.mp3 | No confident same-show title match
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-cli-validation.txt
+=== PRODUCTION CLI: DATE EVIDENCE ===
+1469-    return (
+1470-        -mtime_ns,
+1471-        episode.get("show", "").casefold(),
+1472-        episode["path"].name.casefold(),
+1473-        str(episode["path"]).casefold(),
+1474-    )
+1475-
+1476-def _pod2m4b_filter_episode_queue(queue, source):
+1477-    """Restrict a batch run to one exact source path; fail closed if absent."""
+1478-    if source is None:
+1479-        return queue
+1480-    target = Path(source).expanduser().resolve()
+1481-    matches = [
+1482-        episode for episode in queue
+1483-        if Path(episode["path"]).expanduser().resolve() == target
+1484-    ]
+1485-    if len(matches) != 1:
+1486-        raise RuntimeError(
+1487:            f"--episode-source must match exactly one scanned source; "
+1488-            f"matched {len(matches)}: {target}"
+1489-        )
+1490-    return matches
+1491-
+1492-
+1493-def _pod2m4b_audit(args):
+1494-    """Read-only source-library audit; never creates or changes media files."""
+1495-    if not args.source.is_dir():
+1496-        raise RuntimeError(f"source folder not found: {args.source}")
+1497-    rows = []
+1498-    candidates = sorted(
+1499-        (p for folder in args.source.iterdir() if folder.is_dir()
+1500-         for p in folder.iterdir()
+1501-         if p.is_file() and p.suffix.lower() in EXTS),
+1502-        key=lambda p: (p.parent.name.casefold(), p.name.casefold()),
+1503-    )
+1504-    for path in candidates:
+1505-        row = {
+1506-            "source": str(path), "show": path.parent.name,
+1507-            "title": path.stem, "status": "INVALID_SOURCE",
+1508-            "issues": [], "suggestions": [],
+1509-        }
+1510-        try:
+1511-            info = probe(path)
+1512-            streams = info.get("streams", [])
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-validator-source.txt
+=== VALIDATOR IMPLEMENTATION ===
+/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/publication_dates.py:192:                "url": feed_url, "match": "unique_exact_title"}
+/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/publication_dates.py:332:                "raw": item["raw"], "url": url, "match": "unique_exact_title"}
+/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_chapter_preview.py:98:        "match_method": "unique_exact_title",
+/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_chapter_preview.py:145:                    "match_method": "unique_exact_title",
+/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_recover_convert.py:155:            "--episode-source", str(source),
+/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_recover_convert.py:158:            "--verified-publication-date", row.get("publication_date", ""),
+/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_recover_convert.py:159:            "--verified-publication-date-raw", row.get("publication_date_raw", ""),
+/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_recover_convert.py:160:            "--verified-publication-date-source", row.get("publication_date_source", ""),
+/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_recover_convert.py:161:            "--verified-publication-date-feed", row["feed_url"],
+/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/rss_recover_convert.py:162:            "--verified-publication-date-match", "unique_exact_title",
+/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/tests/test_publication_dates.py:46:        self.assertEqual(result["match"], "unique_exact_title")
+/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928/tests/test_rss_recover_convert.py:103:            self.assertIn("--episode-source", command)
+
+=== RELEASE FILES ===
+clock.py
+pod2m4b
+publication_dates.py
+rss_chapter_preview.py
+rss_recover_convert.py
+tests/test_clock.py
+tests/test_filename_metadata.py
+tests/test_pod2m4b.py
+tests/test_publication_dates.py
+tests/test_rss_chapter_preview.py
+tests/test_rss_podcast_chapters.py
+tests/test_rss_recover_convert.py
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-validator-inspection.txt
+=== PATH NORMALIZATION ===
+/storage/emulated/0/Android/media/com.bambuna.podcastaddict/podcast/Cinephobe
+
+=== DATE EVIDENCE VALIDATOR ===
+
+=== EPISODE SOURCE MATCHING ===
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-batch-interface.txt
+=== BATCH HELPER HELP ===
+usage: rss_recover_convert.py [-h] [--feed SHOW=URL]
+                              [--preview-json PREVIEW_JSON] --source SOURCE
+                              --output OUTPUT [--timeout TIMEOUT] [--apply]
+                              audit_json
+
+Batch RSS recovery through the production pod2m4b conversion workflow. Default
+behavior is read-only preflight. --apply invokes the existing converter once
+per uniquely matched missing-notes source episode. No force/overwrite flag is
+ever passed. Source audio and audit JSON remain untouched.
+
+positional arguments:
+  audit_json
+
+options:
+  -h, --help            show this help message and exit
+  --feed SHOW=URL
+  --preview-json PREVIEW_JSON
+                        select only exact-name podcast feeds from an RSS
+                        preview JSON
+  --source SOURCE       source audio root used by the audit
+  --output OUTPUT       M4B output root
+  --timeout TIMEOUT
+  --apply               perform conversion; default is read-only preflight
+
+=== EXISTING AUDIT REPORTS ===
+1797889778.3579234280 /data/data/com.termux/files/home/.cache/pod2m4b/retry-held-10-plan-20261221-164927.json
+1797886273.4054434410 /data/data/com.termux/files/home/.cache/pod2m4b/audit-20261221-155056.json
+1797829367.3390160320 /data/data/com.termux/files/home/.cache/pod2m4b/audit-20261221-000226.json
+1797828267.9830164510 /data/data/com.termux/files/home/.cache/pod2m4b/pilot-20261220-234427/pilot-audit.json
+1797824223.5772245160 /data/data/com.termux/files/home/.cache/pod2m4b/audit-datefix-20261220-223644.json
+1797823785.0346276070 /data/data/com.termux/files/home/.cache/pod2m4b/audit-20261220-222922.json
+
+=== BATCH HELPER APPLY REQUIREMENTS ===
+            "show": row["show"], "title": row["title"],
+            "status": status,
+            "returncode": completed.returncode,
+            "stdout": completed.stdout[-12000:],
+            "stderr": completed.stderr[-4000:],
+        })
+    return results
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-date-interface.txt
+=== CLI HELP ===
+usage: pod2m4b [-h] [--dry-run] [--audit] [--audit-json] [--system-status]
+               [--discover-rss-from-audit DISCOVER_RSS_FROM_AUDIT]
+               [--rss-discovery-limit RSS_DISCOVERY_LIMIT]
+               [--preview-rss-matches-from-audit PREVIEW_RSS_MATCHES_FROM_AUDIT]
+               [--rss-preview-shows RSS_PREVIEW_SHOWS]
+               [--rss-preview-candidates RSS_PREVIEW_CANDIDATES] [--force]
+               [--no-txt] [--show SHOW] [--rss-feed-url RSS_FEED_URL]
+               [--rss-item-title RSS_ITEM_TITLE]
+               [--verified-publication-date VERIFIED_PUBLICATION_DATE]
+               [--verified-publication-date-raw VERIFIED_PUBLICATION_DATE_RAW]
+               [--verified-publication-date-source VERIFIED_PUBLICATION_DATE_SOURCE]
+               [--verified-publication-date-feed VERIFIED_PUBLICATION_DATE_FEED]
+               [--verified-publication-date-match VERIFIED_PUBLICATION_DATE_MATCH]
+               [--podcastaddict-episode-url PODCASTADDICT_EPISODE_URL]
+               [--episode-source EPISODE_SOURCE] [--source SOURCE]
+               [--output OUTPUT] [--gap GAP] [--single-source SINGLE_SOURCE]
+               [--single-title SINGLE_TITLE]
+               [--single-output-name SINGLE_OUTPUT_NAME]
+
+Build per-show M4B files from Podcast Addict downloads, preserving notes.
+
+options:
+  -h, --help            show this help message and exit
+  --dry-run
+  --audit               read-only audit of source episodes; no media changes
+  --audit-json          emit machine-readable JSON audit report
+  --system-status       show the live America/Detroit clock and timezone
+                        status; no media changes
+  --discover-rss-from-audit DISCOVER_RSS_FROM_AUDIT
+                        read an audit JSON and discover candidate podcast RSS
+                        feeds; no media changes
+  --rss-discovery-limit RSS_DISCOVERY_LIMIT
+                        maximum number of shows to search (1-50; default 10)
+  --preview-rss-matches-from-audit PREVIEW_RSS_MATCHES_FROM_AUDIT
+                        read-only exact episode-title match preview from
+                        candidate feeds
+  --rss-preview-shows RSS_PREVIEW_SHOWS
+                        number of highest-priority shows to preview (1-10;
+                        default 2)
+  --rss-preview-candidates RSS_PREVIEW_CANDIDATES
+                        candidate feeds per show (1-5; default 2)
+  --force
+  --no-txt              do not write companion episode TXT files
+  --show SHOW           process only this exact show-folder name
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-rss-date-check.txt
+FEED: https://feeds.megaphone.fm/cinephobe
+RSS_ITEMS_READ: 491
+
+TARGET: The Cinephobe Glossary
+MATCH_SCORE: 1.0
+RSS_TITLE: The Cinephobe Glossary
+PUBLICATION_DATE: Mon, 08 Sep 2025 18:00:00 -0000
+GUID: ac56a7ac-ea70-11ec-9e02-bf55be429fe8
+
+TARGET: Cinephobe Hall of Fame - Class of 2023
+MATCH_SCORE: 1.0
+RSS_TITLE: Cinephobe Hall of Fame - Class of 2023
+PUBLICATION_DATE: Thu, 24 Sep 2026 07:00:00 -0000
+GUID: 7349d6de-5ba3-11f1-ae6f-1789c7dc719f
+MATCH_SCORE: 0.972
+RSS_TITLE: Cinephobe Hall of Fame - Class of 2022
+PUBLICATION_DATE: Thu, 09 Jul 2026 09:00:00 -0000
+GUID: 6fbd6d6e-5ba3-11f1-ae6f-4b58d401ee4f
+MATCH_SCORE: 0.972
+RSS_TITLE: Cinephobe Hall of Fame - Class of 2021
+PUBLICATION_DATE: Thu, 28 May 2026 09:00:00 -0000
+GUID: 1086fee4-c4d3-11f0-aca0-5fad53668b38
+
+TARGET: Top 5 Plane Scenes
+MATCH_SCORE: 1.0
+RSS_TITLE: Top 5 Plane Scenes
+PUBLICATION_DATE: Mon, 23 Nov 2026 10:00:00 -0000
+GUID: 7500c564-5ba3-11f1-ae6f-cb85cc5c7d35
+
+TARGET: Top 5 Golden Dumpsters of 2026
+MATCH_SCORE: 1.0
+RSS_TITLE: Top 5 Golden Dumpsters of 2026
+PUBLICATION_DATE: Mon, 07 Dec 2026 10:00:00 -0000
+GUID: 760a335a-5ba3-11f1-ae6f-1717a4936d59
+MATCH_SCORE: 0.967
+RSS_TITLE: Top 5 Golden Dumpsters of 2025
+PUBLICATION_DATE: Mon, 05 Jan 2026 10:00:00 -0000
+GUID: 0c43ccae-c4d3-11f0-aca0-ab7ba7a826ef
+MATCH_SCORE: 0.967
+RSS_TITLE: Top 5 Golden Dumpsters of 2024
+PUBLICATION_DATE: Mon, 23 Dec 2024 10:00:00 -0000
+GUID: 49a55366-864e-11ef-a0b6-6b9e570bff0b
+
+TARGET: Top 5 Ass Offs of 2026
+MATCH_SCORE: 1.0
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-result-check.txt
+=== CONVERSION RESULTS ===
+
+=== FINAL LOG LINES ===
+=== CINEPHOBE FULL CHAPTER CONVERSION ===
+SOURCE_FILES=11
+CHAPTER_POLICY=source opening chapter + all valid timestamped notes + embedded chapters
+OVERWRITE=DISABLED
+SOURCE_AUDIO_MODIFICATION=DISABLED
+
+EPISODE_CAP: maximum=100 | available=11 | selected=11 | deferred=0
+SCANNING_SHOW [10/89]: Cinephobe
+SHOW_FILES_SELECTED: 11 | Cinephobe
+PROBING [1/11]: GLSS2115612357_877458.mp3
+PROBING [2/11]: GLSS2612672680_756891.mp3
+PROBING [3/11]: GLSS2714011121_575149.mp3
+PROBING [4/11]: GLSS3879728660_844010.mp3
+PROBING [5/11]: GLSS4099235554_881641.mp3
+PROBING [6/11]: GLSS4493375274_881045.mp3
+PROBING [7/11]: GLSS5440193262_715212.mp3
+PROBING [8/11]: GLSS5951349498_813499.mp3
+PROBING [9/11]: GLSS6426454584_875588.mp3
+PROBING [10/11]: GLSS8151874777_862277.mp3
+PROBING [11/11]: LBE2165584253_575510.mp3
+HOLD_PUBLICATION_DATE: Cinephobe / The Cinephobe Glossary | source=unavailable | raw=''
+HOLD_PUBLICATION_DATE: Cinephobe / Cinephobe Hall of Fame - Class of 2023 | source=unavailable | raw=''
+HOLD_PUBLICATION_DATE: Cinephobe / Top 5 Plane Scenes | source=unavailable | raw=''
+HOLD_PUBLICATION_DATE: Cinephobe / Top 5 Golden Dumpsters of 2026 | source=unavailable | raw=''
+HOLD_PUBLICATION_DATE: Cinephobe / Top 5 Ass Offs of 2026 | source=unavailable | raw=''
+HOLD_PUBLICATION_DATE: Cinephobe / Cinephobe Ep 336: Our Italian Christmas Memories | source=unavailable | raw=''
+HOLD_PUBLICATION_DATE: Cinephobe / Now That's What I Call Cinephobe! Vol. 1 | source=unavailable | raw=''
+HOLD_PUBLICATION_DATE: Cinephobe / Cinephobe Hall of Fame - Class of 2022 | source=unavailable | raw=''
+HOLD_PUBLICATION_DATE: Cinephobe / Cinephobe Hall of Fame - Class of 2019 | source=unavailable | raw=''
+HOLD_PUBLICATION_DATE: Cinephobe / Cinephobe Hall of Fame - Class of 2021 | source=unavailable | raw=''
+HOLD_PUBLICATION_DATE: Cinephobe / Cinephobe Hall of Fame - Class of 2020 | source=unavailable | raw=''
+DOWNLOAD_ORDER: newest-first | episodes=0 | shows=1 | probe_failed=0 available=11 deferred=0
+SUMMARY: shows=1 built=0 skipped=0 failed=0 processed=0 probe_failed=0 remaining=0 deferred_by_cap=0 held_publication_date=11
+
+CINEPHOBE CONVERSION SUMMARY
+SHOW=Cinephobe
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-full-chapter-conversion-20261221-174607.log
+COMMAND_EXIT_CODE=0
+
+EPISODE_CAP: maximum=100 | available=11 | selected=11 | deferred=0
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-full-chapter-conversion-20261221-174607.log
+SUMMARY=/data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-full-chapter-summary-20261221-174607.txt
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-full-chapter-summary-20261221-174607.txt
+CINEPHOBE CONVERSION SUMMARY
+SHOW=Cinephobe
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-full-chapter-conversion-20261221-174607.log
+COMMAND_EXIT_CODE=0
+
+EPISODE_CAP: maximum=100 | available=11 | selected=11 | deferred=0
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-full-chapter-summary-20261221-174536.txt
+CINEPHOBE CONVERSION SUMMARY
+SHOW=Cinephobe
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/cinephobe-full-chapter-conversion-20261221-174536.log
+COMMAND_EXIT_CODE=0
+
+EPISODE_CAP: maximum=100 | available=11 | selected=11 | deferred=0
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/held-episode-review.txt
+[READY] Crime in Sports — #240 - Gagne, Columbo & Coppola - The Fortuitousness of Lenny Montana
+  REASON: complete feed; unique exact title; RSS notes available
+  PUBLICATION_DATE: 2021-01-05 | rss:pubdate
+[READY] Crime in Sports — #53 - The Heart For Murder - The Gruesomeness of Jarrod Wyatt
+  REASON: complete feed; unique exact title; RSS notes available
+  PUBLICATION_DATE: 2017-01-31 | rss:pubdate
+[READY] Crime in Sports — #81 - An Enemy To His Own Cause - The Miraculousness of Ron LeFlore
+  REASON: complete feed; unique exact title; RSS notes available
+  PUBLICATION_DATE: 2017-08-21 | rss:pubdate
+[UNMATCHED] Crime in Sports — Crime_In_Sports_ep_539_877578
+  REASON: no unique exact RSS title match
+[UNMATCHED] Crime in Sports — Crime_In_Sports_ep_540_880714
+  REASON: no unique exact RSS title match
+[READY] Doughboys — Drac-Dough-Ber-Fang: STK with Stavros Halkias
+  REASON: complete feed; unique exact title; RSS notes available
+  PUBLICATION_DATE: 2026-10-15 | rss:pubdate
+[READY] Doughboys — Skywalker Grill with Connor Ratliff and Griffin Newman
+  REASON: complete feed; unique exact title; RSS notes available
+  PUBLICATION_DATE: 2026-11-05 | rss:pubdate
+[AMBIGUOUS] Doughboys — Mixue with Gareth Reynolds
+  REASON: duplicate_episode_titles_in_source_audit
+[AMBIGUOUS] Doughboys — Mixue with Gareth Reynolds
+  REASON: duplicate_episode_titles_in_source_audit
+[READY] Doughboys — UNLOCKED: Red Hot Ranch with Jon Gabrus (LIVE)
+  REASON: complete feed; unique exact title; RSS notes available
+  PUBLICATION_DATE: 2026-07-02 | rss:pubdate
+[READY] All Fantasy Everything — A Buffet (w/ Caleb Hearon, Sean Jordan, David Gborie)
+  REASON: complete feed; unique exact title; RSS notes available
+  PUBLICATION_DATE: 2021-03-11 | rss:pubdate
+[READY] All Fantasy Everything — Recess
+  REASON: complete feed; unique exact title; RSS notes available
+  PUBLICATION_DATE: 2026-08-20 | rss:pubdate
+[READY] All Fantasy Everything — Shower Thoughts (w/ Blair Socci)
+  REASON: complete feed; unique exact title; RSS notes available
+  PUBLICATION_DATE: 2026-08-27 | rss:pubdate
+[READY] All Fantasy Everything — Movies That Start With “The” (w/ Open Mike Eagle)
+  REASON: complete feed; unique exact title; RSS notes available
+  PUBLICATION_DATE: 2026-09-03 | rss:pubdate
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/retry-error-extract.txt
+=== FAILURE CONTEXT ===
+1-=== INSTALL MERGED MAIN ===
+2-POD2M4B SAFE INSTALL — 20261221-164928
+3-Cloning into '/data/data/com.termux/files/home/.local/share/pod2m4b/releases/.stage-20261221-164928'...
+4-PREVIOUS_LAUNCHER_BACKUP=/data/data/com.termux/files/home/.local/backups/pod2m4b/install-20261221-164928/pod2m4b.previous
+5:INSTALL_STATUS=VERIFIED
+6-LAUNCHER=/data/data/com.termux/files/usr/bin/pod2m4b
+7-RELEASE_MODULES=pod2m4b,clock.py,publication_dates.py
+8-PYTHONPATH_REQUIRED=NO
+9-POD2M4B SAFE INSTALL
+10-RELEASE=/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928
+--
+14-MEDIA_MODIFIED=NO
+15-CONVERSION_RUN=NO
+16-COMMAND_EXIT_CODE=0
+17-CLIPBOARD_STATUS=COPIED
+18-INSTALLED_RELEASE=/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928
+19:INSTALLED_COMMIT=c359b871e61239b3102c01fb6eec389c6bfb4d0e
+20-=== VERIFY EXACT 10-EPISODE PLAN, THEN APPLY ===
+21:PREFLIGHT_COUNTS: {"AMBIGUOUS": 2, "READY": 10, "UNMATCHED": 2}
+22:SHOW_COUNTS: {"All Fantasy Everything": 4, "Crime in Sports": 5, "Doughboys": 5}
+23-SAVED_PLAN: /data/data/com.termux/files/home/.cache/pod2m4b/retry-held-10-plan-20261221-164927.json
+24:BLOCKED: episode counts differ from the previously reviewed 3/3/4 set; nothing applied.
+25-POD2M4B SELECTIVE PUBLICATION-DATE RETRY
+26-AUDIT=/data/data/com.termux/files/home/.cache/pod2m4b/audit-20261221-155056.json
+27-LOG=/data/data/com.termux/files/home/.cache/pod2m4b/retry-held-10-20261221-164927.log
+28-COMMAND_EXIT_CODE=1
+29-EXISTING_M4BS_OVERWRITTEN=NO
+
+=== FINAL LOG LINES ===
+=== INSTALL MERGED MAIN ===
+POD2M4B SAFE INSTALL — 20261221-164928
+Cloning into '/data/data/com.termux/files/home/.local/share/pod2m4b/releases/.stage-20261221-164928'...
+PREVIOUS_LAUNCHER_BACKUP=/data/data/com.termux/files/home/.local/backups/pod2m4b/install-20261221-164928/pod2m4b.previous
+INSTALL_STATUS=VERIFIED
+LAUNCHER=/data/data/com.termux/files/usr/bin/pod2m4b
+RELEASE_MODULES=pod2m4b,clock.py,publication_dates.py
+PYTHONPATH_REQUIRED=NO
+POD2M4B SAFE INSTALL
+RELEASE=/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928
+BACKUP=/data/data/com.termux/files/home/.local/backups/pod2m4b/install-20261221-164928
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/install-20261221-164928.log
+COMMAND_EXIT_CODE=0
+MEDIA_MODIFIED=NO
+CONVERSION_RUN=NO
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/retry-held-10-summary-20261221-164927.txt
+POD2M4B SELECTIVE PUBLICATION-DATE RETRY
+AUDIT=/data/data/com.termux/files/home/.cache/pod2m4b/audit-20261221-155056.json
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/retry-held-10-20261221-164927.log
+COMMAND_EXIT_CODE=1
+EXISTING_M4BS_OVERWRITTEN=NO
+SOURCE_AUDIO_MODIFIED=NO
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/install-summary-20261221-164928.txt
+POD2M4B SAFE INSTALL
+RELEASE=/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-164928
+BACKUP=/data/data/com.termux/files/home/.local/backups/pod2m4b/install-20261221-164928
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/install-20261221-164928.log
+COMMAND_EXIT_CODE=0
+MEDIA_MODIFIED=NO
+CONVERSION_RUN=NO
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/final-datefix-20261221-161911.txt
+POD2M4B PUBLICATION DATE FIX
+RELEASE=/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-161911
+PLAN=/data/data/com.termux/files/home/.cache/pod2m4b/publication-date-preflight-20261221-161911.json
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/final-datefix-20261221-161911.log
+COMMAND_EXIT_CODE=0
+CONVERSION_RUN=NO
+EXISTING_M4BS_MODIFIED=NO
+SOURCE_AUDIO_MODIFIED=NO
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/install-summary-20261221-161911.txt
+POD2M4B SAFE INSTALL
+RELEASE=/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-161911
+BACKUP=/data/data/com.termux/files/home/.local/backups/pod2m4b/install-20261221-161911
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/install-20261221-161911.log
+COMMAND_EXIT_CODE=0
+MEDIA_MODIFIED=NO
+CONVERSION_RUN=NO
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/preflight-inspection-20261221-161438.txt
+=== PREFLIGHT SUMMARY / COUNTS ===
+grep: /data/data/com.termux/files/home/.cache/pod2m4b/merge-update-preflight-20261221-155752.log: binary file matches
+
+=== FINAL 180 LOG LINES ===
+
+[7mecho "LATEST JSON FILES"[27m
+
+[7mfind "$HOME/.cache/pod2m4b" -maxdepth 2 -type f -nam[27m[7me[27m[7m '*.json' \ [27m
+
+[7m  -printf '%TY-%Tm-%Td %TH:%TM %s bytes %p\n' 2>/dev[27m[7m/[27m[7mnull | sort -r | head -15 [27m
+
+
+[7mecho[27m
+
+[7mecho "COMMAND_EXIT_CODE=$?"[27m[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A[A
+[C[C[C[Cset +e
+
+echo "POD2M4B LOG FILES"
+
+find "$HOME/.cache/pod2m4b" -maxdepth 2 -type f \
+
+  \( -iname '*preflight*' -o -iname '*merge-update*' \) \
+
+  -printf '%TY-%Tm-%Td %TH:%TM %s bytes %p\n' 2>/dev/null | sort -r | head -30
+
+
+echo
+
+echo "LATEST JSON FILES"
+
+find "$HOME/.cache/pod2m4b" -maxdepth 2 -type f -name '*.json' \
+
+  -printf '%TY-%Tm-%Td %TH:%TM %s bytes %p\n' 2>/dev/null | sort -r | head -15
+
+
+echo
+
+echo "COMMAND_EXIT_CODE=$?"
+[?2004l
+POD2M4B LOG FILES
+2026-12-21 16:13 32560 bytes /data/data/com.termux/files/home/.cache/pod2m4b/merge-update-preflight-20261221-155752.log
+2026-12-21 16:13 187051 bytes /data/data/com.termux/files/home/.cache/pod2m4b/preflight-20261221-135830.log
+2026-12-21 13:58 4698 bytes /data/data/com.termux/files/home/.cache/pod2m4b/preflight-summary-20261221-135830.txt
+2026-12-21 00:02 8132 bytes /data/data/com.termux/files/home/.cache/pod2m4b/release-main/termux_recovery_preflight.sh
+2026-12-20 20:19 7678 bytes /data/data/com.termux/files/home/.cache/pod2m4b/ringer-verse-repair-preflight-20261220-201908.log
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/file-discovery-20261221-161409.txt
+POD2M4B LOG FILES
+2026-12-21 16:14 36542 bytes /data/data/com.termux/files/home/.cache/pod2m4b/merge-update-preflight-20261221-155752.log
+2026-12-21 16:14 191033 bytes /data/data/com.termux/files/home/.cache/pod2m4b/preflight-20261221-135830.log
+2026-12-21 13:58 4698 bytes /data/data/com.termux/files/home/.cache/pod2m4b/preflight-summary-20261221-135830.txt
+2026-12-21 00:02 8132 bytes /data/data/com.termux/files/home/.cache/pod2m4b/release-main/termux_recovery_preflight.sh
+2026-12-20 20:19 7678 bytes /data/data/com.termux/files/home/.cache/pod2m4b/ringer-verse-repair-preflight-20261220-201908.log
+
+LATEST JSON FILES
+2026-12-21 15:51 31315 bytes /data/data/com.termux/files/home/.cache/pod2m4b/rss-preview-20261221-155056.json
+2026-12-21 15:51 224443 bytes /data/data/com.termux/files/home/.cache/pod2m4b/audit-20261221-155056.json
+2026-12-21 00:03 38643 bytes /data/data/com.termux/files/home/.cache/pod2m4b/rss-candidates-20261221-000226.json
+2026-12-21 00:02 211905 bytes /data/data/com.termux/files/home/.cache/pod2m4b/audit-20261221-000226.json
+2026-12-20 23:44 2574 bytes /data/data/com.termux/files/home/.cache/pod2m4b/pilot-20261220-234427/pilot-audit.json
+2026-12-20 23:36 17956 bytes /data/data/com.termux/files/home/.cache/pod2m4b/full-rss-scan-20261220-233612.json
+2026-12-20 23:15 6604 bytes /data/data/com.termux/files/home/.cache/pod2m4b/rss-match-preview-20261220-231517.json
+2026-12-20 23:14 6604 bytes /data/data/com.termux/files/home/.cache/pod2m4b/rss-match-preview-20261220-231439.json
+2026-12-20 22:37 211953 bytes /data/data/com.termux/files/home/.cache/pod2m4b/audit-datefix-20261220-223644.json
+2026-12-20 22:29 195222 bytes /data/data/com.termux/files/home/.cache/pod2m4b/audit-20261220-222922.json
+2026-12-20 21:03 71578 bytes /data/data/com.termux/files/home/.cache/pod2m4b/source-20261220-210323.json
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/install-summary-20261221-155753.txt
+POD2M4B SAFE INSTALL
+RELEASE=/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-155753
+BACKUP=/data/data/com.termux/files/home/.local/backups/pod2m4b/install-20261221-155753
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/install-20261221-155753.log
+COMMAND_EXIT_CODE=0
+MEDIA_MODIFIED=NO
+CONVERSION_RUN=NO
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/install-summary-20261221-154816.txt
+POD2M4B SAFE INSTALL
+RELEASE=/data/data/com.termux/files/home/.local/share/pod2m4b/releases/main-20261221-154816
+BACKUP=/data/data/com.termux/files/home/.local/backups/pod2m4b/install-20261221-154816
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/install-20261221-154816.log
+COMMAND_EXIT_CODE=0
+MEDIA_MODIFIED=NO
+CONVERSION_RUN=NO
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/preflight-summary-20261221-135830.txt
+    if len(actual_chapters) != len(expected_chapters):
+        raise RuntimeError(
+            f"chapter count mismatch: {len(actual_chapters)} "
+            f"!= {len(expected_chapters)}"
+        )
+
+    for index, (actual, expected) in enumerate(
+        zip(actual_chapters, expected_chapters), start=1
+    ):
+        try:
+            actual_start = round(float(actual["start_time"]) * 1000)
+            actual_end = round(float(actual["end_time"]) * 1000)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RuntimeError(
+                f"chapter {index} has invalid ffprobe timing: {actual!r}"
+            ) from exc
+        expected_start, expected_end, _title = expected
+        start_delta = abs(actual_start - expected_start)
+        end_delta = abs(actual_end - expected_end)
+        if start_delta > tolerance_ms or end_delta > tolerance_ms:
+            title = actual.get("tags", {}).get("title", "")
+            raise RuntimeError(
+                f"chapter {index} timing mismatch ({title!r}): "
+                f"start={actual_start}ms expected={expected_start}ms "
+                f"(delta={start_delta}ms), "
+                f"end={actual_end}ms expected={expected_end}ms "
+                f"(delta={end_delta}ms); tolerance={tolerance_ms}ms"
+[?2004h[0;32m~[0m [0;97m$[0m 
+[?2004l
+[?2004h[0;32m~[0m [0;97m$[0m echo
+[?2004l
+[?2004h[0;32m~[0m [0;97m$[0m echo "=== Installed checkout ==="
+[?2004l
+=== Installed checkout ===
+[?2004h[0;32m~[0m [0;97m$[0m echo "INSTALL_CHECKOUT=$APP"
+[?2004l
+INSTALL_CHECKOUT=/data/data/com.termux/files/home/.cache/pod2m4b/releases/pr39-install-20261221-100545
+[?2004h[0;32m~[0m [0;97m$[0m if [ -d "$APP/.git" ]; then
+[?2004l
+[?2004h>     git -C "$APP" rev-parse HEAD
+[?2004l
+[?2004h>     git -C "$APP" status --short
+[?2004l
+[?2004h>     git -C "$APP" remote get-url origin
+[?2004l
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/install-pr39-summary-20261221-100545.txt
+POD2M4B PR39 DEVICE UPDATE
+EXPECTED_COMMIT=be0ec8d7e49be63ecc619270f67a77fef6234d51
+INSTALL_CHECKOUT=/data/data/com.termux/files/home/.cache/pod2m4b/releases/pr39-install-20261221-100545
+BACKUP=/data/data/com.termux/files/home/.local/backups/pod2m4b/pr39-20261221-100545
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/install-pr39-20261221-100545.log
+MEDIA_SCANNED=NO
+MEDIA_CONVERTED=NO
+EXISTING_M4BS_MODIFIED=NO
+COMMAND_EXIT_CODE=0
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/download-first-summary-20261221-073042.txt
+POD2M4B DOWNLOAD-FIRST RUN
+MODE=DRY_RUN
+SOURCE=/sdcard/Android/media/com.bambuna.podcastaddict/podcast
+OUTPUT=/sdcard/Download/AUDIOS
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/download-first-20261221-073042.log
+COMMAND_EXIT_CODE=0
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/download-first-summary-20261221-073000.txt
+POD2M4B DOWNLOAD-FIRST RUN
+MODE=SYSTEM_STATUS
+SOURCE=/sdcard/Android/media/com.bambuna.podcastaddict/podcast
+OUTPUT=/sdcard/Download/AUDIOS
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/download-first-20261221-073000.log
+COMMAND_EXIT_CODE=0
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/download-first-summary-20261221-072722.txt
+POD2M4B DOWNLOAD-FIRST RUN
+MODE=SYSTEM_STATUS
+SOURCE=/sdcard/Android/media/com.bambuna.podcastaddict/podcast
+OUTPUT=/sdcard/Download/AUDIOS
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/download-first-20261221-072722.log
+COMMAND_EXIT_CODE=1
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/download-first-summary-20261221-001253.txt
+POD2M4B DOWNLOAD-FIRST RUN
+MODE=CONVERT
+SOURCE=/sdcard/Android/media/com.bambuna.podcastaddict/podcast
+OUTPUT=/sdcard/Download/AUDIOS
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/download-first-20261221-001253.log
+COMMAND_EXIT_CODE=1
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/download-first-summary-20261221-001203.txt
+POD2M4B DOWNLOAD-FIRST RUN
+MODE=CONVERT
+SOURCE=/sdcard/Android/media/com.bambuna.podcastaddict/podcast
+OUTPUT=/sdcard/Download/AUDIOS
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/download-first-20261221-001203.log
+COMMAND_EXIT_CODE=1
+
+REPORT_FILE: /data/data/com.termux/files/home/.cache/pod2m4b/download-first-summary-20261221-001112.txt
+POD2M4B DOWNLOAD-FIRST RUN
+MODE=CONVERT
+SOURCE=/sdcard/Android/media/com.bambuna.podcastaddict/podcast
+OUTPUT=/sdcard/Download/AUDIOS
+LOG=/data/data/com.termux/files/home/.cache/pod2m4b/download-first-20261221-001112.log
+COMMAND_EXIT_CODE=1
+
+============================================================================
+6. RECOVERY FINDINGS AND SAFETY
+============================================================================
+This inspection does not infer missing conversions from unmatched titles.
+It does not treat one source file as necessarily one M4B.
+It does not create a conversion queue.
+It does not modify media, chapters, databases, or application files.
+The next implementation must use the actual schemas and conversion code above.
+Required chapter policy: one boundary per source audio item PLUS all valid
+timestamped show-note chapters, offset by preceding source durations.
+Existing valid embedded chapters must be preserved.
+Earlier reported 81 chapter/duration-passing matches remain provisional evidence.
