@@ -1998,7 +1998,7 @@ def main():
             key = _pod2m4b_safe_stem(source_dir.name).casefold()
             sanitized_show_counts[key] = sanitized_show_counts.get(key, 0) + 1
 
-        # Probe only the globally newest 100 downloads, across all shows.
+        # Probe all downloaded candidates so publication dates can be resolved before the global cap.
         queue = []
         show_episode_counts = {}
         for show_index, sd in enumerate(source_dirs, 1):
