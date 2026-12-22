@@ -2,6 +2,7 @@ import contextlib
 import io
 import tempfile
 import unittest
+import json
 from pathlib import Path
 
 import orphan_cleanup
@@ -24,9 +25,9 @@ class OrphanCleanupTests(unittest.TestCase):
         self.m4b.write_bytes(b'converted audio')
         import hashlib
         digest = hashlib.sha256(self.source.read_bytes()).hexdigest()
-        self.txt.write_text(
-            f'Source identity path: {self.source.resolve()}\n'
-            f'Source identity sha256: {digest}\n', encoding='utf-8')
+        self.record = self.show_out / 'episode.source.json'
+        self.record.write_text(json.dumps({'source_path': str(self.source.resolve()), 'source_sha256': digest}), encoding='utf-8')
+        self.txt.write_text('companion notes', encoding='utf-8')
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -43,6 +44,7 @@ class OrphanCleanupTests(unittest.TestCase):
         orphan_cleanup.prune_deleted_sources(self.sources, self.outputs, True)
         self.assertFalse(self.m4b.exists())
         self.assertFalse(self.txt.exists())
+        self.assertFalse(self.record.exists())
 
     def test_existing_source_is_kept(self):
         orphan_cleanup.prune_deleted_sources(self.sources, self.outputs, True)
