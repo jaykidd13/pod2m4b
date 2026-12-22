@@ -34,13 +34,25 @@ def prune_deleted_sources(source_root: Path, output_root: Path, apply: bool = Fa
             record = json.loads(sidecar.read_text(encoding='utf-8'))
             recorded_path = Path(record['source_path']).expanduser()
             digest = record['source_sha256']
-            if not isinstance(digest, str) or len(digest) != 64:
+            output_digest = record['output_sha256']
+            recorded_output = Path(record['output_path']).expanduser().resolve()
+            if not isinstance(digest, str) or len(digest) != 64 or not isinstance(output_digest, str) or len(output_digest) != 64:
                 continue
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise RuntimeError(f"invalid source identity record {sidecar}: {exc}; refusing cleanup")
         recorded += 1
         output = sidecar.with_name(sidecar.name[:-len('.source.json')] + '.m4b')
         if not output.is_file():
+            continue
+        if recorded_output != output.resolve():
+            print(f"HOLD_OUTPUT_PATH_MISMATCH: {output}")
+            continue
+        try:
+            current_output_digest = hashlib.sha256(output.read_bytes()).hexdigest()
+        except OSError as exc:
+            raise RuntimeError(f"cannot verify output {output}: {exc}; refusing cleanup")
+        if current_output_digest != output_digest:
+            print(f"HOLD_OUTPUT_CHANGED: {output}")
             continue
         source = recorded_path.resolve()
         try:
@@ -74,9 +86,6 @@ def prune_deleted_sources(source_root: Path, output_root: Path, apply: bool = Fa
         output.unlink()
         if sidecar.exists():
             sidecar.unlink()
-        notes = output.with_suffix('.txt')
-        if notes.exists():
-            notes.unlink()
         deleted += 1
         print(f"DELETED_ORPHAN_M4B: {output}")
     print(f"ORPHAN_CLEANUP_DELETED={deleted}")
