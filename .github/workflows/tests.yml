@@ -32,9 +32,9 @@ jobs:
             -o APT::Get::List-Cleanup="0"
           sudo apt-get install -y ffmpeg
       - name: Compile source and tests
-        run: python -m compileall -q pod2m4b tests
+        run: python -m compileall -q pod2m4b recovery_runner.py tests
       - name: Validate Termux runner and installer shell syntax
-        run: bash -n termux_recovery_preflight.sh termux_download_first.sh termux_install.sh
+        run: bash -n termux_recovery_preflight.sh termux_download_first.sh termux_install.sh termux_recovery_manifest.sh
       - name: Run regression tests
         shell: bash
         run: |
