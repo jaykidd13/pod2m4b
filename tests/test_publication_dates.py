@@ -6,6 +6,11 @@ from publication_dates import parse_full_date, normalize_title, embedded_date
 
 
 class PublicationDateTests(unittest.TestCase):
+    def setUp(self):
+        # The production resolver caches Apple show discovery per process/run.
+        # Isolate mocked network responses between tests.
+        publication_dates._apple_feed_for_show.cache_clear()
+
     def test_iso_full_date(self):
         self.assertEqual(parse_full_date("2026-12-21T13:45:00Z"), "2026-12-21")
 
