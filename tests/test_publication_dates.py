@@ -45,6 +45,31 @@ class PublicationDateTests(unittest.TestCase):
         self.assertEqual(result["status"], "VERIFIED")
         self.assertEqual(result["match"], "unique_exact_title")
 
+    def test_batch_rss_date_resolution_fetches_feed_once(self):
+        payload = b"""<rss><channel>
+          <item><guid>episode-one</guid><title>Episode One</title><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate></item>
+          <item><guid>episode-two</guid><title>Episode Two</title><pubDate>Mon, 01 Jan 2025 00:00:00 GMT</pubDate></item>
+        </channel></rss>"""
+        with patch.object(publication_dates, "_fetch", return_value=payload) as fetch:
+            results = publication_dates.resolve_rss_dates_for_episodes(
+                "https://publisher.example/feed.xml",
+                [{"title": "Episode One"}, {"title": "Episode Two", "guid": "episode-two"}],
+            )
+        self.assertEqual(fetch.call_count, 1)
+        self.assertEqual([item["date"] for item in results], ["2024-01-01", "2025-01-01"])
+        self.assertEqual(results[1]["match"], "exact_guid")
+
+    def test_batch_rss_holds_duplicate_exact_titles_without_identifier(self):
+        payload = b"""<rss><channel>
+          <item><guid>one</guid><title>Same Title</title><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate></item>
+          <item><guid>two</guid><title>Same Title</title><pubDate>Mon, 01 Jan 2025 00:00:00 GMT</pubDate></item>
+        </channel></rss>"""
+        with patch.object(publication_dates, "_fetch", return_value=payload):
+            results = publication_dates.resolve_rss_dates_for_episodes(
+                "https://publisher.example/feed.xml", [{"title": "Same Title"}]
+            )
+        self.assertEqual(results, [None])
+
     def test_creation_time_is_not_treated_as_publication_date(self):
         self.assertIsNone(embedded_date({"creation_time": "2026-12-21T13:45:00Z"}))
 
