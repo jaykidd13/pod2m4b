@@ -805,6 +805,94 @@ def _pod2m4b_html_content(html_path):
     return body, parser.links
 
 
+def _pod2m4b_html_episode_section(html_path, episode_title):
+    """Extract one exact episode section from a shared show-level HTML file.
+
+    Only explicit h1-h6 headings that exactly match the episode title qualify.
+    Duplicate matching headings are ambiguous and deliberately return no notes.
+    Content ends at the next heading of the same or higher level.
+    """
+    from html.parser import HTMLParser
+
+    if not html_path.is_file():
+        return "", []
+
+    class SectionExtractor(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.sections = []
+            self.current = None
+            self.heading_active = False
+            self.heading_parts = []
+
+        def _finish(self):
+            if self.current is not None:
+                self.current["title"] = " ".join(
+                    "".join(self.heading_parts).split()
+                )
+                self.sections.append(self.current)
+                self.current = None
+                self.heading_parts = []
+                self.heading_active = False
+
+        def handle_starttag(self, tag, attrs):
+            tag = tag.lower()
+            if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+                level = int(tag[1])
+                if self.current is None or level <= self.current["level"]:
+                    self._finish()
+                    self.current = {
+                        "level": level, "parts": [], "links": []
+                    }
+                    self.heading_active = True
+                else:
+                    self.current["parts"].append("\n")
+                    self.heading_active = True
+                return
+            if self.current is None:
+                return
+            if tag == "a":
+                href = dict(attrs).get("href", "").strip()
+                if href and href not in self.current["links"]:
+                    self.current["links"].append(href)
+            if tag in ("p", "div", "li", "br", "tr"):
+                self.current["parts"].append("\n")
+
+        def handle_endtag(self, tag):
+            tag = tag.lower()
+            if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+                self.heading_active = False
+            elif self.current is not None and tag in ("p", "div", "li", "tr", "a"):
+                self.current["parts"].append("\n")
+
+        def handle_data(self, data):
+            if self.current is None:
+                return
+            if self.heading_active:
+                self.heading_parts.append(data)
+            else:
+                value = " ".join(data.split())
+                if value:
+                    self.current["parts"].append(value)
+
+    parser = SectionExtractor()
+    parser.feed(html_path.read_text(encoding="utf-8", errors="replace"))
+    parser._finish()
+    wanted = " ".join(str(episode_title or "").split()).casefold()
+    matches = [
+        section for section in parser.sections
+        if section.get("title", "").casefold() == wanted
+    ]
+    if len(matches) != 1:
+        return "", []
+    section = matches[0]
+    body = "\n".join(
+        part.strip() for part in "".join(section["parts"]).splitlines()
+        if part.strip()
+    )
+    return body, section["links"]
+
+
 def _pod2m4b_safe_stem(value, max_bytes=220):
     """Return a portable filename component within a UTF-8 byte budget."""
     value = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(value))
@@ -1162,13 +1250,28 @@ def _pod2m4b_fetch_podcastaddict_notes(episode_url, timeout=20, max_bytes=5 * 10
 
 
 
-def _pod2m4b_episode_meta(episode, html_paths, sidecar):
-    """Build episode-local chapters; HTML and embedded timestamps share one timeline."""
+def _pod2m4b_episode_meta(
+    episode, html_paths, sidecar, show_html_path=None, include_show_html=False
+):
+    """Build episode-local chapters from embedded, episode, and shared notes."""
     note_blob = episode["notes"]
     html_sections = []
     all_links = []
     for html_path in html_paths:
         body, links = _pod2m4b_html_content(html_path)
+        if body:
+            html_sections.append(body)
+        for link in links:
+            if link not in all_links:
+                all_links.append(link)
+
+    if show_html_path is not None and show_html_path.is_file():
+        if include_show_html:
+            body, links = _pod2m4b_html_content(show_html_path)
+        else:
+            body, links = _pod2m4b_html_episode_section(
+                show_html_path, episode["title"]
+            )
         if body:
             html_sections.append(body)
         for link in links:
@@ -1259,8 +1362,9 @@ def _pod2m4b_build_episode(
         notes_root / _pod2m4b_safe_stem(show) / (episode["path"].stem + ".html"),
         notes_root / (episode["path"].stem + ".html"),
     ]
-    if include_show_html:
-        html_paths.insert(0, notes_root / f"{show}.html")
+    # Shared show-level notes are always considered. Multi-episode shows
+    # accept only the exact matching episode heading's section.
+    show_html_path = notes_root / f"{show}.html"
     # Preserve order while removing duplicate paths.
     html_paths = list(dict.fromkeys(html_paths))
     sidecar_candidates = [
@@ -1271,7 +1375,9 @@ def _pod2m4b_build_episode(
                    sidecar_candidates[0])
 
     meta, chapters, total_ms, note_blob, sub_count = _pod2m4b_episode_meta(
-        episode, html_paths, sidecar
+        episode, html_paths, sidecar,
+        show_html_path=show_html_path,
+        include_show_html=include_show_html,
     )
     provenance_block = "\n".join((
         "[PUBLICATION DATE PROVENANCE]",
