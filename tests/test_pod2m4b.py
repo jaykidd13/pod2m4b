@@ -23,6 +23,54 @@ pod2m4b = importlib.util.module_from_spec(SPEC)
 LOADER.exec_module(pod2m4b)
 
 
+class SharedShowNotesTests(unittest.TestCase):
+    def test_multi_episode_show_html_is_split_by_exact_episode_heading(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shared = root / "Show.html"
+            shared.write_text(
+                "<h2>Episode A</h2><p>00:10 A marker</p>"
+                "<p>A-only description</p>"
+                "<h2>Episode B</h2><p>00:20 B marker</p>"
+                "<p>B-only description</p>",
+                encoding="utf-8",
+            )
+            episode = {
+                "title": "Episode B",
+                "duration_ms": 120000,
+                "notes": "",
+            }
+            _meta, chapters, _total, notes, count = (
+                pod2m4b._pod2m4b_episode_meta(
+                    episode, [], root / "missing.ffmeta",
+                    show_html_path=shared, include_show_html=False,
+                )
+            )
+        self.assertEqual(count, 1)
+        self.assertEqual(
+            [(start, title) for start, _end, title in chapters],
+            [(0, "Episode B"), (20000, "B marker")],
+        )
+        self.assertIn("B-only description", notes)
+        self.assertNotIn("A-only description", notes)
+        self.assertNotIn("A marker", notes)
+
+    def test_multi_episode_show_html_duplicate_title_is_held_not_guessed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shared = root / "Show.html"
+            shared.write_text(
+                "<h2>Episode B</h2><p>00:20 First version</p>"
+                "<h2>Episode B</h2><p>00:30 Second version</p>",
+                encoding="utf-8",
+            )
+            body, links = pod2m4b._pod2m4b_html_episode_section(
+                shared, "Episode B"
+            )
+        self.assertEqual(body, "")
+        self.assertEqual(links, [])
+
+
 class NoOverwritePolicyTests(unittest.TestCase):
     def test_force_override_is_not_a_supported_cli_option(self):
         with patch.object(sys, "argv", ["pod2m4b", "--force"]):
