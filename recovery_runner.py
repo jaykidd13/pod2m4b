@@ -14,8 +14,8 @@ import json
 import re
 import shutil
 import subprocess
+import publication_dates
 import sys
-from collections import defaultdict
 from pathlib import Path
 
 DEFAULT_SOURCE = Path("/storage/emulated/0/Android/media/com.bambuna.podcastaddict/podcast")
@@ -31,18 +31,29 @@ def norm(value: str) -> str:
 
 
 def parse_date(tags: dict) -> tuple[str, str]:
-    for key, value in tags.items():
-        if key.casefold() not in DATE_KEYS or not value:
-            continue
-        m = re.search(r"(?<!\d)(20\d{2})[-/]?(\d{2})[-/]?(\d{2})(?!\d)", str(value))
-        if not m:
-            continue
+    """Use the production resolver's strict full-date parser for embedded evidence."""
+    evidence = publication_dates.embedded_date(tags)
+    if not evidence:
+        return "", ""
+    return evidence["date"], f'{evidence["source"]}:{evidence["raw"]}'
+
+
+def chapter_details(info: dict) -> list[dict]:
+    """Preserve the actual source/output chapter timeline in the manifest."""
+    result = []
+    for chapter in info.get("chapters") or []:
         try:
-            date = dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-            return date.isoformat(), f"embedded_metadata:{key}={value}"
-        except ValueError:
+            start = float(chapter.get("start_time"))
+            end = float(chapter.get("end_time"))
+        except (TypeError, ValueError):
             continue
-    return "", ""
+        title = str((chapter.get("tags") or {}).get("title") or "").strip()
+        result.append({
+            "start_seconds": round(start, 3),
+            "end_seconds": round(end, 3),
+            "title": title,
+        })
+    return result
 
 
 def probe(path: Path) -> dict:
@@ -78,7 +89,7 @@ def inspect_file(path: Path, kind: str) -> dict:
         "audio_codecs": ",".join(sorted({s.get("codec_name", "") for s in audio})),
         "sample_rates": ",".join(sorted({str(s.get("sample_rate", "")) for s in audio})),
         "bit_rates": ",".join(sorted({str(s.get("bit_rate", "")) for s in audio})),
-        "chapters": len(info.get("chapters") or []),
+        "chapters": len(info.get("chapters") or []),\n        "chapter_details": chapter_details(info),
         "publication_date": pubdate, "date_evidence": date_evidence,
         "probe_error": "",
     }
@@ -116,14 +127,14 @@ def discover(root: Path, kind: str) -> tuple[list[dict], list[dict]]:
     return rows, errors
 
 
-def reconcile(sources: list[dict], outputs: list[dict]) -> list[dict]:
+def reconcile(sources: list[dict], outputs: list[dict]) -> tuple[list[dict], list[dict]]:
     result = []
     used = set()
     for src in sources:
         matches = candidate_matches(src, outputs)
         row = dict(src)
         row.update({"output_path": "", "output_duration_seconds": "",
-                    "output_size_bytes": "", "output_chapters": "",
+                    "output_size_bytes": "", "output_chapters": "",\n                    "output_chapter_details": [],
                     "matching_method": "", "matching_confidence": "",
                     "disposition": ""})
         if len(matches) > 1:
@@ -133,7 +144,7 @@ def reconcile(sources: list[dict], outputs: list[dict]) -> list[dict]:
             out = matches[0]
             used.add(out["path"])
             row.update(output_path=out["path"], output_duration_seconds=out["duration_seconds"],
-                       output_size_bytes=out["size_bytes"], output_chapters=out["chapters"],
+                       output_size_bytes=out["size_bytes"], output_chapters=out["chapters"],\n                       output_chapter_details=out["chapter_details"],
                        matching_method="exact_embedded_title+same_show+duration",
                        matching_confidence="HIGH")
             row["disposition"] = "REVIEW"  # requires output-level metadata/date/chapter verification
@@ -182,7 +193,7 @@ def main() -> int:
         if row["disposition"] in ("READY", "REVIEW", "BLOCKED", "UNMATCHED"):
             print(f'{row["disposition"]}: {row["show"]} / {row["title"] or Path(row["path"]).name} | {row["matching_confidence"]} | {row["path"]}')
     manifest = {
-        "schema_version": 1, "generated_at": dt.datetime.now().astimezone().isoformat(),
+        "schema_version": 2, "generated_at": dt.datetime.now().astimezone().isoformat(),
         "mode": "READ_ONLY_MEDIA", "matching_policy": "exact embedded title + same show directory + duration tolerance max(5s, 0.5%); filename-only matches prohibited",
         "source_root": str(args.source.resolve()), "output_root": str(args.output.resolve()),
         "source_count": len(sources), "output_count": len(outputs), "source_probe_errors": source_errors,
