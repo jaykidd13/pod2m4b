@@ -58,6 +58,7 @@ class OrphanCleanupTests(unittest.TestCase):
         self.assertTrue(self.m4b.exists())
 
     def test_legacy_sidecar_is_never_eligible(self):
+        self.record.unlink()
         self.txt.write_text('Source: episode.mp3\n', encoding='utf-8')
         self.source.unlink()
         orphan_cleanup.prune_deleted_sources(self.sources, self.outputs, True)
