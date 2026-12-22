@@ -2000,6 +2000,10 @@ def main():
     ap.add_argument('--podcastaddict-episode-url', help='exact Podcast Addict episode page used as final show-notes fallback')
     ap.add_argument('--episode-source', type=Path,
                     help='process only this exact source episode path (batch mode)')
+    ap.add_argument(
+        '--queue-limit', type=int, default=500,
+        help='maximum verified-date episodes per run (default 500)',
+    )
     ap.add_argument('--source',type=Path,default=SRC)
     ap.add_argument('--output',type=Path,default=OUT)
     ap.add_argument('--gap',type=float,default=2.0)
@@ -2272,7 +2276,7 @@ def main():
             deferred_queue = []
         else:
             selected_queue, deferred_queue = _pod2m4b_select_publication_queue(
-                eligible, limit=100
+                eligible, limit=args.queue_limit
             )
         deferred_candidates = len(deferred_queue)
         for episode in deferred_queue:
