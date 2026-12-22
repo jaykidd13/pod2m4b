@@ -1,6 +1,6 @@
 from __future__ import annotations
 import hashlib
-import re
+import json
 from pathlib import Path
 
 
@@ -24,25 +24,24 @@ def prune_deleted_sources(source_root: Path, output_root: Path, apply: bool = Fa
         source_hashes.setdefault(digest, []).append(path.resolve())
     candidates = []
     recorded = 0
-    for sidecar in output_root.rglob('*.txt'):
+    for sidecar in output_root.rglob('*.source.json'):
         try:
-            content = sidecar.read_text(encoding='utf-8', errors='replace')
-        except OSError as exc:
-            raise RuntimeError(f"cannot read sidecar {sidecar}: {exc}; refusing cleanup")
-        p = re.search(r'(?m)^Source identity path: (.+)$', content)
-        h = re.search(r'(?m)^Source identity sha256: ([0-9a-f]{64})$', content)
-        if not p or not h:
-            continue
+            record = json.loads(sidecar.read_text(encoding='utf-8'))
+            recorded_path = Path(record['source_path']).expanduser()
+            digest = record['source_sha256']
+            if not isinstance(digest, str) or len(digest) != 64:
+                continue
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise RuntimeError(f"invalid source identity record {sidecar}: {exc}; refusing cleanup")
         recorded += 1
-        output = sidecar.with_suffix('.m4b')
+        output = sidecar.with_name(sidecar.name[:-len('.source.json')] + '.m4b')
         if not output.is_file():
             continue
-        source = Path(p.group(1)).expanduser().resolve()
+        source = recorded_path.resolve()
         try:
             source.relative_to(source_root)
         except ValueError:
             continue
-        digest = h.group(1)
         if source.is_file():
             try:
                 current = hashlib.sha256(source.read_bytes()).hexdigest()
@@ -70,6 +69,9 @@ def prune_deleted_sources(source_root: Path, output_root: Path, apply: bool = Fa
         output.unlink()
         if sidecar.exists():
             sidecar.unlink()
+        notes = output.with_suffix('.txt')
+        if notes.exists():
+            notes.unlink()
         deleted += 1
         print(f"DELETED_ORPHAN_M4B: {output}")
     print(f"ORPHAN_CLEANUP_DELETED={deleted}")
