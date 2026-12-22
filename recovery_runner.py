@@ -128,26 +128,40 @@ def discover(root: Path, kind: str) -> tuple[list[dict], list[dict]]:
 
 
 def reconcile(sources: list[dict], outputs: list[dict]) -> tuple[list[dict], list[dict]]:
+    # Build both directions before assigning anything. This prevents one existing
+    # M4B from being silently matched to multiple duplicate source downloads.
+    candidates = [candidate_matches(src, outputs) for src in sources]
+    reverse = {}
+    for source_index, matches in enumerate(candidates):
+        for output in matches:
+            reverse.setdefault(output["path"], []).append(source_index)
+
     result = []
     used = set()
-    for src in sources:
-        matches = candidate_matches(src, outputs)
+    for source_index, src in enumerate(sources):
+        matches = candidates[source_index]
         row = dict(src)
         row.update({"output_path": "", "output_duration_seconds": "",
-                    "output_size_bytes": "", "output_chapters": "",\n                    "output_chapter_details": [],
+                    "output_size_bytes": "", "output_chapters": "",
+                    "output_chapter_details": [],
                     "matching_method": "", "matching_confidence": "",
                     "disposition": ""})
-        if len(matches) > 1:
+        shared = [o for o in matches if len(reverse.get(o["path"], [])) > 1]
+        if shared:
+            row.update(disposition="REVIEW", matching_method="exact_title+same_show+duration",
+                       matching_confidence="OUTPUT_CANDIDATE_SHARED_BY_MULTIPLE_SOURCES")
+        elif len(matches) > 1:
             row.update(disposition="REVIEW", matching_method="exact_title+same_show+duration",
                        matching_confidence="AMBIGUOUS_MULTIPLE_CANDIDATES")
         elif len(matches) == 1:
             out = matches[0]
             used.add(out["path"])
             row.update(output_path=out["path"], output_duration_seconds=out["duration_seconds"],
-                       output_size_bytes=out["size_bytes"], output_chapters=out["chapters"],\n                       output_chapter_details=out["chapter_details"],
+                       output_size_bytes=out["size_bytes"], output_chapters=out["chapters"],
+                       output_chapter_details=out["chapter_details"],
                        matching_method="exact_embedded_title+same_show+duration",
                        matching_confidence="HIGH")
-            row["disposition"] = "REVIEW"  # requires output-level metadata/date/chapter verification
+            row["disposition"] = "REVIEW"  # requires output-level date/chapter verification
         else:
             same_title = [o for o in outputs if src["identity"] and src["identity"] == o["identity"]
                           and norm(src["show"]) == norm(o["show"])]
