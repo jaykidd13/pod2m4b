@@ -92,7 +92,8 @@ def inspect_file(path: Path, kind: str) -> dict:
         "audio_codecs": ",".join(sorted({s.get("codec_name", "") for s in audio})),
         "sample_rates": ",".join(sorted({str(s.get("sample_rate", "")) for s in audio})),
         "bit_rates": ",".join(sorted({str(s.get("bit_rate", "")) for s in audio})),
-        "chapters": len(info.get("chapters") or []),\n        "chapter_details": chapter_details(info),
+        "chapters": len(info.get("chapters") or []),
+        "chapter_details": chapter_details(info),
         "publication_date": pubdate, "date_evidence": date_evidence,
         "date_tags": {k: v for k, v in tags.items() if k in DATE_KEYS or k in FEED_KEYS or k in GUID_KEYS or k in ENCLOSURE_KEYS},
         "probe_error": "",
@@ -146,7 +147,8 @@ def reconcile(sources: list[dict], outputs: list[dict]) -> tuple[list[dict], lis
         matches = candidates[source_index]
         row = dict(src)
         row.update({"output_path": "", "output_duration_seconds": "",
-                    "output_size_bytes": "", "output_chapters": "",\n                    "output_publication_date": "", "output_date_evidence": "",
+                    "output_size_bytes": "", "output_chapters": "",
+                    "output_publication_date": "", "output_date_evidence": "",
                     "output_chapter_details": [],
                     "matching_method": "", "matching_confidence": "",
                     "disposition": ""})
@@ -161,7 +163,9 @@ def reconcile(sources: list[dict], outputs: list[dict]) -> tuple[list[dict], lis
             out = matches[0]
             used.add(out["path"])
             row.update(output_path=out["path"], output_duration_seconds=out["duration_seconds"],
-                       output_size_bytes=out["size_bytes"], output_chapters=out["chapters"],\n                       output_publication_date=out["publication_date"],\n                       output_date_evidence=out["date_evidence"],
+                       output_size_bytes=out["size_bytes"], output_chapters=out["chapters"],
+                       output_publication_date=out["publication_date"],
+                       output_date_evidence=out["date_evidence"],
                        output_chapter_details=out["chapter_details"],
                        matching_method="exact_embedded_title+same_show+duration",
                        matching_confidence="HIGH")
@@ -258,14 +262,16 @@ def main() -> int:
     }
     json_path = report_dir/"AUTHORITATIVE_MANIFEST.json"
     csv_path = report_dir/"AUTHORITATIVE_MANIFEST.csv"
-    json_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+    json_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+"
+", encoding="utf-8")
     fields = sorted({k for row in rows for k in row})
     with csv_path.open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
     counts = {k: sum(r["disposition"] == k for r in rows) for k in ("READY","REVIEW","UNMATCHED","BLOCKED")}
-    print("\n=== AUTHORITATIVE MANIFEST SUMMARY ===")
+    print("
+=== AUTHORITATIVE MANIFEST SUMMARY ===")
     print(f"SOURCE_FILES={len(sources)}")
     print(f"M4B_OUTPUTS={len(outputs)}")
     print(f"MATCHED_EXISTING={sum(bool(r['output_path']) for r in rows)}")
