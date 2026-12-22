@@ -4,7 +4,7 @@ set +e
 umask 077
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BASE="$HOME/.cache/pod2m4b"
-RELEASE_BRANCH="feat/publication-date-first-queue-20261222"
+RELEASE_BRANCH="release/date-first-resolver-fix-20261222"
 APP="$BASE/releases/publication-date-first-$STAMP"
 SRC="/sdcard/Android/media/com.bambuna.podcastaddict/podcast"
 OUT="/sdcard/Download/AUDIOS"
