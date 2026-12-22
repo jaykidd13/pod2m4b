@@ -1440,71 +1440,106 @@ class DownloadOrderTests(unittest.TestCase):
                 [{"path": path}, {"path": path}], path
             )
 
-    def test_global_queue_sorts_newest_download_first_across_shows(self):
+    def test_global_queue_sorts_newest_publication_date_first_across_shows(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            older = root / "older.mp3"
-            newest = root / "newest.mp3"
-            middle = root / "middle.mp3"
-            for path in (older, newest, middle):
+            oldest_download = root / "oldest-download.mp3"
+            newest_download = root / "newest-download.mp3"
+            middle_download = root / "middle-download.mp3"
+            for path in (oldest_download, newest_download, middle_download):
                 path.write_bytes(b"x")
-            os.utime(older, (100, 100))
-            os.utime(newest, (300, 300))
-            os.utime(middle, (200, 200))
+            os.utime(oldest_download, (100, 100))
+            os.utime(newest_download, (300, 300))
+            os.utime(middle_download, (200, 200))
             queue = [
-                {"path": older, "show": "Zulu"},
-                {"path": newest, "show": "Alpha"},
-                {"path": middle, "show": "Bravo"},
+                {"path": oldest_download, "show": "Zulu",
+                 "publication_date": "2026-12-23", "publication_date_status": "VERIFIED"},
+                {"path": newest_download, "show": "Alpha",
+                 "publication_date": "2026-12-20", "publication_date_status": "VERIFIED"},
+                {"path": middle_download, "show": "Bravo",
+                 "publication_date": "2026-12-21", "publication_date_status": "VERIFIED"},
             ]
-            queue.sort(key=pod2m4b._pod2m4b_download_sort_key)
+            queue.sort(key=pod2m4b._pod2m4b_publication_sort_key)
             self.assertEqual(
                 [item["path"].name for item in queue],
-                ["newest.mp3", "middle.mp3", "older.mp3"],
+                ["oldest-download.mp3", "middle-download.mp3", "newest-download.mp3"],
             )
 
-    def test_equal_download_times_use_deterministic_show_and_filename_order(self):
+    def test_equal_publication_dates_use_deterministic_show_and_filename_order(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             alpha = root / "same-a.mp3"
             bravo = root / "same-b.mp3"
             alpha.write_bytes(b"x")
             bravo.write_bytes(b"x")
-            os.utime(alpha, (500, 500))
-            os.utime(bravo, (500, 500))
             queue = [
-                {"path": bravo, "show": "Zulu"},
-                {"path": alpha, "show": "Alpha"},
+                {"path": bravo, "show": "Zulu", "publication_date": "2026-12-22"},
+                {"path": alpha, "show": "Alpha", "publication_date": "2026-12-22"},
             ]
-            queue.sort(key=pod2m4b._pod2m4b_download_sort_key)
+            queue.sort(key=pod2m4b._pod2m4b_publication_sort_key)
             self.assertEqual(
                 [(item["show"], item["path"].name) for item in queue],
                 [("Alpha", "same-a.mp3"), ("Zulu", "same-b.mp3")],
             )
 
+    def test_publication_cap_selects_top_100_after_date_sort(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            queue = []
+            for index in range(105):
+                path = root / f"episode-{index:03}.mp3"
+                path.write_bytes(b"x")
+                queue.append({
+                    "path": path, "show": f"Show {index % 4}",
+                    "publication_date": (dt.date(2026, 1, 1) +
+                                         dt.timedelta(days=index)).isoformat(),
+                })
+            selected, deferred = pod2m4b._pod2m4b_select_publication_queue(queue)
+            self.assertEqual(len(selected), 100)
+            self.assertEqual(len(deferred), 5)
+            self.assertEqual(selected[0]["publication_date"], "2026-04-15")
+            self.assertEqual(deferred[-1]["publication_date"], "2026-01-01")
 
-    def test_main_processes_real_multi_show_queue_newest_first(self):
+    def test_publication_queue_rejects_missing_or_partial_dates(self):
+        path = Path("/podcasts/show/episode.mp3")
+        for value in ("", "2026", "Unknown Date", None):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    pod2m4b._pod2m4b_publication_sort_key({
+                        "path": path, "show": "Show", "publication_date": value,
+                    })
+
+
+    def test_main_processes_multi_show_queue_by_publication_date_not_download_time(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source_root = root / "source"
             output_root = root / "output"
             state_root = root / "state"
             state_root.mkdir()
-            for show, filename, timestamp in (
-                ("Zulu Show", "older.mp3", 100),
-                ("Alpha Show", "newest.mp3", 300),
-                ("Bravo Show", "middle.mp3", 200),
-            ):
+            fixtures = (
+                ("Zulu Show", "old-download-new-publication.mp3", 100, "2026-12-23"),
+                ("Alpha Show", "new-download-old-publication.mp3", 300, "2026-12-20"),
+                ("Bravo Show", "middle-download.mp3", 200, "2026-12-21"),
+            )
+            publication_by_name = {}
+            for show, filename, timestamp, publication_date in fixtures:
                 folder = source_root / show
                 folder.mkdir(parents=True, exist_ok=True)
                 path = folder / filename
                 path.write_bytes(b"fixture")
                 os.utime(path, (timestamp, timestamp))
+                publication_by_name[filename] = publication_date
 
-            source_info = {
-                "format": {"duration": "10.0", "tags": {"date": "2026-12-21"}},
-                "streams": [{"codec_type": "audio", "tags": {}}],
-                "chapters": [],
-            }
+            def fake_probe(path):
+                return {
+                    "format": {"duration": "10.0",
+                               "tags": {"date": publication_by_name[Path(path).name}},
+                    },
+                    "streams": [{"codec_type": "audio", "tags": {}}],
+                    "chapters": [],
+                }
+
             processed = []
             output_log = io.StringIO()
             args = [
@@ -1516,7 +1551,7 @@ class DownloadOrderTests(unittest.TestCase):
                 return "dry-run"
 
             with (
-                patch.object(pod2m4b, "probe", return_value=source_info),
+                patch.object(pod2m4b, "probe", side_effect=fake_probe),
                 patch.object(pod2m4b, "_pod2m4b_build_episode", side_effect=fake_build),
                 patch.object(pod2m4b, "STATE", state_root),
                 patch.object(sys, "argv", args),
@@ -1525,15 +1560,15 @@ class DownloadOrderTests(unittest.TestCase):
                 result = pod2m4b.main()
 
             self.assertEqual(result, 0)
-            self.assertIn("DOWNLOAD_ORDER: newest-first | episodes=3 | shows=3", output_log.getvalue())
+            self.assertIn("PUBLICATION_DATE_ORDER: newest-first | verified=3 | selected=3", output_log.getvalue())
             self.assertIn("SCANNING_SHOW [", output_log.getvalue())
-            self.assertIn("PROBING [1/1]: newest.mp3", output_log.getvalue())
+            self.assertIn("PROBING [1/1]: old-download-new-publication.mp3", output_log.getvalue())
             self.assertEqual(
                 processed,
                 [
-                    ("Alpha Show", "newest.mp3"),
-                    ("Bravo Show", "middle.mp3"),
-                    ("Zulu Show", "older.mp3"),
+                    ("Zulu Show", "old-download-new-publication.mp3"),
+                    ("Bravo Show", "middle-download.mp3"),
+                    ("Alpha Show", "new-download-old-publication.mp3"),
                 ],
             )
 
