@@ -1959,7 +1959,6 @@ def main():
         # candidate first; apply the global 100-episode cap only after sorting
         # verified publication dates. Download timestamps never rank episodes.
         ranked_candidates = []
-        candidate_stat_failed = 0
         for sd in source_dirs:
             if args.show and sd.name != args.show:
                 continue
@@ -2161,7 +2160,6 @@ def main():
             f"| held={len(held)}"
         )
         total = len(queue)
-        probe_failed += candidate_stat_failed
         shows = len(show_episode_counts)
         duplicate_stems = {}
         for episode in queue:
