@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse, hashlib, datetime as dt, json, os, re, shutil, subprocess, tempfile, urllib.request, xml.etree.ElementTree as ET
 import clock
 import publication_dates
+import orphan_cleanup
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -1292,9 +1293,13 @@ def _pod2m4b_build_episode(
             embedded_note_text += "\n\n"
         embedded_note_text += provenance_block
     write_txt = not no_txt and bool(note_blob.strip())
+    source_identity_path = episode['path'].expanduser().resolve()
+    source_identity_sha256 = hashlib.sha256(source_identity_path.read_bytes()).hexdigest()
     note_blob = (
         f"{show}\n{episode['title']}\n"
         f"Source: {episode['path'].name}\n"
+        f"Source identity path: {source_identity_path}\n"
+        f"Source identity sha256: {source_identity_sha256}\n"
         f"Duration: {episode['duration_ms'] / 1000:.3f}s\n\n"
         + note_blob.rstrip() + "\n"
     )
@@ -1823,6 +1828,8 @@ def _pod2m4b_rss_match_preview_from_audit(report_path, show_limit=2,
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--dry-run',action='store_true')
+    ap.add_argument('--prune-deleted-sources', action='store_true', help='preview M4Bs whose original source was deleted')
+    ap.add_argument('--confirm-prune', action='store_true', help='delete previewed orphan M4Bs and companion TXT files')
     ap.add_argument('--audit', action='store_true', help='read-only audit of source episodes; no media changes')
     ap.add_argument('--audit-json', action='store_true', help='emit machine-readable JSON audit report')
     ap.add_argument('--system-status', action='store_true', help='show the live America/Detroit clock and timezone status; no media changes')
@@ -1851,6 +1858,10 @@ def main():
     ap.add_argument('--single-title',help='title and default full-recording chapter title')
     ap.add_argument('--single-output-name',help='output filename for standalone mode')
     args=ap.parse_args()
+    if args.confirm_prune and not args.prune_deleted_sources:
+        ap.error('--confirm-prune requires --prune-deleted-sources')
+    if args.prune_deleted_sources:
+        return orphan_cleanup.prune_deleted_sources(args.source, args.output, args.confirm_prune)
     if args.system_status:
         print(clock.format_status())
         return 0
