@@ -1626,11 +1626,31 @@ class DownloadOrderTests(unittest.TestCase):
                     "publication_date": (dt.date(2026, 1, 1) +
                                          dt.timedelta(days=index)).isoformat(),
                 })
-            selected, deferred = pod2m4b._pod2m4b_select_publication_queue(queue)
+            selected, deferred = pod2m4b._pod2m4b_select_publication_queue(
+                queue, limit=100
+            )
             self.assertEqual(len(selected), 100)
             self.assertEqual(len(deferred), 5)
             self.assertEqual(selected[0]["publication_date"], "2026-04-15")
             self.assertEqual(deferred[-1]["publication_date"], "2026-01-01")
+
+    def test_publication_queue_can_include_all_208_eligible_episodes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            queue = []
+            for index in range(208):
+                path = root / f"episode-{index:03}.mp3"
+                path.write_bytes(b"x")
+                queue.append({
+                    "path": path, "show": f"Show {index % 7}",
+                    "publication_date": (dt.date(2026, 1, 1) +
+                                         dt.timedelta(days=index)).isoformat(),
+                })
+            selected, deferred = pod2m4b._pod2m4b_select_publication_queue(
+                queue, limit=500
+            )
+            self.assertEqual(len(selected), 208)
+            self.assertEqual(deferred, [])
 
     def test_publication_queue_rejects_missing_or_partial_dates(self):
         path = Path("/podcasts/show/episode.mp3")
