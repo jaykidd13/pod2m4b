@@ -266,16 +266,14 @@ def main() -> int:
     }
     json_path = report_dir/"AUTHORITATIVE_MANIFEST.json"
     csv_path = report_dir/"AUTHORITATIVE_MANIFEST.csv"
-    json_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+"
-", encoding="utf-8")
+    json_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     fields = sorted({k for row in rows for k in row})
     with csv_path.open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
     counts = {k: sum(r["disposition"] == k for r in rows) for k in ("READY","REVIEW","UNMATCHED","BLOCKED")}
-    print("
-=== AUTHORITATIVE MANIFEST SUMMARY ===")
+    print("\n=== AUTHORITATIVE MANIFEST SUMMARY ===")
     print(f"SOURCE_FILES={len(sources)}")
     print(f"M4B_OUTPUTS={len(outputs)}")
     print(f"MATCHED_EXISTING={sum(bool(r['output_path']) for r in rows)}")
