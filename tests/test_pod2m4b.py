@@ -887,12 +887,16 @@ class MultiShowPipelineTests(unittest.TestCase):
             for show in ("Show Alpha", "Show Beta"):
                 for index in (1, 2):
                     episode_path = source_root / show / f"episode-{index:02d}.mp3"
-                    download_date = pod2m4b._pod2m4b_download_date(
-                        episode_path, episode_path.stat().st_mtime
-                    )[0]
-                    stem = f"{download_date} - {show} - episode-{index:02d}"
+                    stem = pod2m4b._pod2m4b_episode_output_stem(
+                        f"episode-{index:02d}",
+                        episode_path,
+                        False,
+                        show=show,
+                        download_date="2026-12-21",
+                    )
                     self.assertTrue(
-                        (output_root / show / f"{stem}.m4b").is_file()
+                        (output_root / show / f"{stem}.m4b").is_file(),
+                        msg=f"missing expected M4B {output_root / show / f'{stem}.m4b'}\\nstdout:\\n{stdout.getvalue()}",
                     )
                     self.assertTrue(
                         (output_root / show / f"{stem}.txt").is_file()

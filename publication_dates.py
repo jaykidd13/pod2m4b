@@ -133,14 +133,12 @@ def _fetch(url, *, headers=None, timeout=TIMEOUT, max_bytes=MAX_BYTES):
     return data
 
 
-def _rss_date_for_exact_title(feed_url, title, *, guid="", enclosure_url=""):
-    """Resolve one RSS/Atom episode, preferring stable GUID/enclosure identity."""
-    wanted = normalize_title(title)
-    wanted_guid = str(guid or "").strip()
-    wanted_enclosure = str(enclosure_url or "").strip()
-    if not wanted:
-        return None
-    root = ET.fromstring(_fetch(feed_url, headers={"Accept": "application/rss+xml, application/atom+xml, application/xml"}))
+def _rss_feed_items(feed_url):
+    """Fetch and normalize one RSS/Atom feed once for one-to-many recovery."""
+    root = ET.fromstring(_fetch(
+        feed_url,
+        headers={"Accept": "application/rss+xml, application/atom+xml, application/xml"},
+    ))
     items = []
     for item in root.iter():
         if item.tag.rsplit("}", 1)[-1].casefold() not in ("item", "entry"):
@@ -159,38 +157,75 @@ def _rss_date_for_exact_title(feed_url, title, *, guid="", enclosure_url=""):
                 rel = child.attrib.get("rel", "alternate").casefold()
                 if rel == "enclosure" and child.attrib.get("href"):
                     item_enclosure = child.attrib["href"].strip()
-        raw = next((fields.get(k) for k in ("pubdate", "published", "updated", "date", "dc:date") if fields.get(k)), "")
+        raw = next((fields.get(k) for k in
+                    ("pubdate", "published", "updated", "date", "dc:date")
+                    if fields.get(k)), "")
         parsed = parse_full_date(raw)
         if parsed:
             items.append({
                 "date": parsed, "raw": raw, "title": fields.get("title", ""),
                 "guid": item_guid, "enclosure": item_enclosure,
             })
+    return items
 
-    # A supplied stable identifier takes precedence over title matching.
+
+def _match_rss_item(items, title, *, guid="", enclosure_url=""):
+    wanted = normalize_title(title)
+    wanted_guid = str(guid or "").strip()
+    wanted_enclosure = str(enclosure_url or "").strip()
+    if not wanted:
+        return None
     if wanted_guid:
         identified = [item for item in items if item["guid"] == wanted_guid]
         if len(identified) == 1:
             item = identified[0]
-            return {"date": item["date"], "source": "rss", "raw": item["raw"],
-                    "url": feed_url, "match": "exact_guid"}
+            return { "date": item["date"], "source": "rss", "raw": item["raw"],
+                     "url": "", "match": "exact_guid" }
         if len(identified) > 1:
             return None
     if wanted_enclosure:
         identified = [item for item in items if item["enclosure"] == wanted_enclosure]
         if len(identified) == 1:
             item = identified[0]
-            return {"date": item["date"], "source": "rss", "raw": item["raw"],
-                    "url": feed_url, "match": "exact_enclosure"}
+            return { "date": item["date"], "source": "rss", "raw": item["raw"],
+                     "url": "", "match": "exact_enclosure" }
         if len(identified) > 1:
             return None
-
     matches = [item for item in items if normalize_title(item["title"]) == wanted]
     if len(matches) == 1:
         item = matches[0]
-        return {"date": item["date"], "source": "rss", "raw": item["raw"],
-                "url": feed_url, "match": "unique_exact_title"}
+        return { "date": item["date"], "source": "rss", "raw": item["raw"],
+                 "url": "", "match": "unique_exact_title" }
     return None
+
+
+def _rss_date_for_exact_title(feed_url, title, *, guid="", enclosure_url=""):
+    """Resolve one RSS/Atom episode, preferring stable GUID/enclosure identity."""
+    items = _rss_feed_items(feed_url)
+    result = _match_rss_item(items, title, guid=guid, enclosure_url=enclosure_url)
+    if result:
+        result["url"] = feed_url
+    return result
+
+
+def resolve_rss_dates_for_episodes(feed_url, episodes):
+    """Resolve many exact episode identities from one feed download.
+
+    Each episode is a mapping with title and optional guid/enclosure_url. Results
+    preserve input order; unresolved or ambiguous episodes return None.
+    """
+    items = _rss_feed_items(feed_url)
+    results = []
+    for episode in episodes:
+        result = _match_rss_item(
+            items, episode.get("title", ""),
+            guid=episode.get("guid", ""),
+            enclosure_url=episode.get("enclosure_url", ""),
+        )
+        if result:
+            result["url"] = feed_url
+        results.append(result)
+    return results
 
 
 class _PageMetadata(HTMLParser):
