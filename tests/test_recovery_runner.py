@@ -23,7 +23,7 @@ class RecoveryRunnerTests(unittest.TestCase):
         self.assertEqual(parse_date({"date":"2026-02-30"}),("", ""))
         self.assertEqual(parse_date({"date":"2026-12"}),("", ""))
     def test_valid_date_evidence(self):
-        self.assertEqual(parse_date({"date":"2026-12-21"}),("2026-12-21","embedded_metadata:date=2026-12-21"))
+        self.assertEqual(parse_date({"date":"2026-12-21"}),("2026-12-21","embedded:date:2026-12-21"))
 
     def test_one_output_cannot_be_assigned_to_duplicate_sources(self):
         sources = [row(path="/src/a.mp3"), row(path="/src/b.mp3")]
