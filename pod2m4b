@@ -1438,7 +1438,7 @@ def _pod2m4b_build_episode(
         identity_path = output.with_name(output.stem + '.source.json')
         identity_tmp = identity_path.with_suffix(identity_path.suffix + '.partial')
         if hashlib.sha256(episode['path'].read_bytes()).hexdigest() != source_identity_sha256:
-            raise RuntimeError(f'source changed during conversion; refusing identity record: {episode[\'path\']}')
+            raise RuntimeError(f"source changed during conversion; refusing identity record: {episode['path']}")
         identity_tmp.write_text(json.dumps({
             'source_path': str(episode['path'].expanduser().resolve()),
             'source_sha256': source_identity_sha256,
