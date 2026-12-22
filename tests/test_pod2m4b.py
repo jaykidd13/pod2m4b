@@ -1535,7 +1535,7 @@ class DownloadOrderTests(unittest.TestCase):
             def fake_probe(path):
                 return {
                     "format": {"duration": "10.0",
-                               "tags": {"date": publication_by_name[Path(path).name}},
+                               "tags": {"date": publication_by_name[Path(path).name]}},
                     },
                     "streams": [{"codec_type": "audio", "tags": {}}],
                     "chapters": [],
