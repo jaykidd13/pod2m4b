@@ -892,7 +892,8 @@ class MultiShowPipelineTests(unittest.TestCase):
                     )[0]
                     stem = f"{download_date} - {show} - episode-{index:02d}"
                     self.assertTrue(
-                        (output_root / show / f"{stem}.m4b").is_file()
+                        (output_root / show / f"{stem}.m4b").is_file(),
+                        msg=f"missing expected M4B {output_root / show / f'{stem}.m4b'}\\nstdout:\\n{stdout.getvalue()}",
                     )
                     self.assertTrue(
                         (output_root / show / f"{stem}.txt").is_file()
