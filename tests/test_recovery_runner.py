@@ -20,7 +20,8 @@ class RecoveryRunnerTests(unittest.TestCase):
         self.assertFalse(duration_compatible(row(duration=600),row(duration=610)))
     def test_missing_and_invalid_date(self):
         self.assertEqual(parse_date({}),("", ""))
-        self.assertEqual(parse_date({"date":"2026-02-30"}),("", ""))\n        self.assertEqual(parse_date({"date":"2026-12"}),("", ""))
+        self.assertEqual(parse_date({"date":"2026-02-30"}),("", ""))
+        self.assertEqual(parse_date({"date":"2026-12"}),("", ""))
     def test_valid_date_evidence(self):
         self.assertEqual(parse_date({"date":"2026-12-21"}),("2026-12-21","embedded_metadata:date=2026-12-21"))
 
