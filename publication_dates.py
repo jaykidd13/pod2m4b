@@ -23,7 +23,7 @@ import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 
 USER_AGENT = "pod2m4b/1.0 (+https://github.com/jaykidd13/pod2m4b)"
-MAX_BYTES = 2 * 1024 * 1024
+MAX_BYTES = 16 * 1024 * 1024
 TIMEOUT = 12
 
 
@@ -77,11 +77,12 @@ def _with_retrieval_timestamp(result):
     return result
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
+class _SafeRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow HTTPS redirects only after validating every destination as public."""
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise urllib.error.HTTPError(
-            req.full_url, code, "redirects are not followed for date lookups",
-            headers, fp
+        safe_url = _validate_public_https_url(newurl)
+        return super().redirect_request(
+            req, fp, code, msg, headers, safe_url
         )
 
 
@@ -122,10 +123,10 @@ def _fetch(url, *, headers=None, timeout=TIMEOUT, max_bytes=MAX_BYTES):
     }
     request_headers.update(headers or {})
     request = urllib.request.Request(safe_url, headers=request_headers)
-    # Ignore environment proxy settings and reject redirects rather than allowing
-    # an otherwise-public URL to redirect into a private/local network.
+    # Ignore environment proxy settings. Every redirect destination is
+    # revalidated as public HTTPS before urllib is allowed to follow it.
     opener = urllib.request.build_opener(
-        urllib.request.ProxyHandler({}), _NoRedirect()
+        urllib.request.ProxyHandler({}), _SafeRedirect()
     )
     with opener.open(request, timeout=timeout) as response:
         data = response.read(max_bytes + 1)
