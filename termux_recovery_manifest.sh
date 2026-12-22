@@ -34,7 +34,8 @@ else
   python3 "$SCRIPT_DIR/recovery_runner.py" \
     --source "$SOURCE_ROOT" \
     --output "$OUTPUT_ROOT" \
-    --report-dir "$REPORT_DIR" 2>&1 | tee "$LOG"
+    --report-dir "$REPORT_DIR" \
+    --resolve-rss 2>&1 | tee "$LOG"
   RUN_RC=${PIPESTATUS[0]}
 fi
 
