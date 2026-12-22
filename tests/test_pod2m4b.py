@@ -22,6 +22,79 @@ pod2m4b = importlib.util.module_from_spec(SPEC)
 LOADER.exec_module(pod2m4b)
 
 
+class SourceLifecycleIntegrationTests(unittest.TestCase):
+    def test_dry_run_previews_orphans_without_deleting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sources = root / "sources"
+            outputs = root / "outputs"
+            sources.mkdir()
+            outputs.mkdir()
+            source = sources / "episode.mp3"
+            source.write_bytes(b"source")
+            output = outputs / "episode.m4b"
+            output.write_bytes(b"m4b")
+            import hashlib
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            output_digest = hashlib.sha256(output.read_bytes()).hexdigest()
+            (outputs / "episode.source.json").write_text(json.dumps({
+                "source_path": str(source.resolve()),
+                "source_sha256": digest,
+                "output_sha256": output_digest,
+                "output_path": str(output.resolve()),
+            }), encoding="utf-8")
+            source.unlink()
+            args = SimpleNamespace(
+                show=None, episode_source=None, dry_run=True,
+                source=sources, output=outputs,
+            )
+            pod2m4b._pod2m4b_reconcile_source_lifecycle(args)
+            self.assertTrue(output.exists())
+
+    def test_full_conversion_run_prunes_only_identity_verified_orphans(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sources = root / "sources"
+            outputs = root / "outputs"
+            sources.mkdir()
+            outputs.mkdir()
+            source = sources / "episode.mp3"
+            source.write_bytes(b"source")
+            output = outputs / "episode.m4b"
+            output.write_bytes(b"m4b")
+            import hashlib
+            (outputs / "episode.source.json").write_text(json.dumps({
+                "source_path": str(source.resolve()),
+                "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+                "output_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
+                "output_path": str(output.resolve()),
+            }), encoding="utf-8")
+            source.unlink()
+            args = SimpleNamespace(
+                show=None, episode_source=None, dry_run=False,
+                source=sources, output=outputs,
+            )
+            pod2m4b._pod2m4b_reconcile_source_lifecycle(args)
+            self.assertFalse(output.exists())
+            self.assertFalse((outputs / "episode.source.json").exists())
+
+    def test_targeted_run_never_prunes_unrelated_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sources = root / "sources"
+            outputs = root / "outputs"
+            sources.mkdir()
+            outputs.mkdir()
+            output = outputs / "unrelated.m4b"
+            output.write_bytes(b"keep")
+            args = SimpleNamespace(
+                show="Example", episode_source=None, dry_run=False,
+                source=sources, output=outputs,
+            )
+            pod2m4b._pod2m4b_reconcile_source_lifecycle(args)
+            self.assertTrue(output.exists())
+
+
 class TimestampTests(unittest.TestCase):
     def test_ts_seconds_supports_mm_ss_and_hh_mm_ss(self):
         self.assertEqual(pod2m4b.ts_seconds("02:03.500"), 123.5)
