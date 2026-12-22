@@ -235,8 +235,7 @@ The date prefix represents the verified podcast publication date. Publication
 date is resolved from supported embedded and external evidence; an unavailable
 or ambiguous date is held for review rather than replaced with download time,
 today's date, or a fabricated date. The original download date remains separate
-provenance metadata and does not determine queue priority;
-it is never replaced with today's date or a fabricated date. Names are
+provenance metadata and does not determine queue priority. Names are
 sanitized and length-limited. Duplicate episode titles receive a short stable
 hash of the source path. This applies only to new conversions: existing M4B
 files are not renamed by the converter.
