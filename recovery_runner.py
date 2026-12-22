@@ -142,7 +142,7 @@ def reconcile(sources: list[dict], outputs: list[dict]) -> tuple[list[dict], lis
         matches = candidates[source_index]
         row = dict(src)
         row.update({"output_path": "", "output_duration_seconds": "",
-                    "output_size_bytes": "", "output_chapters": "",
+                    "output_size_bytes": "", "output_chapters": "",\n                    "output_publication_date": "", "output_date_evidence": "",
                     "output_chapter_details": [],
                     "matching_method": "", "matching_confidence": "",
                     "disposition": ""})
@@ -157,7 +157,7 @@ def reconcile(sources: list[dict], outputs: list[dict]) -> tuple[list[dict], lis
             out = matches[0]
             used.add(out["path"])
             row.update(output_path=out["path"], output_duration_seconds=out["duration_seconds"],
-                       output_size_bytes=out["size_bytes"], output_chapters=out["chapters"],
+                       output_size_bytes=out["size_bytes"], output_chapters=out["chapters"],\n                       output_publication_date=out["publication_date"],\n                       output_date_evidence=out["date_evidence"],
                        output_chapter_details=out["chapter_details"],
                        matching_method="exact_embedded_title+same_show+duration",
                        matching_confidence="HIGH")
