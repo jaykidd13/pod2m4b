@@ -893,7 +893,7 @@ class MultiShowPipelineTests(unittest.TestCase):
                         episode_path,
                         False,
                         show=show,
-                        download_date="2026-12-21",
+                        publication_date="2026-12-21",
                     )
                     self.assertTrue(
                         (output_root / show / f"{stem}.m4b").is_file(),
@@ -1376,7 +1376,7 @@ class DateFirstFilenameTests(unittest.TestCase):
         self.assertEqual(source, "embedded:date")
         stem = pod2m4b._pod2m4b_episode_output_stem(
             "Championship Preview", Path("/podcasts/Cover 3/episode.mp3"),
-            False, show="Cover 3", download_date="2026-12-21",
+            False, show="Cover 3", publication_date="2026-12-21",
         )
         self.assertEqual(stem, "2026-12-21 - Cover 3 - Championship Preview")
 
@@ -1385,7 +1385,7 @@ class DateFirstFilenameTests(unittest.TestCase):
         self.assertEqual((date, source), ("Unknown Date", "unavailable"))
         stem = pod2m4b._pod2m4b_episode_output_stem(
             "Episode", Path("/podcasts/Show/episode.mp3"), False,
-            show="Show", download_date="Unknown Date",
+            show="Show", publication_date="Unknown Date",
         )
         self.assertEqual(stem, "Show - Episode")
 
@@ -1408,7 +1408,7 @@ class DateFirstFilenameTests(unittest.TestCase):
     def test_filename_sanitizes_components_and_disambiguates_duplicates(self):
         stem = pod2m4b._pod2m4b_episode_output_stem(
             "A/B: Episode", Path("/podcasts/Show/a-b.mp3"), True,
-            show="Show? Name", download_date="2026-12-20",
+            show="Show? Name", publication_date="2026-12-20",
         )
         self.assertNotIn("/", stem)
         self.assertNotIn(":", stem)
