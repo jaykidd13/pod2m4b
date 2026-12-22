@@ -1478,17 +1478,34 @@ def _pod2m4b_latest_download_ns(folder):
     return newest
 
 
-def _pod2m4b_download_sort_key(episode):
-    """Sort downloaded episodes newest-first using source file mtime."""
-    mtime_ns = episode.get("download_mtime_ns")
-    if mtime_ns is None:
-        mtime_ns = episode["path"].stat().st_mtime_ns
+def _pod2m4b_publication_sort_key(episode):
+    """Sort verified publication dates newest-first across all shows.
+
+    Download timestamps are retained as provenance only; they never affect
+    processing priority. ISO full dates sort chronologically after validation.
+    """
+    publication_date = publication_dates.parse_full_date(
+        episode.get("publication_date")
+    )
+    if not publication_date:
+        raise ValueError(
+            "publication queue contains an episode without a verified full date"
+        )
+    ordinal = dt.date.fromisoformat(publication_date).toordinal()
     return (
-        -mtime_ns,
-        episode.get("show", "").casefold(),
+        -ordinal,
+        str(episode.get("show", "")).casefold(),
         episode["path"].name.casefold(),
         str(episode["path"]).casefold(),
     )
+
+
+def _pod2m4b_select_publication_queue(queue, limit=100):
+    """Return the newest publication-dated episodes and deferred remainder."""
+    if limit < 1:
+        raise ValueError("publication queue limit must be positive")
+    ranked = sorted(queue, key=_pod2m4b_publication_sort_key)
+    return ranked[:limit], ranked[limit:]
 
 def _pod2m4b_filter_episode_queue(queue, source):
     """Restrict a batch run to one exact source path; fail closed if absent."""
@@ -1934,46 +1951,45 @@ def main():
     else:
         source_dirs = sorted(
             (p for p in args.source.iterdir() if p.is_dir()),
-            key=lambda folder: (
-                -_pod2m4b_latest_download_ns(folder),
-                folder.name.casefold(),
-            ),
+            key=lambda folder: folder.name.casefold(),
         )
     try:
-        # Rank source files by download timestamp before probing. This makes
-        # the 100-episode cap exact: an older file never backfills a failed
-        # or unconvertible member of the newest-100 set.
+        # Publication dates are not known until each downloaded episode is
+        # probed and its metadata/date sources are resolved. Inspect every
+        # candidate first; apply the global 100-episode cap only after sorting
+        # verified publication dates. Download timestamps never rank episodes.
         ranked_candidates = []
         candidate_stat_failed = 0
         for sd in source_dirs:
             if args.show and sd.name != args.show:
                 continue
-            for item in sd.iterdir():
+            try:
+                items = list(sd.iterdir())
+            except OSError as exc:
+                candidate_stat_failed += 1
+                print(f'SKIP_SHOW_SCAN_ERROR: {sd}: {exc}')
+                continue
+            for item in items:
                 if (not item.is_file() or item.suffix.lower() not in EXTS
                         or (args.episode_source and item.resolve() != target)):
                     continue
                 try:
-                    stat = item.stat()
-                    ranked_candidates.append((
-                        -stat.st_mtime_ns, sd.name.casefold(),
-                        item.name.casefold(), str(item).casefold(), sd, item,
-                    ))
+                    item.stat()
+                    ranked_candidates.append((sd, item))
                 except OSError as exc:
                     candidate_stat_failed += 1
                     print(f'SKIP_STAT_ERROR: {item.name}: {exc}')
-        ranked_candidates.sort(key=lambda row: row[:4])
+        ranked_candidates.sort(
+            key=lambda row: (row[0].name.casefold(), row[1].name.casefold(),
+                             str(row[1]).casefold())
+        )
         available_candidates = len(ranked_candidates)
-        if args.episode_source:
-            selected_candidates = ranked_candidates
-        else:
-            selected_candidates = ranked_candidates[:100]
-        deferred_candidates = max(0, available_candidates - len(selected_candidates))
         selected_by_show = {}
-        for row in selected_candidates:
-            selected_by_show.setdefault(row[4], []).append(row[5])
+        for show_dir, item in ranked_candidates:
+            selected_by_show.setdefault(show_dir, []).append(item)
         print(
-            f'EPISODE_CAP: maximum=100 | available={available_candidates} '
-            f'| selected={len(selected_candidates)} | deferred={deferred_candidates}'
+            f'PUBLICATION_DATE_SCAN: candidates={available_candidates} '
+            f'| date_resolution_before_cap=YES'
         )
         sanitized_show_counts = {}
         for source_dir in source_dirs:
@@ -2102,20 +2118,41 @@ def main():
                 except Exception as ex:
                     probe_failed += 1
                     print(f'SKIP_PROBE_ERROR: {p.name}: {ex}')
-        queue.sort(key=_pod2m4b_download_sort_key)
         queue = _pod2m4b_filter_episode_queue(queue, args.episode_source)
-        # Publication-date holds happen only after the global newest-100 set
-        # has been fixed. Held files never cause older candidates to backfill.
+        # An episode is eligible for priority only with a verified full
+        # publication date. Held/ambiguous dates are excluded before the cap.
         held = [episode for episode in queue
                 if not episode.get('publication_date')
-                or episode.get('publication_date_status') == 'HOLD']
+                or episode.get('publication_date_status') != 'VERIFIED'
+                or not publication_dates.parse_full_date(
+                    episode.get('publication_date')
+                )]
         for episode in held:
             print(
                 f"HOLD_PUBLICATION_DATE: {episode['show']} / {episode['title']} "
                 f"| source={episode.get('publication_date_source', 'unavailable')} "
                 f"| raw={episode.get('publication_date_raw', '')!r}"
             )
-        queue = [episode for episode in queue if episode not in held]
+        eligible = [episode for episode in queue if episode not in held]
+        eligible.sort(key=_pod2m4b_publication_sort_key)
+        if args.episode_source:
+            selected_queue, deferred_queue = eligible, []
+        else:
+            selected_queue, deferred_queue = _pod2m4b_select_publication_queue(
+                eligible, limit=100
+            )
+        deferred_candidates = len(deferred_queue)
+        for episode in deferred_queue:
+            print(
+                f"DEFERRED_PUBLICATION_CAP: {episode['publication_date']} "
+                f"| {episode['show']} / {episode['title']}"
+            )
+        queue = selected_queue
+        print(
+            f"PUBLICATION_DATE_ORDER: newest-first | verified={len(eligible)} "
+            f"| selected={len(queue)} | deferred={deferred_candidates} "
+            f"| held={len(held)}"
+        )
         total = len(queue)
         probe_failed += candidate_stat_failed
         shows = len(show_episode_counts)
@@ -2129,9 +2166,9 @@ def main():
             )
             duplicate_stems[key] = duplicate_stems.get(key, 0) + 1
         print(
-            f'DOWNLOAD_ORDER: newest-first | episodes={total} | '
+            f'PROCESSING_ORDER: publication-date-newest-first | episodes={total} | '
             f'shows={shows} | probe_failed={probe_failed} '
-            f'available={available_candidates} deferred={deferred_candidates}'
+            f'scanned={available_candidates} deferred={deferred_candidates}'
         )
         for index, episode in enumerate(queue, 1):
             show = episode['show']
@@ -2149,9 +2186,9 @@ def main():
             )
             print(
                 f'QUEUE [{index}/{total}]: '
-                f'{clock.from_timestamp(episode["download_mtime"]).isoformat()} '
+                f'publication={episode["publication_date"]} '
+                f'| downloaded={clock.from_timestamp(episode["download_mtime"]).isoformat()} '
                 f'| {show} / {episode["title"]} '
-                f'| publication={episode["publication_date"]} '
                 f'({episode["publication_date_source"]})'
             )
             try:
