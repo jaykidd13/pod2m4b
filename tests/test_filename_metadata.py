@@ -55,7 +55,7 @@ class FilenameMetadataTests(unittest.TestCase):
             pathlib.Path("/downloads/Example Show/source.mp3"),
             False,
             show="Example Show",
-            download_date="Unknown Date",
+            publication_date="Unknown Date",
         )
         self.assertEqual(name, "Example Show - Episode Title")
         self.assertNotIn("Unknown Date", name)
@@ -66,7 +66,7 @@ class FilenameMetadataTests(unittest.TestCase):
             pathlib.Path("/downloads/Example Show/source.mp3"),
             False,
             show="Example Show",
-            download_date="2026-04-12",
+            publication_date="2026-04-12",
         )
         self.assertEqual(name, "2026-04-12 - Example Show - Episode Title")
 

@@ -6,6 +6,7 @@ identity match; callers must hold episodes when no authoritative date is found.
 from __future__ import annotations
 
 import datetime as dt
+from functools import lru_cache
 import email.utils
 import hashlib
 import html
@@ -309,6 +310,7 @@ def _page_date(url, episode_title, *, source):
     return None
 
 
+@lru_cache(maxsize=256)
 def _apple_feed_for_show(show):
     query = urllib.parse.urlencode({"term": show, "entity": "podcast", "limit": 10})
     data = json.loads(_fetch("https://itunes.apple.com/search?" + query))

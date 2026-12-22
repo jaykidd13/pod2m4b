@@ -4,7 +4,8 @@ set +e
 umask 077
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BASE="$HOME/.cache/pod2m4b"
-APP="$BASE/releases/main-$STAMP"
+RELEASE_BRANCH="feat/publication-date-first-queue-20261222"
+APP="$BASE/releases/publication-date-first-$STAMP"
 SRC="/sdcard/Android/media/com.bambuna.podcastaddict/podcast"
 OUT="/sdcard/Download/AUDIOS"
 LOG="$BASE/download-first-$STAMP.log"
@@ -30,7 +31,7 @@ finish() {
 fail() { echo "BLOCKED: $1"; RC=1; finish; }
 echo "========== POD2M4B DOWNLOAD-FIRST =========="
 echo "OPML is not used. Subscriptions do not determine the queue."
-echo "Downloaded files determine the queue; newest download first."
+echo "Downloaded files define the queue; verified publication date determines priority."
 for c in gh git python; do command -v "$c" >/dev/null 2>&1 || fail "Missing command: $c"; done
 if [ "$MODE" != SYSTEM_STATUS ]; then
   for c in ffmpeg ffprobe; do command -v "$c" >/dev/null 2>&1 || fail "Missing command: $c"; done
@@ -42,11 +43,14 @@ if [ -d "$APP/.git" ]; then
   ORIGIN="$(git -C "$APP" remote get-url origin 2>/dev/null)"
   case "$ORIGIN" in *github.com/jaykidd13/pod2m4b*) ;; *) fail "Unexpected isolated checkout origin: $ORIGIN" ;; esac
   [ -z "$(git -C "$APP" status --porcelain)" ] || fail "Isolated checkout is dirty; preserving it."
-  git -C "$APP" fetch origin main || fail "Git fetch failed."
-  git -C "$APP" switch main >/dev/null 2>&1 || git -C "$APP" switch -c main --track origin/main || fail "Cannot select main."
-  git -C "$APP" pull --ff-only origin main || fail "Fast-forward update failed."
+  git -C "$APP" fetch origin "$RELEASE_BRANCH" || fail "Git fetch failed."
+  git -C "$APP" switch "$RELEASE_BRANCH" >/dev/null 2>&1 || git -C "$APP" switch -c "$RELEASE_BRANCH" --track "origin/$RELEASE_BRANCH" || fail "Cannot select publication-date-first release branch."
+  git -C "$APP" pull --ff-only origin "$RELEASE_BRANCH" || fail "Fast-forward update failed."
 elif [ -e "$APP" ]; then fail "Isolated checkout path exists but is not a Git repository."
-else gh repo clone jaykidd13/pod2m4b "$APP" || fail "Repository clone failed."; fi
+else
+  gh repo clone jaykidd13/pod2m4b "$APP" || fail "Repository clone failed."
+  git -C "$APP" switch -c "$RELEASE_BRANCH" --track "origin/$RELEASE_BRANCH" || fail "Cannot select publication-date-first release branch."
+fi
 if [ "$MODE" = SYSTEM_STATUS ]; then
   echo "STATUS_ONLY=YES"
   echo "SOURCE_AUDIO_SCANNED=NO"
@@ -58,8 +62,8 @@ if [ "$MODE" = SYSTEM_STATUS ]; then
 fi
 echo "SOURCE_AUDIO_IS_READ_ONLY=YES"
 echo "EXISTING_M4B_OVERWRITE=DISABLED"
-echo "QUEUE_POLICY=LIBRARY_WIDE_NEWEST_100_DOWNLOADS_FIRST"
-echo "Starting production converter..."
+echo "QUEUE_POLICY=LIBRARY_WIDE_NEWEST_100_VERIFIED_PUBLICATION_DATES_FIRST"
+echo "Starting production converter: verified publication date, newest first..."
 if [ "$MODE" = DRY_RUN ]; then python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --dry-run
 else python "$APP/pod2m4b" --source "$SRC" --output "$OUT"; fi
 RC=$?
