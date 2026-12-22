@@ -21,7 +21,10 @@ from pathlib import Path
 DEFAULT_SOURCE = Path("/storage/emulated/0/Android/media/com.bambuna.podcastaddict/podcast")
 DEFAULT_OUTPUT = Path("/sdcard/Download/AUDIOS")
 AUDIO_EXTS = {".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wav", ".wma", ".mp4", ".m4b"}
-DATE_KEYS = ("date", "creation_time", "published", "published_date", "publication_date", "release_date", "originaldate")
+DATE_KEYS = ("date", "creation_time", "published", "published_date", "publication_date", "release_date", "originaldate", "releasedate")
+FEED_KEYS = ("feed_url", "rss_url", "podcast_feed_url", "feed")
+GUID_KEYS = ("guid", "id", "episode_id")
+ENCLOSURE_KEYS = ("enclosure_url", "enclosure", "file_url", "audio_url")
 
 
 def norm(value: str) -> str:
@@ -91,6 +94,7 @@ def inspect_file(path: Path, kind: str) -> dict:
         "bit_rates": ",".join(sorted({str(s.get("bit_rate", "")) for s in audio})),
         "chapters": len(info.get("chapters") or []),\n        "chapter_details": chapter_details(info),
         "publication_date": pubdate, "date_evidence": date_evidence,
+        "date_tags": {k: v for k, v in tags.items() if k in DATE_KEYS or k in FEED_KEYS or k in GUID_KEYS or k in ENCLOSURE_KEYS},
         "probe_error": "",
     }
 
@@ -189,6 +193,7 @@ def main() -> int:
     ap.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
     ap.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     ap.add_argument("--report-dir", type=Path)
+    ap.add_argument("--resolve-rss", action="store_true", help="Resolve missing dates by exact episode identity, fetching each show feed once")
     args = ap.parse_args()
     if not shutil.which("ffprobe"):
         print("BLOCKED: ffprobe is not installed", file=sys.stderr)
@@ -202,6 +207,44 @@ def main() -> int:
     print(f"OUTPUT_ROOT={args.output.resolve()}")
     sources, source_errors = discover(args.source, "source")
     outputs, output_errors = discover(args.output, "output")
+    rss_stats = {"shows_attempted": 0, "dates_recovered": 0, "show_errors": []}
+    if args.resolve_rss:
+        by_show = {}
+        for source in sources:
+            if not source.get("publication_date") and source.get("title"):
+                by_show.setdefault(source["show"], []).append(source)
+        for show, episodes in sorted(by_show.items(), key=lambda item: item[0].casefold()):
+            rss_stats["shows_attempted"] += 1
+            explicit_feeds = sorted({
+                str(ep.get("date_tags", {}).get(key, "")).strip()
+                for ep in episodes for key in FEED_KEYS
+                if str(ep.get("date_tags", {}).get(key, "")).strip()
+            })
+            try:
+                feed_url = explicit_feeds[0] if len(explicit_feeds) == 1 else ""
+                if len(explicit_feeds) > 1:
+                    raise RuntimeError("multiple conflicting embedded RSS feed URLs for this show")
+                if not feed_url:
+                    feed_url = publication_dates._apple_feed_for_show(show)
+                if not feed_url:
+                    rss_stats["show_errors"].append({"show": show, "status": "NO_UNIQUE_EXACT_SHOW_FEED"})
+                    continue
+                requests = []
+                for ep in episodes:
+                    tags = ep.get("date_tags", {})
+                    requests.append({
+                        "title": ep["title"],
+                        "guid": next((tags.get(k, "") for k in GUID_KEYS if tags.get(k)), ""),
+                        "enclosure_url": next((tags.get(k, "") for k in ENCLOSURE_KEYS if tags.get(k)), ""),
+                    })
+                evidence = publication_dates.resolve_rss_dates_for_episodes(feed_url, requests)
+                for ep, item in zip(episodes, evidence):
+                    if item:
+                        ep["publication_date"] = item["date"]
+                        ep["date_evidence"] = "rss:{}:{}:{}".format(item["match"], item["url"], item["raw"])
+                        rss_stats["dates_recovered"] += 1
+            except Exception as exc:
+                rss_stats["show_errors"].append({"show": show, "status": "RSS_LOOKUP_ERROR", "error": str(exc)})
     rows, orphan_outputs = reconcile(sources, outputs)
     for row in rows:
         if row["disposition"] in ("READY", "REVIEW", "BLOCKED", "UNMATCHED"):
@@ -211,7 +254,7 @@ def main() -> int:
         "mode": "READ_ONLY_MEDIA", "matching_policy": "exact embedded title + same show directory + duration tolerance max(5s, 0.5%); filename-only matches prohibited",
         "source_root": str(args.source.resolve()), "output_root": str(args.output.resolve()),
         "source_count": len(sources), "output_count": len(outputs), "source_probe_errors": source_errors,
-        "output_probe_errors": output_errors, "orphan_outputs": orphan_outputs, "episodes": rows,
+        "output_probe_errors": output_errors, "rss_date_resolution": rss_stats, "orphan_outputs": orphan_outputs, "episodes": rows,
     }
     json_path = report_dir/"AUTHORITATIVE_MANIFEST.json"
     csv_path = report_dir/"AUTHORITATIVE_MANIFEST.csv"
@@ -230,6 +273,9 @@ def main() -> int:
     for k,v in counts.items(): print(f"{k}={v}")
     print(f"SOURCE_PROBE_ERRORS={len(source_errors)}")
     print(f"OUTPUT_PROBE_ERRORS={len(output_errors)}")
+    print(f"RSS_SHOWS_ATTEMPTED={rss_stats['shows_attempted']}")
+    print(f"RSS_DATES_RECOVERED={rss_stats['dates_recovered']}")
+    print(f"RSS_SHOW_ERRORS={len(rss_stats['show_errors'])}")
     print(f"JSON_MANIFEST={json_path}")
     print(f"CSV_MANIFEST={csv_path}")
     print("MEDIA_MODIFIED=NO")
