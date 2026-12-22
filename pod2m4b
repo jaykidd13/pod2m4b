@@ -1442,6 +1442,7 @@ def _pod2m4b_build_episode(
         identity_tmp.write_text(json.dumps({
             'source_path': str(episode['path'].expanduser().resolve()),
             'source_sha256': source_identity_sha256,
+            'output_sha256': hashlib.sha256(output.read_bytes()).hexdigest(),
             'output_path': str(output.resolve()),
             'schema_version': 1,
         }, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
