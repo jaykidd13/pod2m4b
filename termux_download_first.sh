@@ -14,10 +14,12 @@ mkdir -p "$BASE/releases" || exit 1
 exec > >(tee -a "$LOG") 2>&1
 RC=0
 MODE=CONVERT
+LIMIT=6
 for arg in "$@"; do
   case "$arg" in
     --dry-run) MODE=DRY_RUN ;;
     --system-status) MODE=SYSTEM_STATUS ;;
+    --limit) shift; [ "$#" -gt 0 ] || { echo "BLOCKED: --limit requires a number"; exit 2; }; LIMIT="$1"; case "$LIMIT" in *[!0-9]*|"") echo "BLOCKED: invalid --limit: $LIMIT"; exit 2 ;; esac; [ "$LIMIT" -ge 1 ] || { echo "BLOCKED: --limit must be at least 1"; exit 2; } ;;
     *) echo "BLOCKED: unsupported option $arg"; exit 2 ;;
   esac
 done
@@ -80,10 +82,10 @@ if [ "$MODE" = SYSTEM_STATUS ]; then
 fi
 echo "SOURCE_AUDIO_IS_READ_ONLY=YES"
 echo "EXISTING_M4B_OVERWRITE=DISABLED"
-echo "QUEUE_POLICY=LIBRARY_WIDE_NEWEST_100_VERIFIED_PUBLICATION_DATES_FIRST"
+echo "QUEUE_POLICY=LIBRARY_WIDE_NEWEST_${LIMIT}_VERIFIED_PUBLICATION_DATES_FIRST"
 echo "Starting production converter: verified publication date, newest first..."
-if [ "$MODE" = DRY_RUN ]; then python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --dry-run
-else python "$APP/pod2m4b" --source "$SRC" --output "$OUT"; fi
+if [ "$MODE" = DRY_RUN ]; then python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --limit "$LIMIT" --dry-run
+else python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --limit "$LIMIT"; fi
 RC=$?
 echo "CONVERTER_EXIT_CODE=$RC"
 finish
