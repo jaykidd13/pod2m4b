@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Authoritative, path-preserving Pod2M4B recovery manifest builder.
+
+Read-only with respect to media. It never converts, renames, deletes, or overwrites
+audio. Matching requires exact normalized embedded episode title, same show
+directory, and compatible duration; filenames alone are never sufficient.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import datetime as dt
+import json
+import re
+import shutil
+import subprocess
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+DEFAULT_SOURCE = Path("/storage/emulated/0/Android/media/com.bambuna.podcastaddict/podcast")
+DEFAULT_OUTPUT = Path("/sdcard/Download/AUDIOS")
+AUDIO_EXTS = {".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wav", ".wma", ".mp4", ".m4b"}
+DATE_KEYS = ("date", "creation_time", "published", "published_date", "publication_date", "release_date", "originaldate")
+
+
+def norm(value: str) -> str:
+    value = str(value or "").casefold()
+    value = re.sub(r"[\W_]+", " ", value, flags=re.UNICODE)
+    return " ".join(value.split())
+
+
+def parse_date(tags: dict) -> tuple[str, str]:
+    for key, value in tags.items():
+        if key.casefold() not in DATE_KEYS or not value:
+            continue
+        m = re.search(r"(?<!\d)(20\d{2})[-/]?(\d{2})[-/]?(\d{2})(?!\d)", str(value))
+        if not m:
+            continue
+        try:
+            date = dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            return date.isoformat(), f"embedded_metadata:{key}={value}"
+        except ValueError:
+            continue
+    return "", ""
+
+
+def probe(path: Path) -> dict:
+    command = ["ffprobe", "-v", "error", "-show_format", "-show_streams",
+               "-show_chapters", "-of", "json", str(path)]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=120)
+    if result.returncode:
+        raise RuntimeError((result.stderr or "ffprobe failed")[-1500:])
+    return json.loads(result.stdout)
+
+
+def inspect_file(path: Path, kind: str) -> dict:
+    st = path.stat()
+    info = probe(path)
+    fmt = info.get("format") or {}
+    tags = {str(k).casefold(): str(v) for k, v in (fmt.get("tags") or {}).items()}
+    for stream in info.get("streams", []):
+        if stream.get("codec_type") == "audio":
+            for k, v in (stream.get("tags") or {}).items():
+                tags.setdefault(str(k).casefold(), str(v))
+    audio = [s for s in info.get("streams", []) if s.get("codec_type") == "audio"]
+    duration = float(fmt.get("duration") or 0)
+    if not duration and audio:
+        duration = max(float(s.get("duration") or 0) for s in audio)
+    title = tags.get("title", "").strip()
+    show = path.parent.name
+    pubdate, date_evidence = parse_date(tags)
+    return {
+        "kind": kind, "path": str(path.resolve()), "show": show,
+        "title": title, "identity": norm(title), "duration_seconds": round(duration, 3),
+        "size_bytes": st.st_size, "mtime": dt.datetime.fromtimestamp(st.st_mtime).astimezone().isoformat(),
+        "format": fmt.get("format_name", ""), "audio_streams": len(audio),
+        "audio_codecs": ",".join(sorted({s.get("codec_name", "") for s in audio})),
+        "sample_rates": ",".join(sorted({str(s.get("sample_rate", "")) for s in audio})),
+        "bit_rates": ",".join(sorted({str(s.get("bit_rate", "")) for s in audio})),
+        "chapters": len(info.get("chapters") or []),
+        "publication_date": pubdate, "date_evidence": date_evidence,
+        "probe_error": "",
+    }
+
+
+def duration_compatible(a: dict, b: dict) -> bool:
+    x, y = a["duration_seconds"], b["duration_seconds"]
+    if x <= 0 or y <= 0:
+        return False
+    return abs(x-y) <= max(5.0, min(x, y) * 0.005)
+
+
+def candidate_matches(source: dict, outputs: list[dict]) -> list[dict]:
+    """Only same-show, exact embedded title, duration-compatible matches."""
+    return [o for o in outputs
+            if source["identity"] and source["identity"] == o["identity"]
+            and norm(source["show"]) == norm(o["show"])
+            and duration_compatible(source, o)]
+
+
+def discover(root: Path, kind: str) -> tuple[list[dict], list[dict]]:
+    rows, errors = [], []
+    if not root.is_dir():
+        return rows, [{"path": str(root), "error": "ROOT_NOT_FOUND"}]
+    paths = sorted((p for p in root.rglob("*") if p.is_file()
+                    and p.suffix.casefold() in AUDIO_EXTS
+                    and (kind == "source" or p.suffix.casefold() == ".m4b")),
+                   key=lambda p: str(p).casefold())
+    for i, path in enumerate(paths, 1):
+        print(f"PROBING_{kind.upper()} [{i}/{len(paths)}]: {path}")
+        try:
+            rows.append(inspect_file(path, kind))
+        except Exception as exc:
+            errors.append({"path": str(path.resolve()), "error": str(exc)})
+    return rows, errors
+
+
+def reconcile(sources: list[dict], outputs: list[dict]) -> list[dict]:
+    result = []
+    used = set()
+    for src in sources:
+        matches = candidate_matches(src, outputs)
+        row = dict(src)
+        row.update({"output_path": "", "output_duration_seconds": "",
+                    "output_size_bytes": "", "output_chapters": "",
+                    "matching_method": "", "matching_confidence": "",
+                    "disposition": ""})
+        if len(matches) > 1:
+            row.update(disposition="REVIEW", matching_method="exact_title+same_show+duration",
+                       matching_confidence="AMBIGUOUS_MULTIPLE_CANDIDATES")
+        elif len(matches) == 1:
+            out = matches[0]
+            used.add(out["path"])
+            row.update(output_path=out["path"], output_duration_seconds=out["duration_seconds"],
+                       output_size_bytes=out["size_bytes"], output_chapters=out["chapters"],
+                       matching_method="exact_embedded_title+same_show+duration",
+                       matching_confidence="HIGH")
+            row["disposition"] = "REVIEW"  # requires output-level metadata/date/chapter verification
+        else:
+            same_title = [o for o in outputs if src["identity"] and src["identity"] == o["identity"]
+                          and norm(src["show"]) == norm(o["show"])]
+            if same_title:
+                row.update(disposition="REVIEW", matching_method="exact_title+same_show",
+                           matching_confidence="DURATION_MISMATCH")
+            elif not src["identity"]:
+                row.update(disposition="REVIEW", matching_method="none",
+                           matching_confidence="SOURCE_TITLE_MISSING")
+            else:
+                row.update(disposition="UNMATCHED", matching_method="none",
+                           matching_confidence="NO_EXACT_IDENTITY_MATCH")
+        if not row["publication_date"]:
+            row["disposition"] = "BLOCKED" if row["disposition"] == "UNMATCHED" else "REVIEW"
+            row["date_status"] = "MISSING_VERIFIABLE_DATE"
+        else:
+            row["date_status"] = "EMBEDDED_DATE_EVIDENCE"
+        row["chapter_status"] = "EXISTING_CHAPTERS_PRESENT" if src["chapters"] else "NO_EMBEDDED_CHAPTERS"
+        result.append(row)
+    return result, [o for o in outputs if o["path"] not in used]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
+    ap.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    ap.add_argument("--report-dir", type=Path)
+    args = ap.parse_args()
+    if not shutil.which("ffprobe"):
+        print("BLOCKED: ffprobe is not installed", file=sys.stderr)
+        return 2
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    report_dir = args.report_dir or Path.home()/".cache"/"pod2m4b"/f"authoritative-manifest-{stamp}"
+    report_dir.mkdir(parents=True, exist_ok=True)
+    print("POD2M4B AUTHORITATIVE RECOVERY RUNNER")
+    print("MODE=READ_ONLY_MEDIA")
+    print(f"SOURCE_ROOT={args.source.resolve()}")
+    print(f"OUTPUT_ROOT={args.output.resolve()}")
+    sources, source_errors = discover(args.source, "source")
+    outputs, output_errors = discover(args.output, "output")
+    rows, orphan_outputs = reconcile(sources, outputs)
+    for row in rows:
+        if row["disposition"] in ("READY", "REVIEW", "BLOCKED", "UNMATCHED"):
+            print(f'{row["disposition"]}: {row["show"]} / {row["title"] or Path(row["path"]).name} | {row["matching_confidence"]} | {row["path"]}')
+    manifest = {
+        "schema_version": 1, "generated_at": dt.datetime.now().astimezone().isoformat(),
+        "mode": "READ_ONLY_MEDIA", "matching_policy": "exact embedded title + same show directory + duration tolerance max(5s, 0.5%); filename-only matches prohibited",
+        "source_root": str(args.source.resolve()), "output_root": str(args.output.resolve()),
+        "source_count": len(sources), "output_count": len(outputs), "source_probe_errors": source_errors,
+        "output_probe_errors": output_errors, "orphan_outputs": orphan_outputs, "episodes": rows,
+    }
+    json_path = report_dir/"AUTHORITATIVE_MANIFEST.json"
+    csv_path = report_dir/"AUTHORITATIVE_MANIFEST.csv"
+    json_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+    fields = sorted({k for row in rows for k in row})
+    with csv_path.open("w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+    counts = {k: sum(r["disposition"] == k for r in rows) for k in ("READY","REVIEW","UNMATCHED","BLOCKED")}
+    print("\n=== AUTHORITATIVE MANIFEST SUMMARY ===")
+    print(f"SOURCE_FILES={len(sources)}")
+    print(f"M4B_OUTPUTS={len(outputs)}")
+    print(f"MATCHED_EXISTING={sum(bool(r['output_path']) for r in rows)}")
+    print(f"ORPHAN_OUTPUTS={len(orphan_outputs)}")
+    for k,v in counts.items(): print(f"{k}={v}")
+    print(f"SOURCE_PROBE_ERRORS={len(source_errors)}")
+    print(f"OUTPUT_PROBE_ERRORS={len(output_errors)}")
+    print(f"JSON_MANIFEST={json_path}")
+    print(f"CSV_MANIFEST={csv_path}")
+    print("MEDIA_MODIFIED=NO")
+    print("CONVERSION_QUEUE=NOT_EXECUTED (manifest/reconciliation stage only)")
+    return 1 if source_errors or output_errors else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
