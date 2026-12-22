@@ -846,8 +846,10 @@ def _pod2m4b_html_episode_section(html_path, episode_title):
                     }
                     self.heading_active = True
                 else:
+                    # A lower-level heading belongs to the current episode
+                    # section; keep it as body text, not part of its title.
                     self.current["parts"].append("\n")
-                    self.heading_active = True
+                    self.heading_active = False
                 return
             if self.current is None:
                 return
