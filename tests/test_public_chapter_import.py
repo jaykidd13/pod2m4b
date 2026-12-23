@@ -64,6 +64,24 @@ class PublicChapterImportTests(unittest.TestCase):
                 "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril", 6000,
             )
 
+    def test_allows_separate_video_duration_only_with_explicit_tolerance(self):
+        payload = sample_payload()
+        payload["source"]["duration_seconds"] = 6311
+        result = importer.validate_payload(
+            payload, "We Might Be Drunk",
+            "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril",
+            6338.768878, 90,
+        )
+        self.assertEqual(result["duration_ms"], 6338769)
+        self.assertEqual(result["source"]["duration_seconds"], 6311.0)
+        self.assertEqual(result["source"]["duration_delta_seconds"], 27.769)
+        with self.assertRaisesRegex(ValueError, "allowed"):
+            importer.validate_payload(
+                payload, "We Might Be Drunk",
+                "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril",
+                6338.768878, 10,
+            )
+
     def test_rejects_duplicate_and_out_of_order_timestamps(self):
         payload = sample_payload()
         payload["chapters"][2]["start"] = "11:41"
