@@ -53,7 +53,7 @@ def _escape(value: object) -> str:
 
 
 def validate_payload(payload: dict, expected_show: str, expected_title: str,
-                     duration_seconds: float) -> dict:
+                     duration_seconds: float, duration_tolerance_seconds: float = 5.0) -> dict:
     if not isinstance(payload, dict):
         raise ValueError("input JSON must be an object")
     if _identity(payload.get("show")) != _identity(expected_show):
@@ -76,9 +76,22 @@ def validate_payload(payload: dict, expected_show: str, expected_title: str,
             not math.isfinite(float(reported_duration))):
         raise ValueError("payload duration_seconds must be finite and numeric")
     if abs(float(reported_duration) - duration_seconds) > 5:
-        raise ValueError("source duration differs from verified audio duration by more than 5 seconds")
+        raise ValueError("payload audio duration differs from verified audio duration by more than 5 seconds")
     if not math.isfinite(duration_seconds) or duration_seconds <= 0:
         raise ValueError("verified audio duration must be finite and positive")
+    if not math.isfinite(duration_tolerance_seconds) or duration_tolerance_seconds < 0:
+        raise ValueError("duration tolerance must be finite and non-negative")
+    source_duration = source.get("duration_seconds", reported_duration)
+    if (not isinstance(source_duration, (int, float)) or
+            isinstance(source_duration, bool) or
+            not math.isfinite(float(source_duration)) or float(source_duration) <= 0):
+        raise ValueError("source duration_seconds must be finite, numeric, and positive")
+    duration_delta = abs(float(source_duration) - duration_seconds)
+    if duration_delta > duration_tolerance_seconds:
+        raise ValueError(
+            f"source duration differs from verified audio duration by {duration_delta:.2f} seconds "
+            f"(allowed {duration_tolerance_seconds:.2f})"
+        )
 
     raw_chapters = payload.get("chapters")
     if not isinstance(raw_chapters, list) or len(raw_chapters) < 2:
@@ -126,6 +139,9 @@ def validate_payload(payload: dict, expected_show: str, expected_title: str,
             "url": source_url,
             "retrieved_at": str(source.get("retrieved_at") or "").strip(),
             "match_method": str(source.get("match_method") or "exact_show_and_episode_title").strip(),
+            "duration_seconds": float(source_duration),
+            "duration_delta_seconds": round(duration_delta, 3),
+            "duration_tolerance_seconds": float(duration_tolerance_seconds),
         },
         "chapters": chapters,
     }
@@ -176,14 +192,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--show", required=True)
     parser.add_argument("--title", required=True)
     parser.add_argument("--duration", required=True, type=float,
-                        help="verified source-audio duration in seconds")
+                        help="verified local audio duration in seconds")
+    parser.add_argument("--duration-tolerance", type=float, default=5.0,
+                        help="maximum source/local duration difference in seconds (default: 5)")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--apply", action="store_true",
                         help="create sidecar; refuses to overwrite")
     args = parser.parse_args(argv)
     try:
         payload = json.loads(args.source_json.read_text(encoding="utf-8"))
-        validated = validate_payload(payload, args.show, args.title, args.duration)
+        validated = validate_payload(
+            payload, args.show, args.title, args.duration, args.duration_tolerance
+        )
         text = ffmetadata_text(validated)
         if args.output.exists():
             if args.output.read_text(encoding="utf-8") == text:
