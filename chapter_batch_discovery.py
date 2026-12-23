@@ -25,8 +25,11 @@ def identity(value: object) -> str:
     return " ".join(str(value or "").split()).casefold()
 
 
-def episode_key(row: dict, feed_url: str = "", youtube: dict | None = None) -> str:
+def episode_key(row: dict, feed_url: str = "", youtube: dict | None = None,
+               public_description: dict | None = None) -> str:
     youtube = youtube or {}
+    public_description = public_description or {}
+    description_text = str(public_description.get("description") or "")
     material = {
         "show": identity(row.get("show")),
         "title": identity(row.get("episode_title", row.get("title"))),
@@ -34,6 +37,11 @@ def episode_key(row: dict, feed_url: str = "", youtube: dict | None = None) -> s
         "feed_url": feed_url.strip(),
         "youtube_url": str(youtube.get("url") or "").strip(),
         "youtube_title": identity(youtube.get("video_title")),
+        "public_description_url": str(public_description.get("source_url") or "").strip(),
+        "public_description_video_url": str(public_description.get("video_url") or "").strip(),
+        "public_description_title": identity(public_description.get("video_title")),
+        "public_description_duration": public_description.get("video_duration_seconds"),
+        "public_description_sha256": hashlib.sha256(description_text.encode("utf-8")).hexdigest(),
     }
     encoded = json.dumps(material, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(encoded).hexdigest()
