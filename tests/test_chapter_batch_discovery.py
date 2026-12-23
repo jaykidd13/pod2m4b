@@ -82,6 +82,46 @@ class BatchDiscoveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             discovery.parse_feeds(["Sample=file:///etc/passwd"])
 
+    def test_rss_publication_date_mismatch_is_rejected(self):
+        preview = {
+            "complete": True, "ambiguous": [],
+            "matched": [{"episode_title": "Episode", "publication_date": "2026-12-01"}],
+        }
+        with patch.object(
+            discovery.rss_chapter_preview.pod2m4b,
+            "_pod2m4b_preview_rss_matches", return_value=preview
+        ), patch.object(discovery.rss_chapter_preview, "inspect_episode") as inspect:
+            with self.assertRaisesRegex(RuntimeError, "publication date mismatch"):
+                discovery.discover_rss(
+                    {**row("Episode"), "publication_date": "2026-12-02"},
+                    "https://example.com/feed", 10,
+                )
+        inspect.assert_not_called()
+
+    def test_rss_matching_publication_date_is_retained_as_evidence(self):
+        preview = {
+            "complete": True, "ambiguous": [],
+            "matched": [{"episode_title": "Episode", "publication_date": "2026-12-01"}],
+        }
+        notes = {
+            "status": "TIMESTAMPS_VALIDATED_AGAINST_AUDIT_DURATION",
+            "chapters": [
+                {"time_seconds": 0, "label": "Start"},
+                {"time_seconds": 120, "label": "Next"},
+            ],
+        }
+        with patch.object(
+            discovery.rss_chapter_preview.pod2m4b,
+            "_pod2m4b_preview_rss_matches", return_value=preview
+        ), patch.object(discovery.rss_chapter_preview, "inspect_episode", return_value=notes):
+            result = discovery.discover_rss(
+                {**row("Episode"), "publication_date": "2026-12-01"},
+                "https://example.com/feed", 10,
+            )
+        self.assertEqual(result["status"], "CHAPTERS_FOUND")
+        self.assertEqual(result["duration_seconds"], 600)
+        self.assertEqual(result["chapter_count"], 2)
+
     def test_rss_is_tried_before_youtube(self):
         episode = row("Episode")
         rss_result = self.found()
