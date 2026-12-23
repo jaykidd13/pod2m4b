@@ -246,7 +246,21 @@ def build_report(coverage_path: Path, feeds: dict[str, str], youtube_map: dict,
     rows = load_coverage(coverage_path)
     cache = {} if refresh else load_cache(cache_path)
     queue = [row for row in rows if row.get("status") == "NEEDS_PUBLIC_DISCOVERY"]
-    selected, deferred = queue[:limit], queue[limit:]
+    selected, deferred = [], []
+    fresh_selected = 0
+    for row in queue:
+        title = str(row.get("episode_title") or row.get("title") or "").strip()
+        show = str(row.get("show") or "").strip()
+        feed_url = feeds.get(show, "")
+        yt = youtube_map.get(show, {}).get(title, {})
+        key = episode_key(row, feed_url, yt)
+        if not refresh and key in cache:
+            selected.append(row)
+        elif fresh_selected < limit:
+            selected.append(row)
+            fresh_selected += 1
+        else:
+            deferred.append(row)
     results = []
     for row in selected:
         title = str(row.get("episode_title") or row.get("title") or "").strip()
