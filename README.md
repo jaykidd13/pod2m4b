@@ -451,3 +451,25 @@ python public_chapter_import.py source-chapters.json \
 Add `--apply` to the importer only after reviewing the preview. Existing
 sidecars are never overwritten. No video/audio is downloaded, and no source
 MP3 or existing M4B is modified.
+
+
+## Batch chapter coverage scanner (read-only)
+
+After a normal library audit, classify each source audio item by chapter
+coverage and optionally inspect existing M4B outputs. The scanner does not
+download media, write sidecars, or modify audio/M4B files:
+
+```sh
+python pod2m4b --audit-json > "$HOME/.cache/pod2m4b/audit.json"
+python chapter_batch_coverage.py "$HOME/.cache/pod2m4b/audit.json" \
+  --output-dir "/sdcard/Download/AUDIOS"
+```
+
+The report separates `ALREADY_CHAPTERED`,
+`SOURCE_CHAPTERS_AVAILABLE`, `NEEDS_PUBLIC_DISCOVERY`,
+`NEEDS_REVIEW`, and `FAILED_OR_BLOCKED`. Existing M4Bs are matched only
+when episode title, available show metadata, and duration agree within the
+configured tolerance. Multiple candidate outputs are held for review. Each
+source audio file remains a separate timeline; the scanner never combines
+episodes or offsets chapters. It is an inventory/preflight step, not an
+automatic source lookup or sidecar-creation command.
