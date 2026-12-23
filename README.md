@@ -398,10 +398,10 @@ within five seconds of the independently verified source-audio duration.
 Preview (default; no file is written):
 
 ```sh
-python public_chapter_import.py source-chapters.json \\
-  --show "We Might Be Drunk" \\
-  --title "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril" \\
-  --duration 6338.768878 \\
+python public_chapter_import.py source-chapters.json \
+  --show "We Might Be Drunk" \
+  --title "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril" \
+  --duration 6338.768878 \
   --output "/sdcard/Download/AUDIOS/Podcast-Notes/We Might Be Drunk/YMH4322472377_875561.ffmeta"
 ```
 
@@ -411,3 +411,43 @@ overwritten. The report records source type, URL, retrieval time, and match
 method. The sidecar retains source attribution in FFmetadata comments and is
 compatible with the converter's existing sidecar reader. Conversion remains a
 separate, explicitly invoked operation.
+
+
+## Public YouTube chapter discovery (metadata only)
+
+If the official episode has public YouTube chapters, retrieve them without
+downloading the video. This optional adapter requires an existing `yt-dlp`
+executable; it never installs packages. It prefers structured chapter metadata
+and falls back to timestamped lines in the public description.
+
+```sh
+python youtube_chapter_discovery.py "https://www.youtube.com/watch?v=VIDEO_ID" \
+  --show "Show Name" \
+  --title "Exact YouTube video title" \
+  --audio-duration 6338.768878 \
+  --duration-tolerance 90 \
+  --output source-chapters.json
+```
+
+The output is a reviewable JSON payload for `public_chapter_import.py`.
+The YouTube video's duration is recorded separately from the independently
+verified local audio duration. The default discovery tolerance is 90 seconds
+because an official video cut can differ slightly from the podcast audio;
+chapters are still rejected if they fall outside the local audio. Lower the
+tolerance when matching needs to be stricter.
+
+After reviewing the JSON, validate and preview the sidecar (no sidecar is
+written by discovery or by this default command):
+
+```sh
+python public_chapter_import.py source-chapters.json \
+  --show "Show Name" \
+  --title "Exact YouTube video title" \
+  --duration 6338.768878 \
+  --duration-tolerance 90 \
+  --output "/path/to/Podcast-Notes/Show/audio-file.ffmeta"
+```
+
+Add `--apply` to the importer only after reviewing the preview. Existing
+sidecars are never overwritten. No video/audio is downloaded, and no source
+MP3 or existing M4B is modified.
