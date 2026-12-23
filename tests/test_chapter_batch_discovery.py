@@ -126,6 +126,37 @@ class BatchDiscoveryTests(unittest.TestCase):
             self.assertEqual(report["deferred_for_resume"], 1)
             self.assertEqual(report["deferred"][0]["episode_title"], "Three")
 
+    def test_resume_skips_cached_rows_and_processes_next_uncached_episode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            coverage = self.write_coverage(root, [
+                row("One"), row("Two"), row("Three")
+            ])
+            cache_path = root / "cache.jsonl"
+
+            def result_for(episode, *args):
+                result = self.found()
+                result["episode_title"] = episode["episode_title"]
+                return result
+
+            with patch.object(discovery, "discover_one", side_effect=result_for) as lookup:
+                first = discovery.build_report(
+                    coverage, {}, {}, cache_path, True, False, 1, "yt-dlp", 10, 90
+                )
+            self.assertEqual(first["processed"], 1)
+            self.assertEqual(first["deferred_for_resume"], 2)
+
+            with patch.object(discovery, "discover_one", side_effect=result_for) as lookup:
+                second = discovery.build_report(
+                    coverage, {}, {}, cache_path, True, False, 1, "yt-dlp", 10, 90
+                )
+            self.assertEqual(lookup.call_count, 1)
+            self.assertEqual(lookup.call_args.args[0]["episode_title"], "Two")
+            self.assertEqual(second["processed"], 2)
+            self.assertEqual(second["episodes"][0]["cache_status"], "HIT")
+            self.assertEqual(second["episodes"][1]["episode_title"], "Two")
+            self.assertEqual(second["deferred_for_resume"], 1)
+
     def test_only_missing_coverage_rows_are_queried(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
