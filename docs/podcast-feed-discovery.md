@@ -40,11 +40,13 @@ For each show, the workflow searches Apple's public podcast catalog and, when `w
 
 ## Reading the report
 
-- `VERIFIED`: at least one supplied episode matched a dated RSS item using an exact identity rule. Review the publisher title and feed before approving it.
-- `CANDIDATE_ONLY`: a candidate feed was found but none of the supplied episodes matched.
-- `AMBIGUOUS`: the title occurs more than once and no supplied identifier disambiguates it.
-- `LOOKUP_ERROR`: the candidate feed could not be checked.
-- `NO_CANDIDATE_FEEDS`: Apple search returned no feed candidates.
+- `VERIFIED`: every supplied episode matched a dated RSS item using an exact identity rule.
+- `PARTIAL_MATCH`: at least one episode matched, but one or more supplied episodes remain unmatched. The report lists `verified_episode_count`, `total_episode_count`, and `unmatched_episodes`.
+- `NO_MATCH`: candidate feeds were checked, but none of the supplied episodes matched.
+- `LOOKUP_ERROR`: no candidate feed could be discovered because discovery failed.
+- `NO_CANDIDATE_FEEDS`: discovery completed but returned no candidate feeds.
+
+Each candidate also reports its own matched and unmatched episodes. A partial show-level match is never presented as fully verified.
 
 The workflow does not edit the production catalog. After human review, add the approved show-to-feed mapping to `data/verified_show_feeds.json`. Unknown and ambiguous episodes remain held by the production resolver.
 
