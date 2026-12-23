@@ -519,3 +519,12 @@ review. The report is always a preview: it never writes sidecars, changes
 source audio, changes M4Bs, or starts conversion. Review CHAPTERS_FOUND
 results and pass approved source data through public_chapter_import.py
 before any explicitly requested sidecar creation.
+
+
+The coordinator also exposes `combine_source_timelines(source_items)` for
+ordered multi-file episodes. It offsets every source's local chapter starts
+by the cumulative duration of preceding sources and emits one boundary per
+source item. When a source's first show-note marker is at zero, the boundary
+and that zero-time marker are represented together in one chapter title to
+avoid invalid duplicate start timestamps. This helper is preview-only and
+does not write a sidecar or change media.
