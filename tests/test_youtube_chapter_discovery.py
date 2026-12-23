@@ -97,6 +97,10 @@ class YouTubeChapterDiscoveryTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "public YouTube"):
             self.build(url="https://example.com/watch?v=aNaacpy_oUs")
+        self.assertEqual(
+            discovery.video_id("https://notyoutube.com/watch?v=aNaacpy_oUs"),
+            "",
+        )
 
 
 if __name__ == "__main__":
