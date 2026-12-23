@@ -171,6 +171,7 @@ class BatchDiscoveryTests(unittest.TestCase):
         self.assertIn("--dump-single-json", args)
         self.assertNotIn("--write-subs", args)
         self.assertEqual(result["status"], "CHAPTERS_FOUND")
+        self.assertEqual(result["duration_seconds"], 600)
         self.assertFalse(result["sidecar_written"])
 
     def test_report_never_claims_media_or_sidecar_writes(self):
