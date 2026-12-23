@@ -473,3 +473,49 @@ configured tolerance. Multiple candidate outputs are held for review. Each
 source audio file remains a separate timeline; the scanner never combines
 episodes or offsets chapters. It is an inventory/preflight step, not an
 automatic source lookup or sidecar-creation command.
+
+
+## Cached, resumable public chapter discovery (preview only)
+
+After the read-only coverage scan, batch-discover missing chapters from
+explicitly mapped public sources. The coordinator tries a unique exact-title
+RSS show-notes match first, then an explicitly mapped official YouTube video.
+It never guesses a feed or video URL.
+
+```sh
+python chapter_batch_discovery.py coverage.json \
+  --feed "We Might Be Drunk=https://feeds.megaphone.fm/YMH1251936023" \
+  --youtube-map youtube-map.json \
+  --cache "$HOME/.cache/pod2m4b/chapter-discovery.jsonl" \
+  --save-cache --limit 50
+```
+
+The YouTube map is a JSON object keyed by exact show and episode title:
+
+```json
+{
+  "We Might Be Drunk": {
+    "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril": {
+      "url": "https://www.youtube.com/watch?v=VIDEO_ID",
+      "video_title": "Exact official video title"
+    }
+  }
+}
+```
+
+The append-only JSONL cache stores only successful validated discoveries.
+Rerunning the same command resumes from cache; --limit defers the remaining
+episodes to later runs. Cache identity includes normalized show/title, local
+duration, RSS URL, and YouTube URL/title, so changing source mappings invalidates
+the prior cache key. Default mode is read-only; --save-cache is required to
+append successful results. --refresh bypasses cached successes.
+
+RSS chapter timestamps are checked against the verified local audio duration;
+the report records that basis rather than pretending the feed supplied a
+verified duration. YouTube metadata is retrieved with yt-dlp metadata-only
+flags and its video duration is separately checked against local audio.
+Ambiguous RSS matches, malformed sources, and lookup errors are held for
+review. The report is always a preview: it never writes sidecars, changes
+source audio, changes M4Bs, or starts conversion. Review CHAPTERS_FOUND
+results and pass approved source data through public_chapter_import.py
+before any explicitly requested sidecar creation.
