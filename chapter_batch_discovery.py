@@ -195,6 +195,7 @@ def discover_youtube(row: dict, mapping: dict, yt_dlp: str, timeout: int,
         "status": "CHAPTERS_FOUND",
         "show": show,
         "episode_title": title,
+        "duration_seconds": float(row["duration_seconds"]),
         "local_duration_seconds": float(row["duration_seconds"]),
         "source": payload["source"],
         "chapters": [
