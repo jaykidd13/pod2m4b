@@ -13,6 +13,8 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-24.04
+    env:
+      TZ: America/Detroit
     strategy:
       fail-fast: false
       matrix:
@@ -31,6 +33,14 @@ jobs:
             -o Dir::Etc::sourceparts="-" \
             -o APT::Get::List-Cleanup="0"
           sudo apt-get install -y ffmpeg
+      - name: Verify Detroit timezone database
+        run: |
+          python - <<'PY'
+          from zoneinfo import ZoneInfo
+          zone = ZoneInfo("America/Detroit")
+          print("TIMEZONE=America/Detroit")
+          print("UTC_OFFSET_SAMPLE=", __import__("datetime").datetime(2026, 1, 1, tzinfo=zone).strftime("%z"))
+          PY
       - name: Compile source and tests
         run: python -m compileall -q pod2m4b recovery_runner.py tests
       - name: Validate Termux runner and installer shell syntax
@@ -53,4 +63,69 @@ jobs:
           name: unittest-log-python-${{ matrix.python-version }}
           path: ${{ runner.temp }}/unittest-${{ matrix.python-version }}.log
           if-no-files-found: ignore
+          retention-days: 14
+
+  sam-public-chapter-discovery:
+    name: Sam Tallent RSS chapter discovery (read-only)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Run targeted RSS discovery
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          payload = {
+              "report_version": 1,
+              "read_only": True,
+              "episodes": [{
+                  "show": "We Might Be Drunk",
+                  "episode_title": "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril",
+                  "source": "device-verified-local-audio",
+                  "duration_seconds": 6338.768878,
+                  "status": "NEEDS_PUBLIC_DISCOVERY"
+              }]
+          }
+          Path("sam_target_coverage.json").write_text(
+              json.dumps(payload, ensure_ascii=False, indent=2),
+              encoding="utf-8"
+          )
+          PY
+          python chapter_batch_discovery.py sam_target_coverage.json \
+            --feed "We Might Be Drunk=https://feeds.megaphone.fm/YMH1251936023" \
+            --timeout 45 > sam-discovery.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("sam-discovery.json").read_text(encoding="utf-8"))
+          assert report.get("read_only") is True, report
+          assert report.get("media_modified") is False, report
+          assert report.get("sidecars_written") is False, report
+          assert report.get("cache_written") is False, report
+          assert report.get("processed") == 1, report
+          assert len(report.get("episodes", [])) == 1, report
+          result = report["episodes"][0]
+          assert result.get("status") in {"CHAPTERS_FOUND", "NO_PUBLIC_CHAPTERS_FOUND"}, result
+          assert result.get("review_required") is True, result
+          print("SAM_DISCOVERY_STATUS=" + result["status"])
+          print("SAM_CHAPTER_COUNT=" + str(result.get("chapter_count", 0)))
+          print("REVIEW_REQUIRED=true")
+          print("MEDIA_MODIFIED=false")
+          print("SIDECARS_WRITTEN=false")
+          print("CACHE_WRITTEN=false")
+          PY
+      - name: Upload Sam discovery report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sam-public-chapter-discovery
+          path: |
+            sam_target_coverage.json
+            sam-discovery.json
+          if-no-files-found: warn
           retention-days: 14
