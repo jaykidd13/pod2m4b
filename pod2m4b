@@ -5,6 +5,7 @@ import argparse, hashlib, datetime as dt, json, os, re, shutil, subprocess, temp
 import clock
 import publication_dates
 import orphan_cleanup
+from ffmpeg_progress import run_with_progress
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -1483,7 +1484,13 @@ def _pod2m4b_build_episode(
         if cover is not None:
             cmd += ["-c:v", "copy", "-disposition:v:0", "attached_pic"]
         cmd += ["-movflags", "+faststart", "-f", "ipod", tmpout]
-        run(cmd)
+        run_with_progress(
+            cmd,
+            duration_ms=total_ms,
+            episode_label=episode["title"],
+            log_path=work / "ffmpeg.stderr.log",
+        )
+        print(f"STAGE: VALIDATING | {episode['title']}", flush=True)
 
         check = probe(tmpout)
         n_audio = sum(s.get("codec_type") == "audio"
