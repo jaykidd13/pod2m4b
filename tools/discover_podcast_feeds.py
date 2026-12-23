@@ -154,8 +154,28 @@ def analyze_show(show_entry: dict) -> dict:
             item["error"] = type(exc).__name__
         result["candidates"].append(item)
 
-    if result["status"] == "NO_MATCH" and not candidates:
-        result["status"] = "NO_CANDIDATE_FEEDS"
+    # Aggregate episode outcomes across all candidate feeds. A single match
+    # must never make a multi-episode show look completely verified.
+    matched_titles = {
+        match["episode_title"]
+        for candidate in result["candidates"]
+        for match in candidate["matches"]
+    }
+    unmatched = [
+        episode["title"] for episode in normalized_episodes
+        if episode["title"] not in matched_titles
+    ]
+    result["verified_episode_count"] = len(matched_titles)
+    result["total_episode_count"] = len(normalized_episodes)
+    result["unmatched_episodes"] = unmatched
+    if not candidates:
+        result["status"] = "LOOKUP_ERROR" if discovery_errors else "NO_CANDIDATE_FEEDS"
+    elif len(matched_titles) == len(normalized_episodes):
+        result["status"] = "VERIFIED"
+    elif matched_titles:
+        result["status"] = "PARTIAL_MATCH"
+    else:
+        result["status"] = "NO_MATCH"
     if discovery_errors:
         result["discovery_errors"] = discovery_errors
     return result
