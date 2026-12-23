@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""Cached, resumable public chapter discovery for a batch coverage report.
+
+Discovery order: explicitly mapped RSS show notes, then explicitly mapped
+official YouTube videos. Successful, validated results can be cached as
+append-only JSONL records. The command never writes sidecars or media.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import rss_chapter_preview
+import youtube_chapter_discovery
+
+
+def identity(value: object) -> str:
+    return " ".join(str(value or "").split()).casefold()
+
+
+def episode_key(row: dict, feed_url: str = "", youtube: dict | None = None) -> str:
+    youtube = youtube or {}
+    material = {
+        "show": identity(row.get("show")),
+        "title": identity(row.get("episode_title", row.get("title"))),
+        "duration_ms": round(float(row.get("duration_seconds") or 0) * 1000),
+        "feed_url": feed_url.strip(),
+        "youtube_url": str(youtube.get("url") or "").strip(),
+        "youtube_title": identity(youtube.get("video_title")),
+    }
+    encoded = json.dumps(material, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def load_coverage(path: Path) -> list[dict]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict) or not isinstance(payload.get("episodes"), list):
+        raise ValueError("coverage report must contain an episodes array")
+    rows = payload["episodes"]
+    for index, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            raise ValueError(f"coverage episode {index} is not an object")
+        if not str(row.get("show") or "").strip() or not str(
+            row.get("episode_title") or row.get("title") or ""
+        ).strip():
+            raise ValueError(f"coverage episode {index} is missing show or title")
+        duration = row.get("duration_seconds")
+        if (not isinstance(duration, (int, float)) or isinstance(duration, bool)
+                or not math.isfinite(float(duration)) or float(duration) <= 0):
+            raise ValueError(f"coverage episode {index} has invalid duration")
+    return rows
+
+
+def parse_feeds(values: list[str]) -> dict[str, str]:
+    feeds: dict[str, str] = {}
+    from urllib.parse import urlparse
+    for value in values:
+        show, sep, url = value.partition("=")
+        show, url = show.strip(), url.strip()
+        parsed = urlparse(url)
+        if not sep or not show or parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError(f"invalid --feed mapping: {value!r}")
+        if show in feeds and feeds[show] != url:
+            raise ValueError(f"conflicting RSS feeds for show: {show}")
+        feeds[show] = url
+    return feeds
+
+
+def load_youtube_map(path: Path | None) -> dict:
+    if path is None:
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("YouTube map must be a JSON object keyed by exact show name")
+    for show, episodes in data.items():
+        if not isinstance(show, str) or not show.strip() or not isinstance(episodes, dict):
+            raise ValueError("YouTube map entries must be show -> episode-title -> object")
+        for title, item in episodes.items():
+            if not isinstance(title, str) or not title.strip() or not isinstance(item, dict):
+                raise ValueError("YouTube episode mappings must be titled objects")
+            if not str(item.get("url") or "").strip() or not str(
+                item.get("video_title") or ""
+            ).strip():
+                raise ValueError(f"YouTube mapping for {show} / {title} needs url and video_title")
+    return data
+
+
+def load_cache(path: Path | None) -> dict[str, dict]:
+    cache: dict[str, dict] = {}
+    if path is None or not path.exists():
+        return cache
+    if not path.is_file():
+        raise ValueError(f"cache path is not a regular file: {path}")
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"cache JSONL line {line_number} is malformed: {exc}") from exc
+        if not isinstance(row, dict) or row.get("cache_version") != 1:
+            raise ValueError(f"cache JSONL line {line_number} has an unsupported record")
+        key, result = row.get("key"), row.get("result")
+        if isinstance(key, str) and isinstance(result, dict) and result.get("status") == "CHAPTERS_FOUND":
+            cache[key] = result
+    return cache
+
+
+def append_cache(path: Path, key: str, result: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = {
+        "cache_version": 1,
+        "key": key,
+        "cached_at": datetime.now(timezone.utc).isoformat(),
+        "result": result,
+    }
+    with path.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def discover_rss(row: dict, feed_url: str, timeout: int) -> dict | None:
+    title = str(row.get("episode_title") or row.get("title") or "").strip()
+    show = str(row.get("show") or "").strip()
+    preview = rss_chapter_preview.pod2m4b._pod2m4b_preview_rss_matches(
+        feed_url, [title], timeout=timeout
+    )
+    if not preview.get("complete"):
+        raise RuntimeError("RSS feed preview was incomplete")
+    if preview.get("ambiguous"):
+        raise RuntimeError("RSS feed contains ambiguous duplicate exact episode titles")
+    if len(preview.get("matched", [])) != 1:
+        return None
+    notes = rss_chapter_preview.inspect_episode({
+        "show": show, "title": title,
+        "duration_seconds": float(row["duration_seconds"]),
+    }, feed_url)
+    if notes.get("status") != "TIMESTAMPS_VALIDATED_AGAINST_AUDIT_DURATION":
+        return None
+    chapters = [
+        {"start_seconds": item["time_seconds"], "title": item["label"]}
+        for item in notes.get("chapters", [])
+    ]
+    if len(chapters) < 2 or chapters[0]["start_seconds"] != 0:
+        return None
+    return {
+        "status": "CHAPTERS_FOUND",
+        "show": show,
+        "episode_title": title,
+        "local_duration_seconds": float(row["duration_seconds"]),
+        "source": {
+            "type": "RSS timestamped show notes",
+            "url": feed_url,
+            "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "match_method": "unique_exact_rss_episode_title",
+            "duration_basis": "timestamps_checked_against_verified_local_audio_duration",
+        },
+        "chapters": chapters,
+        "chapter_count": len(chapters),
+        "review_required": True,
+        "sidecar_written": False,
+    }
+
+
+def discover_youtube(row: dict, mapping: dict, yt_dlp: str, timeout: int,
+                     duration_tolerance: float) -> dict | None:
+    show = str(row.get("show") or "").strip()
+    title = str(row.get("episode_title") or row.get("title") or "").strip()
+    show_map = mapping.get(show, {})
+    item = show_map.get(title)
+    if item is None:
+        return None
+    executable = shutil.which(yt_dlp)
+    if not executable:
+        raise RuntimeError(f"yt-dlp executable not found: {yt_dlp}")
+    url = str(item["url"])
+    completed = subprocess.run(
+        [executable, "--quiet", "--no-warnings", "--skip-download",
+         "--dump-single-json", "--no-playlist", url],
+        check=True, capture_output=True, text=True, timeout=timeout,
+    )
+    info = json.loads(completed.stdout)
+    payload = youtube_chapter_discovery.build_payload(
+        info, url, show, str(item["video_title"]),
+        float(row["duration_seconds"]), duration_tolerance,
+    )
+    return {
+        "status": "CHAPTERS_FOUND",
+        "show": show,
+        "episode_title": title,
+        "local_duration_seconds": float(row["duration_seconds"]),
+        "source": payload["source"],
+        "chapters": [
+            {"start_seconds": item["start"], "title": item["title"]}
+            for item in payload["chapters"]
+        ],
+        "chapter_count": len(payload["chapters"]),
+        "review_required": True,
+        "sidecar_written": False,
+    }
+
+
+def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
+                 timeout: int, duration_tolerance: float) -> dict:
+    errors = []
+    if feed_url:
+        try:
+            found = discover_rss(row, feed_url, timeout)
+            if found:
+                return found
+        except Exception as exc:
+            errors.append({"source": "rss", "error": str(exc)})
+    try:
+        found = discover_youtube(
+            row, youtube, yt_dlp, timeout, duration_tolerance
+        )
+        if found:
+            return found
+    except Exception as exc:
+        errors.append({"source": "youtube", "error": str(exc)})
+    return {
+        "status": "NEEDS_REVIEW" if errors else "NO_PUBLIC_CHAPTERS_FOUND",
+        "show": row.get("show", ""),
+        "episode_title": row.get("episode_title", row.get("title", "")),
+        "errors": errors,
+        "review_required": True,
+        "sidecar_written": False,
+    }
+
+
+def build_report(coverage_path: Path, feeds: dict[str, str], youtube_map: dict,
+                 cache_path: Path | None = None, save_cache: bool = False,
+                 refresh: bool = False, limit: int = 50, yt_dlp: str = "yt-dlp",
+                 timeout: int = 90, duration_tolerance: float = 90.0) -> dict:
+    if limit < 1 or timeout < 1 or duration_tolerance < 0:
+        raise ValueError("limit/timeout must be positive and duration tolerance non-negative")
+    if save_cache and cache_path is None:
+        raise ValueError("--save-cache requires --cache PATH")
+    rows = load_coverage(coverage_path)
+    cache = {} if refresh else load_cache(cache_path)
+    queue = [row for row in rows if row.get("status") == "NEEDS_PUBLIC_DISCOVERY"]
+    selected, deferred = queue[:limit], queue[limit:]
+    results = []
+    for row in selected:
+        title = str(row.get("episode_title") or row.get("title") or "").strip()
+        show = str(row.get("show") or "").strip()
+        feed_url = feeds.get(show, "")
+        yt = youtube_map.get(show, {}).get(title, {})
+        key = episode_key(row, feed_url, yt)
+        if key in cache:
+            result = dict(cache[key])
+            result["cache_status"] = "HIT"
+        else:
+            result = discover_one(
+                row, feed_url, youtube_map, yt_dlp, timeout, duration_tolerance
+            )
+            result["cache_status"] = "MISS"
+            if save_cache and result.get("status") == "CHAPTERS_FOUND":
+                append_cache(cache_path, key, result)
+        result["cache_key"] = key
+        results.append(result)
+    counts = {}
+    for result in results:
+        status = result["status"]
+        counts[status] = counts.get(status, 0) + 1
+    return {
+        "discovery_version": 1,
+        "read_only": True,
+        "media_modified": False,
+        "sidecars_written": False,
+        "cache_written": bool(save_cache and any(
+            item["status"] == "CHAPTERS_FOUND" and item["cache_status"] == "MISS"
+            for item in results
+        )),
+        "cache_mode": "REFRESH" if refresh else "READ_WRITE" if save_cache else "READ_ONLY",
+        "coverage_report": str(coverage_path),
+        "queued_for_discovery": len(queue),
+        "processed": len(results),
+        "deferred_for_resume": len(deferred),
+        "counts": counts,
+        "episodes": results,
+        "deferred": [
+            {"show": row.get("show"), "episode_title": row.get("episode_title", row.get("title"))}
+            for row in deferred
+        ],
+        "next_step": (
+            "Review CHAPTERS_FOUND results, then pass approved JSON through "
+            "public_chapter_import.py; this command never creates sidecars."
+        ),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("coverage_json", type=Path)
+    parser.add_argument("--feed", action="append", default=[], metavar="SHOW=URL")
+    parser.add_argument("--youtube-map", type=Path,
+                        help="JSON: {show: {exact_episode_title: {url, video_title}}}")
+    parser.add_argument("--cache", type=Path, help="append-only JSONL success cache")
+    parser.add_argument("--save-cache", action="store_true",
+                        help="append validated discoveries to --cache; default is read-only")
+    parser.add_argument("--refresh", action="store_true",
+                        help="ignore existing cache entries and query public sources again")
+    parser.add_argument("--limit", type=int, default=50,
+                        help="maximum missing episodes per run; remaining rows are resumable")
+    parser.add_argument("--yt-dlp", default="yt-dlp")
+    parser.add_argument("--timeout", type=int, default=90)
+    parser.add_argument("--duration-tolerance", type=float, default=90.0)
+    args = parser.parse_args(argv)
+    try:
+        report = build_report(
+            args.coverage_json, parse_feeds(args.feed),
+            load_youtube_map(args.youtube_map), args.cache, args.save_cache,
+            args.refresh, args.limit, args.yt_dlp, args.timeout,
+            args.duration_tolerance,
+        )
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0
+    except Exception as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
