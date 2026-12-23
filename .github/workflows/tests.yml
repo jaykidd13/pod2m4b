@@ -26,6 +26,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Validate Termux runner and installer shell syntax
+        run: bash -n termux_recovery_preflight.sh termux_download_first.sh termux_install.sh termux_recovery_manifest.sh termux_issue62_acceptance.sh
       - name: Install FFmpeg for muxer integration tests
         run: |
           sudo apt-get update \
@@ -43,8 +45,6 @@ jobs:
           PY
       - name: Compile source and tests
         run: python -m compileall -q pod2m4b recovery_runner.py tests
-      - name: Validate Termux runner and installer shell syntax
-        run: bash -n termux_recovery_preflight.sh termux_download_first.sh termux_install.sh termux_recovery_manifest.sh termux_issue62_acceptance.sh
       - name: Run regression tests
         shell: bash
         run: |
