@@ -27,6 +27,14 @@ class ChapterBatchCoverageTests(unittest.TestCase):
         self.assertEqual(result["status"], "ALREADY_CHAPTERED")
         self.assertEqual(result["existing_m4b"]["chapter_count"], 9)
 
+    def test_title_only_single_chapter_m4b_is_not_complete(self):
+        row = episode("Sam Tallent")
+        outputs = [{
+            "path": "/out/Sample/sam.m4b", "title": "Sam Tallent",
+            "show": "Sample", "duration_seconds": 600, "chapter_count": 1,
+        }]
+        self.assertEqual(batch.classify(row, outputs, 5)["status"], "NEEDS_PUBLIC_DISCOVERY")
+
     def test_source_timestamps_are_available_when_no_m4b_exists(self):
         result = batch.classify(episode("Timestamped", "READY", 4), [], 5)
         self.assertEqual(result["status"], "SOURCE_CHAPTERS_AVAILABLE")
