@@ -137,6 +137,13 @@ def discover_rss(row: dict, feed_url: str, timeout: int) -> dict | None:
         raise RuntimeError("RSS feed contains ambiguous duplicate exact episode titles")
     if len(preview.get("matched", [])) != 1:
         return None
+    rss_date = str(preview["matched"][0].get("publication_date") or "").strip()
+    audit_date = str(row.get("publication_date") or "").strip()
+    if audit_date and audit_date.casefold() not in {"unknown date", "unknown", "none"}:
+        if rss_date and rss_date != audit_date:
+            raise RuntimeError(
+                f"RSS publication date mismatch: audit={audit_date!r}, feed={rss_date!r}"
+            )
     notes = rss_chapter_preview.inspect_episode({
         "show": show, "title": title,
         "duration_seconds": float(row["duration_seconds"]),
