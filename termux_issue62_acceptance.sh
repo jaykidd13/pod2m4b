@@ -16,6 +16,8 @@ SAM_TITLE="Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril"
 NATE_TITLE="Nate Bargatze w/ Mark Normand & Sam Morril"
 SAM_FILE="YMH4322472377_875561.mp3"
 NATE_FILE="YMH9949067374_881608.mp3"
+SAM_M4B="$OUT/$SHOW/2026-11-23 - We Might Be Drunk - Sam Tallent & Adam Ray w_ Mark Normand & Sam Morril.m4b"
+NATE_M4B="$OUT/$SHOW/2026-12-21 - We Might Be Drunk - Nate Bargatze w_ Mark Normand & Sam Morril - We Might Be Drunk Podcast.m4b"
 FEED="https://feeds.megaphone.fm/YMH1251936023"
 RC=0
 AUDIT_RC=0
@@ -60,6 +62,10 @@ command -v git >/dev/null 2>&1 || fail "Git is unavailable."
 command -v ffprobe >/dev/null 2>&1 || fail "ffprobe is unavailable."
 [ -d "$SRC/$SHOW" ] || fail "Expected source show folder not found: $SRC/$SHOW"
 [ -d "$OUT/$SHOW" ] || fail "Expected M4B show folder not found: $OUT/$SHOW"
+[ -f "$SRC/$SHOW/$SAM_FILE" ] || fail "Sam source file not found: $SRC/$SHOW/$SAM_FILE"
+[ -f "$SRC/$SHOW/$NATE_FILE" ] || fail "Nate source file not found: $SRC/$SHOW/$NATE_FILE"
+[ -f "$SAM_M4B" ] || fail "Sam existing M4B not found: $SAM_M4B"
+[ -f "$NATE_M4B" ] || fail "Nate existing M4B not found: $NATE_M4B"
 [ ! -e "$WORK" ] || fail "Isolated source path already exists: $WORK"
 
 echo "SOURCE_DIR=$SRC"
@@ -67,6 +73,20 @@ echo "M4B_DIR=$OUT/$SHOW"
 echo "INSTALLED_LAUNCHER=$POD2M4B"
 echo "MODE=READ_ONLY"
 echo "CLONE_BRANCH=$BRANCH"
+# Fingerprint the four known device files before any audit or scanner runs.
+"$PYTHON" - "$SRC/$SHOW/$SAM_FILE" "$SRC/$SHOW/$NATE_FILE" "$SAM_M4B" "$NATE_M4B" "$REPORT/fingerprints_before.json" <<'PY'
+import hashlib, json, pathlib, sys
+paths=sys.argv[1:-1]
+def digest(path):
+    h=hashlib.sha256()
+    with open(path,"rb") as f:
+        for chunk in iter(lambda:f.read(1024*1024),b""): h.update(chunk)
+    return h.hexdigest()
+result={path:digest(path) for path in paths}
+pathlib.Path(sys.argv[-1]).write_text(json.dumps(result,indent=2),encoding="utf-8")
+print("PRE_RUN_MEDIA_FINGERPRINTS=4")
+PY
+[ "$?" -eq 0 ] || fail "Could not fingerprint the four source/output files."
 git clone --quiet --depth 1 --branch "$BRANCH" "$REPO" "$WORK"
 [ "$?" -eq 0 ] || fail "Could not fetch isolated PR branch."
 for file in chapter_batch_coverage.py chapter_batch_discovery.py rss_chapter_preview.py youtube_chapter_discovery.py; do
@@ -126,27 +146,22 @@ PY
   --output-dir "$OUT/$SHOW" > "$REPORT/coverage.json"
 [ "$?" -eq 0 ] || fail "Coverage scanner failed; see coverage.json and run.log."
 
-# Fingerprint the two source files and their matched M4Bs before discovery.
-"$PYTHON" - "$REPORT/audit_subset.json" "$REPORT/coverage.json" "$REPORT/fingerprints_before.json" <<'PY'
-import hashlib, json, pathlib, sys
-audit=json.loads(pathlib.Path(sys.argv[1]).read_text())
-coverage=json.loads(pathlib.Path(sys.argv[2]).read_text())
-paths=[row["source"] for row in audit["episodes"]]
-for row in coverage["episodes"]:
-    match=row.get("existing_m4b")
-    if not match:
-        raise SystemExit(f"BLOCKED: no unique existing M4B match for {row.get('episode_title')}")
-    paths.append(match["path"])
-def digest(path):
-    h=hashlib.sha256()
-    with open(path,"rb") as f:
-        for chunk in iter(lambda:f.read(1024*1024),b""): h.update(chunk)
-    return h.hexdigest()
-result={p:digest(p) for p in paths}
-pathlib.Path(sys.argv[3]).write_text(json.dumps(result,indent=2),encoding="utf-8")
-print("FINGERPRINTED_MEDIA_FILES="+str(len(result)))
+# Confirm the scanner matched the two previously verified M4B paths.
+"$PYTHON" - "$REPORT/coverage.json" "$SAM_M4B" "$NATE_M4B" <<'PY'
+import json, pathlib, sys
+report=json.loads(pathlib.Path(sys.argv[1]).read_text())
+expected={
+ "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril":sys.argv[2],
+ "Nate Bargatze w/ Mark Normand & Sam Morril":sys.argv[3],
+}
+for row in report["episodes"]:
+    title=row["episode_title"]
+    match=row.get("existing_m4b") or {}
+    if title not in expected or pathlib.Path(match.get("path","")) != pathlib.Path(expected[title]):
+        raise SystemExit(f"BLOCKED: unexpected existing-M4B identity for {title}: {match}")
+print("EXISTING_M4B_IDENTITIES=EXACT")
 PY
-[ "$?" -eq 0 ] || fail "Could not fingerprint all four source/output media files."
+[ "$?" -eq 0 ] || fail "Coverage scanner did not identify the exact existing M4Bs."
 
 # Explicit curated description fallback; RSS is tried first. No cache flags are
 # passed, so this discovery run cannot write a cache, sidecar, or media file.
