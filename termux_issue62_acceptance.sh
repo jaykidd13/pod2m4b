@@ -39,7 +39,7 @@ finish() {
     echo "SIDECARS_WRITTEN=NO"
     echo "CACHE_WRITTEN=NO"
     echo "INSTALLED_RELEASE_MODIFIED=NO"
-  } > "$SUMMARY"
+  } >> "$SUMMARY"
   cat "$SUMMARY"
   CLIPBOARD_STATUS=UNAVAILABLE
   if command -v termux-clipboard-set >/dev/null 2>&1; then
