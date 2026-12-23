@@ -360,3 +360,54 @@ Feed URLs must be checked by the operator to ensure they belong to the intended
 show. The bridge is resumable: rerun the same command after interruption;
 validated completed M4Bs are skipped by the converter. Keep the original audit
 JSON and review the per-episode result output.
+
+
+## Public chapter-source import (preview first)
+
+For free public chapter sources that expose timestamps (for example official
+YouTube descriptions, public chapter archives, or episode maps), normalize the
+result into a small JSON file and validate it before creating an episode
+sidecar. This workflow does not scrape login-only pages, bypass paywalls, fetch
+audio, or modify MP3/M4B files.
+
+Example input:
+
+```json
+{
+  "show": "We Might Be Drunk",
+  "episode_title": "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril",
+  "duration_seconds": 6338.768878,
+  "source": {
+    "type": "PodArticle",
+    "url": "https://podarticle.com/index.html",
+    "retrieved_at": "2026-12-23T06:00:00-05:00",
+    "match_method": "exact_show_and_episode_title"
+  },
+  "chapters": [
+    {"start": "00:00", "title": "Sam Tallent on Brut and writing novels"},
+    {"start": "11:41", "title": "Road comedy's rough rooms and club economics"}
+  ]
+}
+```
+
+The example above is abbreviated; supply at least two chapters and include all
+chapter starts. The first chapter must start at zero. Timestamps may be
+numeric seconds or MM:SS / HH:MM:SS strings. The reported duration must be
+within five seconds of the independently verified source-audio duration.
+
+Preview (default; no file is written):
+
+```sh
+python public_chapter_import.py source-chapters.json \\
+  --show "We Might Be Drunk" \\
+  --title "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril" \\
+  --duration 6338.768878 \\
+  --output "/sdcard/Download/AUDIOS/Podcast-Notes/We Might Be Drunk/YMH4322472377_875561.ffmeta"
+```
+
+After reviewing the JSON report and FFmetadata preview, add `--apply` to
+create the sidecar. Creation is exclusive: an existing file is never
+overwritten. The report records source type, URL, retrieval time, and match
+method. The sidecar retains source attribution in FFmetadata comments and is
+compatible with the converter's existing sidecar reader. Conversion remains a
+separate, explicitly invoked operation.
