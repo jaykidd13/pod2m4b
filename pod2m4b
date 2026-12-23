@@ -1488,6 +1488,7 @@ def _pod2m4b_build_episode(
             cmd,
             duration_ms=total_ms,
             episode_label=episode["title"],
+            log_path=work / "ffmpeg.stderr.log",
         )
         print(f"STAGE: VALIDATING | {episode['title']}", flush=True)
 
