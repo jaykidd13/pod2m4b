@@ -21,9 +21,11 @@ from urllib.parse import parse_qs, urlparse
 def video_id(url: str) -> str:
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
-    if host == "youtu.be":
+    if parsed.scheme not in {"http", "https"}:
+        return ""
+    if host in {"youtu.be", "www.youtu.be"}:
         return parsed.path.strip("/").split("/")[0]
-    if host.endswith("youtube.com"):
+    if host == "youtube.com" or host.endswith(".youtube.com"):
         if parsed.path == "/watch":
             return parse_qs(parsed.query).get("v", [""])[0]
         parts = [part for part in parsed.path.split("/") if part]
