@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Discover Apple-listed podcast RSS candidates and verify exact episode matches.
+
+Input is a small JSON manifest supplied by the user. No audio or local paths are
+read. Candidate feeds are never added to the production catalog automatically.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import sys
+import urllib.parse
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+import publication_dates as dates
+
+
+def _apple_candidates(show: str) -> list[dict]:
+    query = urllib.parse.urlencode({"term": show, "entity": "podcast", "limit": 25})
+    payload = json.loads(dates._fetch("https://itunes.apple.com/search?" + query))
+    candidates = []
+    seen = set()
+    for item in payload.get("results", []):
+        feed = str(item.get("feedUrl") or "").strip()
+        if not feed or feed in seen:
+            continue
+        seen.add(feed)
+        candidates.append({
+            "feed_url": feed,
+            "podcast_title": str(item.get("collectionName") or ""),
+            "artist": str(item.get("artistName") or ""),
+        })
+    return candidates
+
+
+def analyze_show(show_entry: dict) -> dict:
+    show = str(show_entry.get("show") or "").strip()
+    episodes = show_entry.get("episodes")
+    if not show or not isinstance(episodes, list) or not episodes:
+        raise ValueError("each show requires a non-empty show name and episodes array")
+    normalized_episodes = []
+    for episode in episodes:
+        if not isinstance(episode, dict) or not str(episode.get("title") or "").strip():
+            raise ValueError(f"{show}: each episode requires a title")
+        normalized_episodes.append({
+            "title": str(episode["title"]).strip(),
+            "guid": str(episode.get("guid") or "").strip(),
+            "enclosure_url": str(episode.get("enclosure_url") or "").strip(),
+        })
+
+    result = {"show": show, "status": "NO_MATCH", "candidates": []}
+    try:
+        candidates = _apple_candidates(show)
+    except Exception as exc:
+        result["status"] = "LOOKUP_ERROR"
+        result["error"] = type(exc).__name__
+        return result
+
+    for candidate in candidates:
+        item = {**candidate, "status": "CANDIDATE_ONLY", "matches": [], "unmatched": []}
+        try:
+            feed_items = dates._rss_feed_items(candidate["feed_url"])
+            for episode in normalized_episodes:
+                match = dates._match_rss_item(
+                    feed_items, episode["title"], guid=episode["guid"],
+                    enclosure_url=episode["enclosure_url"],
+                )
+                if match:
+                    item["matches"].append({
+                        "episode_title": episode["title"],
+                        "publication_date": match["date"],
+                        "raw_publication_date": match["raw"],
+                        "identity_match": match["match"],
+                    })
+                else:
+                    same_title = [
+                        row for row in feed_items
+                        if dates.normalize_title(row.get("title")) ==
+                           dates.normalize_title(episode["title"])
+                    ]
+                    item["unmatched"].append({
+                        "episode_title": episode["title"],
+                        "status": "AMBIGUOUS" if len(same_title) > 1 else "NO_MATCH",
+                    })
+            if item["matches"]:
+                item["status"] = "VERIFIED"
+                result["status"] = "VERIFIED"
+        except Exception as exc:
+            item["status"] = "LOOKUP_ERROR"
+            item["error"] = type(exc).__name__
+        result["candidates"].append(item)
+
+    if result["status"] == "NO_MATCH" and not candidates:
+        result["status"] = "NO_CANDIDATE_FEEDS"
+    return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--manifest", required=True, help="JSON file with show and episode titles/identifiers")
+    parser.add_argument("--output", default="feed-discovery-report.json")
+    args = parser.parse_args()
+    with open(args.manifest, encoding="utf-8") as handle:
+        manifest = json.load(handle)
+    shows = manifest.get("shows") if isinstance(manifest, dict) else None
+    if not isinstance(shows, list) or not shows:
+        parser.error("manifest must contain a non-empty 'shows' array")
+
+    report = {
+        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "policy": "Exact GUID/enclosure/unique-title matches only; no automatic catalog updates.",
+        "shows": [analyze_show(entry) for entry in shows],
+    }
+    with open(args.output, "w", encoding="utf-8") as handle:
+        json.dump(report, handle, indent=2, ensure_ascii=False)
+        handle.write("\n")
+
+    for show in report["shows"]:
+        verified = sum(len(c["matches"]) for c in show["candidates"])
+        print(f'{show["status"]}: {show["show"]} | candidate_feeds={len(show["candidates"])} | verified_episode_matches={verified}')
+        for candidate in show["candidates"]:
+            print(f'  {candidate["status"]}: {candidate["podcast_title"] or "(untitled)"} | {candidate["feed_url"]}')
+            for match in candidate["matches"]:
+                print(f'    VERIFIED: {match["episode_title"]} | {match["publication_date"]} | {match["identity_match"]}')
+    print(f"REPORT={args.output}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
