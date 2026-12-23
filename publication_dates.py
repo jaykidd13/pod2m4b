@@ -147,7 +147,7 @@ def verified_feed_for_show(show):
     return VERIFIED_SHOW_FEEDS.get(normalize_title(show))
 
 
-@lru_cache(maxsize=64)
+@lru_cache(maxsize=16)
 def _rss_feed_items(feed_url):
     """Fetch and normalize each RSS/Atom feed once per process run."""
     root = ET.fromstring(_fetch(
