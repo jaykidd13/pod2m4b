@@ -153,6 +153,7 @@ def discover_rss(row: dict, feed_url: str, timeout: int) -> dict | None:
         "status": "CHAPTERS_FOUND",
         "show": show,
         "episode_title": title,
+        "duration_seconds": float(row["duration_seconds"]),
         "local_duration_seconds": float(row["duration_seconds"]),
         "source": {
             "type": "RSS timestamped show notes",
