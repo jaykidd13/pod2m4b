@@ -398,10 +398,10 @@ within five seconds of the independently verified source-audio duration.
 Preview (default; no file is written):
 
 ```sh
-python public_chapter_import.py source-chapters.json \\
-  --show "We Might Be Drunk" \\
-  --title "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril" \\
-  --duration 6338.768878 \\
+python public_chapter_import.py source-chapters.json \
+  --show "We Might Be Drunk" \
+  --title "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril" \
+  --duration 6338.768878 \
   --output "/sdcard/Download/AUDIOS/Podcast-Notes/We Might Be Drunk/YMH4322472377_875561.ffmeta"
 ```
 
@@ -421,11 +421,11 @@ executable; it never installs packages. It prefers structured chapter metadata
 and falls back to timestamped lines in the public description.
 
 ```sh
-python youtube_chapter_discovery.py "https://www.youtube.com/watch?v=VIDEO_ID" \\
-  --show "Show Name" \\
-  --title "Exact YouTube video title" \\
-  --audio-duration 6338.768878 \\
-  --duration-tolerance 90 \\
+python youtube_chapter_discovery.py "https://www.youtube.com/watch?v=VIDEO_ID" \
+  --show "Show Name" \
+  --title "Exact YouTube video title" \
+  --audio-duration 6338.768878 \
+  --duration-tolerance 90 \
   --output source-chapters.json
 ```
 
@@ -440,11 +440,11 @@ After reviewing the JSON, validate and preview the sidecar (no sidecar is
 written by discovery or by this default command):
 
 ```sh
-python public_chapter_import.py source-chapters.json \\
-  --show "Show Name" \\
-  --title "Exact YouTube video title" \\
-  --duration 6338.768878 \\
-  --duration-tolerance 90 \\
+python public_chapter_import.py source-chapters.json \
+  --show "Show Name" \
+  --title "Exact YouTube video title" \
+  --duration 6338.768878 \
+  --duration-tolerance 90 \
   --output "/path/to/Podcast-Notes/Show/audio-file.ffmeta"
 ```
 
