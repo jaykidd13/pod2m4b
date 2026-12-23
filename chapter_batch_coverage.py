@@ -117,6 +117,8 @@ def classify(episode: dict, outputs: list[dict], tolerance: float) -> dict:
         "episode_title": episode["title"],
         "source": episode.get("source", ""),
         "duration_seconds": episode.get("duration_seconds"),
+        "publication_date": episode.get("date", ""),
+        "publication_date_source": episode.get("date_source", ""),
         "audit_status": audit_status,
         "source_chapter_timestamps": source_count,
         "existing_m4b": matched,
