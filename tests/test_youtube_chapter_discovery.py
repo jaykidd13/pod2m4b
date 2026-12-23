@@ -43,10 +43,10 @@ class YouTubeChapterDiscoveryTests(unittest.TestCase):
         info = dict(self.info)
         info["chapters"] = None
         info["description"] = (
-            "Episode notes\\n"
-            "00:00:00 - Opening topic\\n"
-            "00:11:41 - Road stories\\n"
-            "01:34:36 - Closing plugs\\n"
+            "Episode notes\n"
+            "00:00:00 - Opening topic\n"
+            "00:11:41 - Road stories\n"
+            "01:34:36 - Closing plugs\n"
         )
         payload = self.build(info)
         self.assertEqual(payload["source"]["type"], "YouTube description chapters")
