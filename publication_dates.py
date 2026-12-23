@@ -193,11 +193,12 @@ def _rss_feed_items(feed_url):
                     ("pubdate", "published", "updated", "date", "dc:date")
                     if fields.get(k)), "")
         parsed = parse_full_date(raw)
-        if parsed:
-            items.append({
-                "date": parsed, "raw": raw, "title": fields.get("title", ""),
-                "guid": item_guid, "enclosure": item_enclosure,
-            })
+        # Keep undated entries for identity/ambiguity checks. Dropping them
+        # can make a duplicated title look unique and yield the wrong date.
+        items.append({
+            "date": parsed or "", "raw": raw, "title": fields.get("title", ""),
+            "guid": item_guid, "enclosure": item_enclosure,
+        })
     return items
 
 
@@ -211,6 +212,8 @@ def _match_rss_item(items, title, *, guid="", enclosure_url=""):
         identified = [item for item in items if item["guid"] == wanted_guid]
         if len(identified) == 1:
             item = identified[0]
+            if not item["date"]:
+                return None
             return { "date": item["date"], "source": "rss", "raw": item["raw"],
                      "url": "", "match": "exact_guid" }
         if len(identified) > 1:
@@ -219,6 +222,8 @@ def _match_rss_item(items, title, *, guid="", enclosure_url=""):
         identified = [item for item in items if item["enclosure"] == wanted_enclosure]
         if len(identified) == 1:
             item = identified[0]
+            if not item["date"]:
+                return None
             return { "date": item["date"], "source": "rss", "raw": item["raw"],
                      "url": "", "match": "exact_enclosure" }
         if len(identified) > 1:
@@ -226,6 +231,8 @@ def _match_rss_item(items, title, *, guid="", enclosure_url=""):
     matches = [item for item in items if normalize_title(item["title"]) == wanted]
     if len(matches) == 1:
         item = matches[0]
+        if not item["date"]:
+            return None
         return { "date": item["date"], "source": "rss", "raw": item["raw"],
                  "url": "", "match": "unique_exact_title" }
     return None
