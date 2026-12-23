@@ -9,9 +9,8 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
+import math
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -72,12 +71,14 @@ def validate_payload(payload: dict, expected_show: str, expected_title: str,
         raise ValueError("source type and valid HTTP(S) source URL are required")
 
     reported_duration = payload.get("duration_seconds")
-    if not isinstance(reported_duration, (int, float)) or isinstance(reported_duration, bool):
-        raise ValueError("payload duration_seconds must be numeric")
+    if (not isinstance(reported_duration, (int, float)) or
+            isinstance(reported_duration, bool) or
+            not math.isfinite(float(reported_duration))):
+        raise ValueError("payload duration_seconds must be finite and numeric")
     if abs(float(reported_duration) - duration_seconds) > 5:
         raise ValueError("source duration differs from verified audio duration by more than 5 seconds")
-    if duration_seconds <= 0:
-        raise ValueError("verified audio duration must be positive")
+    if not math.isfinite(duration_seconds) or duration_seconds <= 0:
+        raise ValueError("verified audio duration must be finite and positive")
 
     raw_chapters = payload.get("chapters")
     if not isinstance(raw_chapters, list) or len(raw_chapters) < 2:
