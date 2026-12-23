@@ -1,5 +1,10 @@
 """Tests for metadata-only YouTube chapter discovery."""
+import json
+import subprocess
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from unittest.mock import patch
 
 import youtube_chapter_discovery as discovery
 
@@ -101,6 +106,26 @@ class YouTubeChapterDiscoveryTests(unittest.TestCase):
             discovery.video_id("https://notyoutube.com/watch?v=aNaacpy_oUs"),
             "",
         )
+
+    def test_cli_uses_metadata_only_yt_dlp_flags(self):
+        completed = subprocess.CompletedProcess(
+            args=["yt-dlp"], returncode=0,
+            stdout=json.dumps(self.info), stderr="",
+        )
+        stdout = StringIO()
+        with patch.object(discovery.shutil, "which", return_value="/usr/bin/yt-dlp"):
+            with patch.object(discovery.subprocess, "run", return_value=completed) as run:
+                with redirect_stdout(stdout):
+                    code = discovery.main([
+                        self.url, "--show", "We Might Be Drunk",
+                        "--title", self.title, "--audio-duration", "6338.768878",
+                    ])
+        self.assertEqual(code, 0)
+        command = run.call_args.args[0]
+        self.assertIn("--skip-download", command)
+        self.assertIn("--dump-single-json", command)
+        self.assertIn("--no-playlist", command)
+        self.assertIn('"duration_seconds": 6338.768878', stdout.getvalue())
 
 
 if __name__ == "__main__":
