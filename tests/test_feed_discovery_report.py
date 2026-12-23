@@ -1,0 +1,46 @@
+import unittest
+from unittest.mock import patch
+
+from tools import discover_podcast_feeds as discovery
+
+
+class FeedDiscoveryReportTests(unittest.TestCase):
+    @patch("tools.discover_podcast_feeds.dates._match_rss_item")
+    @patch("tools.discover_podcast_feeds.dates._rss_feed_items", return_value=[])
+    @patch("tools.discover_podcast_feeds._apple_candidates")
+    def test_one_match_in_multi_episode_show_is_reported_as_partial(
+        self, apple, _feed_items, match_item
+    ):
+        apple.return_value = [{
+            "feed_url": "https://example.org/feed.xml",
+            "podcast_title": "Example Show",
+            "artist": "Example",
+        }]
+        match_item.side_effect = lambda _items, title, **_kwargs: (
+            {"date": "2026-12-22", "raw": "Tue, 22 Dec 2026 19:00:36 +0000", "match": "guid"}
+            if title == "Episode A" else None
+        )
+
+        result = discovery.analyze_show({
+            "show": "Example Show",
+            "episodes": [{"title": "Episode A"}, {"title": "Episode B"}],
+        })
+
+        self.assertEqual(result["status"], "PARTIAL_MATCH")
+        self.assertEqual(result["verified_episode_count"], 1)
+        self.assertEqual(result["total_episode_count"], 2)
+        self.assertEqual(result["unmatched_episodes"], ["Episode B"])
+
+    @patch("tools.discover_podcast_feeds._apple_candidates", return_value=[])
+    def test_no_candidates_has_explicit_status(self, _apple):
+        result = discovery.analyze_show({
+            "show": "Unknown Show",
+            "episodes": [{"title": "Episode A"}],
+        })
+        self.assertEqual(result["status"], "NO_CANDIDATE_FEEDS")
+        self.assertEqual(result["verified_episode_count"], 0)
+        self.assertEqual(result["unmatched_episodes"], ["Episode A"])
+
+
+if __name__ == "__main__":
+    unittest.main()
