@@ -5,6 +5,7 @@ import argparse, hashlib, datetime as dt, json, os, re, shutil, subprocess, temp
 import clock
 import publication_dates
 import orphan_cleanup
+from ffmpeg_progress import run_with_progress
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -717,8 +718,14 @@ def _pod2m4b_single(args):
             ]),
             "-movflags", "+faststart", "-f", "ipod", tmpout
         ]
-        run(cmd)
+        run_with_progress(
+            cmd,
+            duration_ms=total_ms,
+            episode_label=f"{show} / {episode['title']}",
+            log_path=work / "ffmpeg-convert.stderr.log",
+        )
 
+        print(f"STAGE: VALIDATING | {show} / {episode['title']}", flush=True)
         check = probe(tmpout)
         n_audio = sum(x.get("codec_type") == "audio" for x in check.get("streams", []))
         n_chapters = len(check.get("chapters", []))
