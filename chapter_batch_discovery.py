@@ -92,6 +92,36 @@ def load_youtube_map(path: Path | None) -> dict:
     return data
 
 
+def load_public_description_map(path: Path | None) -> dict:
+    """Load explicit, curated public-page descriptions keyed by exact episode identity."""
+    if path is None:
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("public description map must be a JSON object keyed by exact show name")
+    for show, episodes in data.items():
+        if not isinstance(show, str) or not show.strip() or not isinstance(episodes, dict):
+            raise ValueError("public description entries must be show -> episode-title -> object")
+        for title, item in episodes.items():
+            if not isinstance(title, str) or not title.strip() or not isinstance(item, dict):
+                raise ValueError("public description mappings must be titled objects")
+            required = ("source_url", "video_url", "video_title", "video_duration_seconds", "description")
+            if any(item.get(key) in (None, "") for key in required):
+                raise ValueError(f"public description mapping for {show} / {title} is incomplete")
+            for key in ("source_url", "video_url"):
+                from urllib.parse import urlparse
+                parsed = urlparse(str(item[key]))
+                if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+                    raise ValueError(f"public description {key} must be an HTTP(S) URL")
+            duration = item["video_duration_seconds"]
+            if (not isinstance(duration, (int, float)) or isinstance(duration, bool)
+                    or not math.isfinite(float(duration)) or float(duration) <= 0):
+                raise ValueError("public description video duration must be finite and positive")
+            if not isinstance(item["description"], str):
+                raise ValueError("public description text must be a string")
+    return data
+
+
 def load_cache(path: Path | None) -> dict[str, dict]:
     cache: dict[str, dict] = {}
     if path is None or not path.exists():
@@ -215,8 +245,54 @@ def discover_youtube(row: dict, mapping: dict, yt_dlp: str, timeout: int,
     }
 
 
+def discover_public_description(row: dict, mapping: dict,
+                                duration_tolerance: float) -> dict | None:
+    """Validate a curated public mirror description against exact video identity and local duration."""
+    show = str(row.get("show") or "").strip()
+    title = str(row.get("episode_title") or row.get("title") or "").strip()
+    item = mapping.get(show, {}).get(title)
+    if item is None:
+        return None
+    video_url = str(item["video_url"])
+    info = {
+        "id": youtube_chapter_discovery.video_id(video_url),
+        "title": str(item["video_title"]),
+        "duration": float(item["video_duration_seconds"]),
+        "description": str(item["description"]),
+        "webpage_url": video_url,
+    }
+    payload = youtube_chapter_discovery.build_payload(
+        info, video_url, show, str(item["video_title"]),
+        float(row["duration_seconds"]), duration_tolerance,
+    )
+    source = dict(payload["source"])
+    source.update({
+        "type": "Public mirrored description chapters",
+        "url": str(item["source_url"]),
+        "video_url": video_url,
+        "match_method": "exact_show_episode_mapping_video_id_title_and_duration",
+        "description_provenance": "curated_public_page_snapshot",
+    })
+    return {
+        "status": "CHAPTERS_FOUND",
+        "show": show,
+        "episode_title": title,
+        "duration_seconds": float(row["duration_seconds"]),
+        "local_duration_seconds": float(row["duration_seconds"]),
+        "source": source,
+        "chapters": [
+            {"start_seconds": chapter["start"], "title": chapter["title"]}
+            for chapter in payload["chapters"]
+        ],
+        "chapter_count": len(payload["chapters"]),
+        "review_required": True,
+        "sidecar_written": False,
+    }
+
+
 def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
-                 timeout: int, duration_tolerance: float) -> dict:
+                 timeout: int, duration_tolerance: float,
+                 public_descriptions: dict | None = None) -> dict:
     errors = []
     if feed_url:
         try:
@@ -225,6 +301,14 @@ def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
                 return found
         except Exception as exc:
             errors.append({"source": "rss", "error": str(exc)})
+    try:
+        found = discover_public_description(
+            row, public_descriptions or {}, duration_tolerance
+        )
+        if found:
+            return found
+    except Exception as exc:
+        errors.append({"source": "public_description", "error": str(exc)})
     try:
         found = discover_youtube(
             row, youtube, yt_dlp, timeout, duration_tolerance
@@ -246,7 +330,8 @@ def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
 def build_report(coverage_path: Path, feeds: dict[str, str], youtube_map: dict,
                  cache_path: Path | None = None, save_cache: bool = False,
                  refresh: bool = False, limit: int = 50, yt_dlp: str = "yt-dlp",
-                 timeout: int = 90, duration_tolerance: float = 90.0) -> dict:
+                 timeout: int = 90, duration_tolerance: float = 90.0,
+                 public_descriptions: dict | None = None) -> dict:
     if limit < 1 or timeout < 1 or duration_tolerance < 0:
         raise ValueError("limit/timeout must be positive and duration tolerance non-negative")
     if save_cache and cache_path is None:
@@ -261,7 +346,8 @@ def build_report(coverage_path: Path, feeds: dict[str, str], youtube_map: dict,
         show = str(row.get("show") or "").strip()
         feed_url = feeds.get(show, "")
         yt = youtube_map.get(show, {}).get(title, {})
-        key = episode_key(row, feed_url, yt)
+        description = (public_descriptions or {}).get(show, {}).get(title, {})
+        key = episode_key(row, feed_url, yt, description)
         if not refresh and key in cache:
             selected.append(row)
         elif fresh_selected < limit:
@@ -275,13 +361,15 @@ def build_report(coverage_path: Path, feeds: dict[str, str], youtube_map: dict,
         show = str(row.get("show") or "").strip()
         feed_url = feeds.get(show, "")
         yt = youtube_map.get(show, {}).get(title, {})
-        key = episode_key(row, feed_url, yt)
+        description = (public_descriptions or {}).get(show, {}).get(title, {})
+        key = episode_key(row, feed_url, yt, description)
         if key in cache:
             result = dict(cache[key])
             result["cache_status"] = "HIT"
         else:
             result = discover_one(
-                row, feed_url, youtube_map, yt_dlp, timeout, duration_tolerance
+                row, feed_url, youtube_map, yt_dlp, timeout, duration_tolerance,
+                public_descriptions,
             )
             result["cache_status"] = "MISS"
             if save_cache and result.get("status") == "CHAPTERS_FOUND":
@@ -403,6 +491,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--feed", action="append", default=[], metavar="SHOW=URL")
     parser.add_argument("--youtube-map", type=Path,
                         help="JSON: {show: {exact_episode_title: {url, video_title}}}")
+    parser.add_argument("--description-map", type=Path,
+                        help="JSON of curated public descriptions keyed by exact show and episode title")
     parser.add_argument("--cache", type=Path, help="append-only JSONL success cache")
     parser.add_argument("--save-cache", action="store_true",
                         help="append validated discoveries to --cache; default is read-only")
@@ -420,6 +510,7 @@ def main(argv: list[str] | None = None) -> int:
             load_youtube_map(args.youtube_map), args.cache, args.save_cache,
             args.refresh, args.limit, args.yt_dlp, args.timeout,
             args.duration_tolerance,
+            load_public_description_map(args.description_map),
         )
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
