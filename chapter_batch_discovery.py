@@ -312,6 +312,84 @@ def build_report(coverage_path: Path, feeds: dict[str, str], youtube_map: dict,
     }
 
 
+def combine_source_timelines(source_items: list[dict]) -> dict:
+    """Build one ordered timeline while preserving each source boundary.
+
+    Each source's show-note timestamps stay relative to that source. They are
+    offset by the cumulative duration of preceding source items. If a source
+    has a show-note chapter at zero, its title is combined with the source
+    boundary label so both pieces of information survive without duplicate
+    timestamps that the FFmetadata importer would correctly reject.
+    """
+    if not isinstance(source_items, list) or not source_items:
+        raise ValueError("at least one source item is required")
+    combined = []
+    cumulative_ms = 0
+    for index, source in enumerate(source_items, 1):
+        if not isinstance(source, dict):
+            raise ValueError(f"source item {index} must be an object")
+        title = str(source.get("episode_title") or source.get("title") or "").strip()
+        duration = source.get("duration_seconds")
+        if not title:
+            raise ValueError(f"source item {index} has no title")
+        if (not isinstance(duration, (int, float)) or isinstance(duration, bool)
+                or not math.isfinite(float(duration)) or float(duration) <= 0):
+            raise ValueError(f"source item {index} has invalid duration")
+        duration_ms = round(float(duration) * 1000)
+        chapters = source.get("chapters") or []
+        if not isinstance(chapters, list):
+            raise ValueError(f"source item {index} chapters must be an array")
+        normalized = []
+        previous_ms = -1
+        for chapter_index, chapter in enumerate(chapters, 1):
+            if not isinstance(chapter, dict):
+                raise ValueError(f"source item {index} chapter {chapter_index} must be an object")
+            label = " ".join(str(chapter.get("title") or "").split())
+            start = chapter.get("start_seconds")
+            if not label or not isinstance(start, (int, float)) or isinstance(start, bool):
+                raise ValueError(f"source item {index} chapter {chapter_index} is incomplete")
+            if not math.isfinite(float(start)) or float(start) < 0 or float(start) >= duration_ms / 1000:
+                raise ValueError(f"source item {index} chapter {chapter_index} is outside its duration")
+            start_ms = round(float(start) * 1000)
+            if start_ms <= previous_ms:
+                raise ValueError(f"source item {index} chapter timestamps are not strictly increasing")
+            normalized.append({"start_ms": start_ms, "title": label})
+            previous_ms = start_ms
+
+        boundary_title = f"Source: {title}"
+        if normalized and normalized[0]["start_ms"] == 0:
+            first = normalized.pop(0)
+            boundary_title = f"{boundary_title} — {first['title']}"
+        combined.append({
+            "start_ms": cumulative_ms,
+            "start_seconds": cumulative_ms / 1000,
+            "title": boundary_title,
+            "source_boundary": True,
+        })
+        for chapter in normalized:
+            combined_ms = cumulative_ms + chapter["start_ms"]
+            combined.append({
+                "start_ms": combined_ms,
+                "start_seconds": combined_ms / 1000,
+                "title": chapter["title"],
+                "source_boundary": False,
+            })
+        cumulative_ms += duration_ms
+
+    starts = [item["start_ms"] for item in combined]
+    if any(right <= left for left, right in zip(starts, starts[1:])):
+        raise ValueError("combined source timeline contains duplicate or unordered chapter starts")
+    return {
+        "duration_ms": cumulative_ms,
+        "duration_seconds": cumulative_ms / 1000,
+        "chapters": combined,
+        "source_item_count": len(source_items),
+        "read_only": True,
+        "media_modified": False,
+        "sidecars_written": False,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("coverage_json", type=Path)
