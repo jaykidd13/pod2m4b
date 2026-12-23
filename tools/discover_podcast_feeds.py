@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import urllib.parse
+from html.parser import HTMLParser
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -38,6 +39,48 @@ def _apple_candidates(show: str) -> list[dict]:
     return candidates
 
 
+
+class _RSSLinkParser(HTMLParser):
+    """Collect standard RSS/Atom autodiscovery links from publisher pages."""
+    def __init__(self):
+        super().__init__()
+        self.links = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.casefold() != "link":
+            return
+        attrs = {str(k).casefold(): str(v or "") for k, v in attrs}
+        rel = {part.casefold() for part in attrs.get("rel", "").split()}
+        media_type = attrs.get("type", "").casefold()
+        href = attrs.get("href", "").strip()
+        if ("alternate" in rel and href and
+                media_type in ("application/rss+xml", "application/atom+xml", "application/xml")):
+            self.links.append(href)
+
+
+def _publisher_candidates(website_url: str) -> list[dict]:
+    """Discover RSS feeds directly from the show's/publisher's own website."""
+    if not website_url:
+        return []
+    page = dates._fetch(website_url).decode("utf-8", errors="replace")
+    parser = _RSSLinkParser()
+    parser.feed(page)
+    candidates = []
+    seen = set()
+    for href in parser.links:
+        feed = urllib.parse.urljoin(website_url, href)
+        if not feed.startswith("https://") or feed in seen:
+            continue
+        seen.add(feed)
+        candidates.append({
+            "feed_url": feed,
+            "podcast_title": "Publisher website RSS autodiscovery",
+            "artist": "",
+            "discovery_source": "publisher_website",
+        })
+    return candidates
+
+
 def analyze_show(show_entry: dict) -> dict:
     show = str(show_entry.get("show") or "").strip()
     episodes = show_entry.get("episodes")
@@ -54,11 +97,27 @@ def analyze_show(show_entry: dict) -> dict:
         })
 
     result = {"show": show, "status": "NO_MATCH", "candidates": []}
+    candidates = []
+    discovery_errors = []
+    # Start with the broad public directory; use the publisher's own site
+    # as the only additional discovery source when a URL is supplied.
     try:
-        candidates = _apple_candidates(show)
+        candidates.extend(_apple_candidates(show))
     except Exception as exc:
+        discovery_errors.append({"source": "apple_search", "error": type(exc).__name__})
+    website_url = str(show_entry.get("website_url") or "").strip()
+    if website_url:
+        try:
+            candidates.extend(_publisher_candidates(website_url))
+        except Exception as exc:
+            discovery_errors.append({"source": "publisher_website", "error": type(exc).__name__})
+    unique = {}
+    for candidate in candidates:
+        unique.setdefault(candidate["feed_url"], candidate)
+    candidates = list(unique.values())
+    if not candidates and discovery_errors:
         result["status"] = "LOOKUP_ERROR"
-        result["error"] = type(exc).__name__
+        result["discovery_errors"] = discovery_errors
         return result
 
     for candidate in candidates:
@@ -97,6 +156,8 @@ def analyze_show(show_entry: dict) -> dict:
 
     if result["status"] == "NO_MATCH" and not candidates:
         result["status"] = "NO_CANDIDATE_FEEDS"
+    if discovery_errors:
+        result["discovery_errors"] = discovery_errors
     return result
 
 
