@@ -135,8 +135,21 @@ def _fetch(url, *, headers=None, timeout=TIMEOUT, max_bytes=MAX_BYTES):
     return data
 
 
+# Confirmed publisher feeds for local Podcast Addict show-folder names.
+# Add entries only after an exact episode identity/date has been verified.
+VERIFIED_SHOW_FEEDS = {
+    "ksr": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/b3a0ce7b-2fe2-4963-a010-b15e0117d538/3d810e26-96da-41aa-886a-b15e0117d55e/podcast.rss",
+}
+
+
+def verified_feed_for_show(show):
+    """Return a publisher feed only for a previously verified exact show key."""
+    return VERIFIED_SHOW_FEEDS.get(normalize_title(show))
+
+
+@lru_cache(maxsize=64)
 def _rss_feed_items(feed_url):
-    """Fetch and normalize one RSS/Atom feed once for one-to-many recovery."""
+    """Fetch and normalize each RSS/Atom feed once per process run."""
     root = ET.fromstring(_fetch(
         feed_url,
         headers={"Accept": "application/rss+xml, application/atom+xml, application/xml"},
@@ -394,6 +407,9 @@ def resolve_publication_date(*, tags, title, show, explicit_feed_url=""):
     explicit_feed_url = str(explicit_feed_url or "").strip()
     if explicit_feed_url:
         feed_urls.append(explicit_feed_url)
+    verified_show_feed = verified_feed_for_show(show)
+    if verified_show_feed and verified_show_feed not in feed_urls:
+        feed_urls.append(verified_show_feed)
     for key in ("feed_url", "rss_url", "podcast_feed_url", "feed"):
         raw = str(tags.get(key, "")).strip()
         if raw.startswith("https://") and raw not in feed_urls:
