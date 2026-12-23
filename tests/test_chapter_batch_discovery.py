@@ -32,6 +32,42 @@ class BatchDiscoveryTests(unittest.TestCase):
             "chapter_count": 2, "review_required": True, "sidecar_written": False,
         }
 
+    def test_multiple_source_chapters_are_offset_by_cumulative_duration(self):
+        combined = discovery.combine_source_timelines([
+            {
+                "episode_title": "Part One", "duration_seconds": 100,
+                "chapters": [
+                    {"start_seconds": 0, "title": "Opening"},
+                    {"start_seconds": 30, "title": "Middle"},
+                ],
+            },
+            {
+                "episode_title": "Part Two", "duration_seconds": 200,
+                "chapters": [
+                    {"start_seconds": 0, "title": "Second opening"},
+                    {"start_seconds": 50, "title": "Second middle"},
+                ],
+            },
+        ])
+        self.assertEqual(
+            [chapter["start_ms"] for chapter in combined["chapters"]],
+            [0, 30000, 100000, 150000],
+        )
+        self.assertIn("Part One", combined["chapters"][0]["title"])
+        self.assertIn("Opening", combined["chapters"][0]["title"])
+        self.assertIn("Part Two", combined["chapters"][2]["title"])
+        self.assertIn("Second opening", combined["chapters"][2]["title"])
+        self.assertEqual(combined["duration_ms"], 300000)
+        self.assertTrue(combined["read_only"])
+        self.assertFalse(combined["sidecars_written"])
+
+    def test_combined_source_timeline_rejects_out_of_range_chapters(self):
+        with self.assertRaisesRegex(ValueError, "outside its duration"):
+            discovery.combine_source_timelines([{
+                "episode_title": "Bad", "duration_seconds": 10,
+                "chapters": [{"start_seconds": 10, "title": "Too late"}],
+            }])
+
     def test_episode_key_is_stable_and_changes_with_source_identity(self):
         episode = row("Episode")
         first = discovery.episode_key(episode, "https://example.com/feed")
