@@ -97,7 +97,7 @@ def build_payload(info: dict, url: str, show: str, expected_title: str,
 
     chapters = info.get("chapters")
     source_kind = "YouTube structured chapters"
-    if not isinstance(chapters, list) or not chapters:
+    if not isinstance(chapters, list) or len(chapters) < 2:
         chapters = description_chapters(str(info.get("description") or ""))
         source_kind = "YouTube description chapters"
     if len(chapters) < 2:
