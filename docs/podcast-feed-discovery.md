@@ -25,6 +25,7 @@ Example input:
     },
     {
       "show": "Another Podcast",
+      "website_url": "https://publisher.example/podcast",
       "episodes": [
         {
           "title": "Exact episode title from the local download"
@@ -35,7 +36,7 @@ Example input:
 }
 ```
 
-For each show, the workflow searches Apple's public podcast catalog, checks candidate RSS feeds, and reports exact episode matches. It prefers GUID, then enclosure URL, then a unique exact title. The RSS feed is fetched once per process and reused for all supplied episodes.
+For each show, the workflow searches Apple's public podcast catalog and, when `website_url` is supplied, checks that publisher site for standard RSS/Atom autodiscovery links. It fetches the resulting feeds and reports exact episode matches. It prefers GUID, then enclosure URL, then a unique exact title. Each feed is fetched once per process and reused for all supplied episodes. This deliberately starts with two complementary discovery sources rather than scraping many overlapping directories for every show.
 
 ## Reading the report
 
