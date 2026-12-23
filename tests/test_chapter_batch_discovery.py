@@ -294,5 +294,89 @@ class BatchDiscoveryTests(unittest.TestCase):
             self.assertFalse(report["sidecars_written"])
 
 
+    def test_public_mirror_description_fallback_validates_all_chapters(self):
+        description = """0:00 Sam Tallent on Brut and writing novels
+11:41 Road comedy’s rough rooms and club economics
+24:10 Brut casting talk and favorite dark films
+33:33 Unpaid comedy gigs and family book stories
+40:32 WWE fandom, Ric Flair, and Andre the Giant
+52:36 Mike Tyson documentary and Russell Brand news
+59:28 Sponsor messages
+1:03:16 Adam Ray joins the podcast
+1:16:48 Writers, noir novels, and kids’ movie nostalgia
+1:28:06 Adam Ray’s Seattle sports connections
+1:34:36 Pregnancy news and closing plugs"""
+        mapping = {"We Might Be Drunk": {
+            "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril": {
+                "source_url": "https://zolotube.com/watch?v=aNaacpy_oUs",
+                "video_url": "https://www.youtube.com/watch?v=aNaacpy_oUs",
+                "video_title": "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril - We Might Be Drunk Podcast",
+                "video_duration_seconds": 6311,
+                "description": description,
+            }
+        }}
+        episode = row(
+            "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril",
+            show="We Might Be Drunk", duration=6338.769,
+        )
+        result = discovery.discover_public_description(episode, mapping, 90)
+        self.assertEqual(result["status"], "CHAPTERS_FOUND")
+        self.assertEqual(result["chapter_count"], 11)
+        self.assertEqual(result["chapters"][3]["start_seconds"], 2013)
+        self.assertEqual(result["chapters"][4]["start_seconds"], 2432)
+        self.assertEqual(result["chapters"][6]["start_seconds"], 3568)
+        self.assertEqual(result["source"]["type"], "Public mirrored description chapters")
+        self.assertEqual(result["source"]["url"], "https://zolotube.com/watch?v=aNaacpy_oUs")
+        self.assertEqual(result["source"]["video_id"], "aNaacpy_oUs")
+        self.assertEqual(result["source"]["duration_delta_seconds"], 27.769)
+        self.assertTrue(result["review_required"])
+        self.assertFalse(result["sidecar_written"])
+
+    def test_public_description_is_tried_before_unavailable_youtube_metadata(self):
+        description = """0:00 Opening
+1:00 Next chapter"""
+        mapping = {"Sample": {"Episode": {
+            "source_url": "https://mirror.example/watch?id=abc123",
+            "video_url": "https://www.youtube.com/watch?v=abc123",
+            "video_title": "Episode",
+            "video_duration_seconds": 600,
+            "description": description,
+        }}}
+        with patch.object(discovery, "discover_youtube", side_effect=RuntimeError("YouTube blocked")) as youtube:
+            result = discovery.discover_one(
+                row("Episode"), "", {}, "yt-dlp", 10, 90, mapping,
+            )
+        youtube.assert_not_called()
+        self.assertEqual(result["status"], "CHAPTERS_FOUND")
+        self.assertEqual(result["source"]["type"], "Public mirrored description chapters")
+
+    def test_public_description_duration_mismatch_is_rejected(self):
+        mapping = {"Sample": {"Episode": {
+            "source_url": "https://mirror.example/watch?id=abc123",
+            "video_url": "https://www.youtube.com/watch?v=abc123",
+            "video_title": "Episode",
+            "video_duration_seconds": 500,
+            "description": "0:00 Opening\\n1:00 Next chapter",
+        }}}
+        with self.assertRaisesRegex(ValueError, "differs from local audio"):
+            discovery.discover_public_description(row("Episode"), mapping, 10)
+
+    def test_public_description_cache_key_tracks_description_changes(self):
+        episode = row("Episode")
+        base = {
+            "source_url": "https://mirror.example/watch?id=abc123",
+            "video_url": "https://www.youtube.com/watch?v=abc123",
+            "video_title": "Episode",
+            "video_duration_seconds": 600,
+            "description": "0:00 Opening\\n1:00 Next chapter",
+        }
+        changed = {**base, "description": "0:00 Opening\\n2:00 Different chapter"}
+        self.assertNotEqual(
+            discovery.episode_key(episode, public_description=base),
+            discovery.episode_key(episode, public_description=changed),
+        )
+
+
+
 if __name__ == "__main__":
     unittest.main()
