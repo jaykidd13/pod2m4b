@@ -479,8 +479,10 @@ automatic source lookup or sidecar-creation command.
 
 After the read-only coverage scan, batch-discover missing chapters from
 explicitly mapped public sources. The coordinator tries a unique exact-title
-RSS show-notes match first, then an explicitly mapped official YouTube video.
-It never guesses a feed or video URL.
+RSS show-notes match first, then an explicitly mapped public-description
+snapshot, then an official YouTube metadata lookup. It never guesses a feed
+or video URL. Public-description snapshots are useful when a mirror exposes
+chapter timestamps but direct YouTube metadata access is unavailable.
 
 ```sh
 python chapter_batch_discovery.py coverage.json \
@@ -503,17 +505,41 @@ The YouTube map is a JSON object keyed by exact show and episode title:
 }
 ```
 
+A curated public-description map uses the same exact show/title keys
+and records both the mirror page and the corresponding video identity:
+
+```json
+{
+  "We Might Be Drunk": {
+    "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril": {
+      "source_url": "https://mirror.example/watch?id=VIDEO_ID",
+      "video_url": "https://www.youtube.com/watch?v=VIDEO_ID",
+      "video_title": "Exact official video title",
+      "video_duration_seconds": 6311,
+      "description": "0:00 Opening\\n12:34 Next topic"
+    }
+  }
+}
+```
+
+Pass it with `--description-map public-descriptions.json`. Each mapping is
+validated against the YouTube video ID/title and the independently verified
+local audio duration; chapter timestamps must be strictly increasing, start
+at zero, and remain inside the local audio. The source URL in the report is
+the public mirror page, not the YouTube URL. Curated snapshots are explicit
+inputs, not an automatic mirror scraper; they remain review-required.
+
 The append-only JSONL cache stores only successful validated discoveries.
 Rerunning the same command resumes from cache; --limit defers the remaining
 episodes to later runs. Cache identity includes normalized show/title, local
-duration, RSS URL, and YouTube URL/title, so changing source mappings invalidates
-the prior cache key. Default mode is read-only; --save-cache is required to
+duration, RSS URL, YouTube URL/title, and public-description source/content,
+so changing source mappings invalidates the prior cache key. Default mode is read-only; --save-cache is required to
 append successful results. --refresh bypasses cached successes.
 
-RSS chapter timestamps are checked against the verified local audio duration;
-the report records that basis rather than pretending the feed supplied a
-verified duration. YouTube metadata is retrieved with yt-dlp metadata-only
-flags and its video duration is separately checked against local audio.
+RSS and public-description chapter timestamps are checked against the
+verified local audio duration; the report records the source and validation
+basis. YouTube metadata is retrieved with yt-dlp metadata-only flags and its
+video duration is separately checked against local audio.
 Ambiguous RSS matches, malformed sources, and lookup errors are held for
 review. The report is always a preview: it never writes sidecars, changes
 source audio, changes M4Bs, or starts conversion. Review CHAPTERS_FOUND
