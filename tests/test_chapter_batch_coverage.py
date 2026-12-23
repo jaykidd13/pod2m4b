@@ -35,6 +35,14 @@ class ChapterBatchCoverageTests(unittest.TestCase):
         }]
         self.assertEqual(batch.classify(row, outputs, 5)["status"], "NEEDS_PUBLIC_DISCOVERY")
 
+    def test_coverage_preserves_verified_publication_date_provenance(self):
+        source = episode("Dated episode")
+        source["date"] = "2026-12-01"
+        source["date_source"] = "apple_discovered_rss"
+        result = batch.classify(source, [], 5)
+        self.assertEqual(result["publication_date"], "2026-12-01")
+        self.assertEqual(result["publication_date_source"], "apple_discovered_rss")
+
     def test_source_timestamps_are_available_when_no_m4b_exists(self):
         result = batch.classify(episode("Timestamped", "READY", 4), [], 5)
         self.assertEqual(result["status"], "SOURCE_CHAPTERS_AVAILABLE")
