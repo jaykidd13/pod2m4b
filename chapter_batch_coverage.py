@@ -98,7 +98,7 @@ def classify(episode: dict, outputs: list[dict], tolerance: float) -> dict:
     matched, match_method = match_existing_m4b(episode, outputs, tolerance)
     source_count = int(episode.get("chapter_timestamps") or 0)
     audit_status = str(episode.get("status") or "UNKNOWN")
-    if matched and matched.get("chapter_count", 0) > 0:
+    if matched and matched.get("chapter_count", 0) > 1:
         status = "ALREADY_CHAPTERED"
     elif match_method == "multiple_exact_output_matches":
         status = "NEEDS_REVIEW"
