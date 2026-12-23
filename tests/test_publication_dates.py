@@ -170,6 +170,26 @@ class PublicationDateTests(unittest.TestCase):
         self.assertEqual(result["date"], "2025-01-01")
         self.assertEqual(result["match"], "exact_enclosure")
 
+    def test_undated_duplicate_title_prevents_false_unique_match(self):
+        payload = b"""<rss><channel>
+          <item><guid>dated</guid><title>Same Title</title><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate></item>
+          <item><guid>undated</guid><title>Same Title</title></item>
+        </channel></rss>"""
+        with patch.object(publication_dates, "_fetch", return_value=payload):
+            result = publication_dates._rss_date_for_exact_title(
+                "https://publisher.example/feed.xml", "Same Title")
+        self.assertIsNone(result)
+
+    def test_exact_guid_with_no_publication_date_remains_held(self):
+        payload = b"""<rss><channel>
+          <item><guid>episode-1</guid><title>Episode One</title></item>
+        </channel></rss>"""
+        with patch.object(publication_dates, "_fetch", return_value=payload):
+            result = publication_dates._rss_date_for_exact_title(
+                "https://publisher.example/feed.xml", "Episode One",
+                guid="episode-1")
+        self.assertIsNone(result)
+
     def test_rss_duplicate_exact_title_without_identifier_is_held(self):
         payload = b"""<rss><channel>
           <item><title>Same Title</title><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate></item>
