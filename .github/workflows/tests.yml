@@ -129,3 +129,91 @@ jobs:
             sam-discovery.json
           if-no-files-found: warn
           retention-days: 14
+
+  sam-public-youtube-chapter-discovery:
+    name: Sam Tallent YouTube chapter discovery (read-only)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install yt-dlp for metadata-only lookup
+        run: python -m pip install --disable-pip-version-check yt-dlp
+      - name: Build exact episode and YouTube mapping
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          coverage = {
+              "report_version": 1,
+              "read_only": True,
+              "episodes": [{
+                  "show": "We Might Be Drunk",
+                  "episode_title": "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril",
+                  "source": "device-verified-local-audio",
+                  "duration_seconds": 6338.768878,
+                  "status": "NEEDS_PUBLIC_DISCOVERY"
+              }]
+          }
+          youtube = {
+              "We Might Be Drunk": {
+                  "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril": {
+                      "url": "https://www.youtube.com/watch?v=aNaacpy_oUs",
+                      "video_title": "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril - We Might Be Drunk Podcast"
+                  }
+              }
+          }
+          Path("sam_target_coverage.json").write_text(
+              json.dumps(coverage, ensure_ascii=False, indent=2), encoding="utf-8"
+          )
+          Path("sam_youtube_map.json").write_text(
+              json.dumps(youtube, ensure_ascii=False, indent=2), encoding="utf-8"
+          )
+          PY
+      - name: Discover and validate public YouTube chapters
+        run: |
+          python chapter_batch_discovery.py sam_target_coverage.json \
+            --feed "We Might Be Drunk=https://feeds.megaphone.fm/YMH1251936023" \
+            --youtube-map sam_youtube_map.json \
+            --timeout 90 --duration-tolerance 90 > sam-youtube-discovery.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("sam-youtube-discovery.json").read_text(encoding="utf-8"))
+          assert report.get("read_only") is True, report
+          assert report.get("media_modified") is False, report
+          assert report.get("sidecars_written") is False, report
+          assert report.get("cache_written") is False, report
+          assert report.get("processed") == 1, report
+          assert len(report.get("episodes", [])) == 1, report
+          result = report["episodes"][0]
+          assert result.get("status") == "CHAPTERS_FOUND", result
+          assert result.get("review_required") is True, result
+          assert result.get("sidecar_written") is False, result
+          assert result.get("chapter_count", 0) >= 2, result
+          source = result.get("source", {})
+          assert source.get("type") in {
+              "YouTube structured chapters", "YouTube description chapters"
+          }, result
+          print("SAM_YOUTUBE_STATUS=" + result["status"])
+          print("SAM_YOUTUBE_CHAPTER_COUNT=" + str(result["chapter_count"]))
+          print("VIDEO_ID=" + str(source.get("video_id", "")))
+          print("DURATION_DELTA_SECONDS=" + str(source.get("duration_delta_seconds", "")))
+          print("MEDIA_MODIFIED=false")
+          print("SIDECARS_WRITTEN=false")
+          print("CACHE_WRITTEN=false")
+          PY
+      - name: Upload Sam YouTube discovery report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sam-public-youtube-chapter-discovery
+          path: |
+            sam_target_coverage.json
+            sam_youtube_map.json
+            sam-youtube-discovery.json
+          if-no-files-found: warn
+          retention-days: 14
