@@ -583,3 +583,22 @@ source item. When a source's first show-note marker is at zero, the boundary
 and that zero-time marker are represented together in one chapter title to
 avoid invalid duplicate start timestamps. This helper is preview-only and
 does not write a sidecar or change media.
+
+
+## Read-only batch chapter coverage inventory
+
+Run the Termux inventory after syncing the repository. It reads the downloaded
+source library, records embedded source chapters and timestamped show notes,
+and inspects existing M4Bs with ffprobe. It writes only audit/report/log files
+under `$HOME/.cache/pod2m4b`; it does not download, create sidecars, convert,
+rename, or modify media.
+
+```sh
+bash termux_batch_chapter_coverage.sh
+```
+
+The report classifies each source episode as `ALREADY_CHAPTERED`,
+`SOURCE_CHAPTERS_AVAILABLE`, `NEEDS_PUBLIC_DISCOVERY`, `NEEDS_REVIEW`,
+or `FAILED_OR_BLOCKED`. Output matching requires episode title and duration,
+and available show metadata; ambiguous matches are held for review. Source
+embedded chapter markers and note timestamps remain separate evidence fields.
