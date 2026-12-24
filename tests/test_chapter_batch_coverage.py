@@ -27,6 +27,17 @@ class ChapterBatchCoverageTests(unittest.TestCase):
         self.assertEqual(result["status"], "ALREADY_CHAPTERED")
         self.assertEqual(result["existing_m4b"]["chapter_count"], 9)
 
+    def test_embedded_source_chapters_are_detected_without_show_notes(self):
+        row = episode("Embedded")
+        row["source_chapters"] = [
+            {"start_ms": 0, "title": "Intro"},
+            {"start_ms": 120000, "title": "Segment"},
+        ]
+        result = batch.classify(row, [], 5)
+        self.assertEqual(result["status"], "SOURCE_CHAPTERS_AVAILABLE")
+        self.assertEqual(result["source_chapter_count"], 2)
+        self.assertEqual(result["source_chapter_titles"], ["Intro", "Segment"])
+
     def test_title_only_single_chapter_m4b_is_not_complete(self):
         row = episode("Sam Tallent")
         outputs = [{
