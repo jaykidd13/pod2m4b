@@ -60,7 +60,6 @@ finish() {
     echo "===== COMPLETE DEVICE RUN LOG ====="
     cat "$LOG"
   } > "$OUTPUT"
-  cat "$OUTPUT"
   if [ "$CLIPBOARD_STATUS" = AVAILABLE ]; then
     if termux-clipboard-set < "$OUTPUT"; then CLIPBOARD_STATUS=COPIED; else CLIPBOARD_STATUS=FAILED; fi
   fi
@@ -75,6 +74,9 @@ finish() {
   if [ "$CLIPBOARD_STATUS" = COPIED ]; then
     termux-clipboard-set < "$OUTPUT" || CLIPBOARD_STATUS=FAILED
   fi
+  cat "$SUMMARY"
+  echo "=== DIAGNOSTIC LOG TAIL (last 45 lines) ==="
+  tail -45 "$LOG"
   echo "COMMAND_EXIT_CODE=$RC"
   echo "CLIPBOARD_STATUS=$CLIPBOARD_STATUS"
   echo "REPORT=$REPORT"
