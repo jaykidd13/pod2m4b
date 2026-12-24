@@ -4,10 +4,12 @@ Updated: 2026-12-24
 
 ## Verified repository and CI state
 - Repository: https://github.com/jaykidd13/pod2m4b
-- Current main commit: `a2459ccf7debcee052447ba466848797899f3056`.
+- Current main commit: `2b33c7ced29752290784b2fb3308030f13e3e432`.
 - PR #77 merged: timestamped publisher notes are preserved while chapter timestamps are extracted; merge commit `20100870d7611173b8e5221044427b4384ffe6b1`; required CI passed 6/6.
 - PR #78 merged: focused seven-chapter Ringer regression test and staged read-only Termux notes-first runner; merge commit `a2459ccf7debcee052447ba466848797899f3056`.
-- Post-merge Python regression runs #889 and #890 both completed successfully. Run #890 includes Python 3.11, 3.12, 3.13, and 3.14 plus read-only Sam/Nate discovery validations.
+- PR #80 merged: six-episode default, configurable positive `--limit N`, current-main download-first runner, and corrected notes-preservation documentation; merge commit `2b33c7ced29752290784b2fb3308030f13e3e432`.
+- PR #80 CI run #910 passed all seven jobs: Python 3.11, 3.12, 3.13, 3.14, Sam RSS discovery, Sam mirrored-description discovery, and combined Sam/Nate read-only chapter validation.
+- Old PR #51 was closed as superseded by merged PR #80; its branch targeted a diverged release line.
 - Focused runner: `termux_fast_notes_tests.sh`. It performs no media scan, download, FFmpeg operation, conversion, or media write.
 
 ## Verified Ringer Fantasy Football rebuild
@@ -30,26 +32,33 @@ Updated: 2026-12-24
 - Conversion and verification exit codes: 0.
 - Device report: `$HOME/.cache/pod2m4b/ringer-rebuild-20261224-100728.log`.
 
+## Current batch behavior on main
+- Default conversion cap is six episodes globally, after complete candidate probing and verified publication-date resolution.
+- The queue remains newest verified publication date first across all shows; download timestamps never determine priority.
+- `--limit N` explicitly overrides the cap; e.g. `--limit 100` for a larger batch.
+- The cap limits conversion work, not the full-library preflight needed to preserve correct global ordering.
+- Primary Termux runner now clones current public `main` directly and does not require GitHub CLI authentication once fetched.
+
 ## Device installation
 - Last verified installed release: `main-20261224-100356`, commit `cfb4699761f3b30fa8da76870ce01847e6f9f7bb`.
-- This device installation predates PR #78. The new fast regression runner is in GitHub main but has not yet been confirmed run on the device.
+- This device installation predates PR #78 and PR #80. The new regression runner and six-episode default have not yet been confirmed on the device.
 - Do not equate GitHub main being updated with the Termux installation being updated.
 
 ## Current next work
-1. Run `termux_fast_notes_tests.sh` on the device from a clean checkout of current main. This is read-only and should be the quick local regression gate.
-2. Complete Issue #62's real-device read-only Sam/Nate coverage and discovery acceptance. The script `termux_issue62_acceptance.sh` exists; it fingerprints both MP3s and M4Bs before/after and must prove no media, sidecar, or discovery-cache writes. It expects the exact We Might Be Drunk source/output files to exist.
-3. Reconcile PR #51's six-episode default against current main. Current main still uses a 100-episode default in `_pod2m4b_select_publication_queue` and the primary Termux wrapper. PR #51 proposes default 6 plus configurable `--limit`, but it must not be merged blindly: add regression tests for the six-item default, explicit overrides, newest-first selection, deferred count, and CLI validation; verify the primary wrapper uses the intended release source and passes the option correctly.
+1. Update `termux_issue62_acceptance.sh` to clone current `main`, not the already-merged feature branch. Then run the read-only fast notes gate and Issue #62 acceptance on the device.
+2. Issue #62 must prove Sam/Nate coverage and discovery behavior against the actual local files, while fingerprinting source MP3s and existing M4Bs before/after. It must not write media, sidecars, or discovery cache during acceptance.
+3. Reconcile the existing audiobook inventory against current device files; the older 93-chapter/eight-M4B audit and the seven named-podcast/84-chapter list were not a complete matching inventory.
 4. Treat PR #63 as potentially superseded: its coverage scanner files are also included in merged PR #64. Compare exact contents before doing duplicate work; keep the stale draft guarded unless it has unique changes.
 5. Exercise PR #56's GitHub-side feed discovery against actual held-show cases before adopting any candidate feeds. Candidate feeds must remain unverified until exact episode identity is proven.
-6. Review PR #57's FFmpeg progress/stall warnings separately; do not mix it into timestamp or queue-limit changes.
-7. Complete genuine isolated 15/45/90-minute conversion benchmarks only after verifying no active conversion lock exists. The earlier attempt produced zero conversions and is not a valid benchmark.
+6. Review PR #57's FFmpeg progress/stall warnings separately; do not mix it into timestamp, device acceptance, or queue-limit changes.
+7. Complete genuine isolated 15/45/90-minute conversion benchmarks only after verifying no active conversion lock exists and correcting the benchmark exit-code/output-detection defects. The earlier attempt produced zero conversions and is not a valid benchmark.
 
 ## Known constraints and safety
 - Downloaded audio files define the processing queue; OPML is not required.
 - Verified publication dates determine newest-first priority; download timestamps do not.
 - Never invent publication dates or silently promote unknown dates.
-- For multipart work, preserve each source boundary and offset subsequent chapter timestamps by cumulative preceding source duration.
 - Exhaust high-yield free public show-note sources before giving up, but avoid redundant low-yield retries.
+- For multipart work, preserve every source boundary and offset subsequent chapter timestamps by cumulative preceding source duration.
 - Source audio is read-only.
 - Never overwrite an existing M4B or companion TXT.
 - Never delete source audio or existing audiobooks automatically.
@@ -58,4 +67,4 @@ Updated: 2026-12-24
 - No paid APIs, subscriptions, trials, or purchases.
 
 ## Next milestone
-Complete the device-side fast regression gate and Issue #62 acceptance, then deliver the six-episode default as a focused, tested change against current main. Do not start performance benchmarking until the active-lock check and benchmark exit-code/output-detection fixes are verified.
+Make the Issue #62 acceptance script test current main, then complete the device-side fast regression and read-only Sam/Nate acceptance. Do not start performance benchmarking until the active-lock check and benchmark exit-code/output-detection fixes are verified.
