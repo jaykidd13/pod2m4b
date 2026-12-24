@@ -32,6 +32,7 @@ OUTPUT="$REPORT/complete-output.txt"
 exec > >(tee -a "$LOG") 2>&1
 
 finish() {
+  [ -f "$SUMMARY" ] || : > "$SUMMARY"
   {
     echo "POD2M4B ISSUE #62 DEVICE ACCEPTANCE"
     echo "DATE=$STAMP"
@@ -48,7 +49,7 @@ finish() {
     echo "DISCOVERY_CACHE_WRITTEN=NO"
     echo "REPORT_FILES_WRITTEN=YES"
     echo "INSTALLED_RELEASE_MODIFIED=NO"
-  } > "$SUMMARY"
+  } >> "$SUMMARY"
   CLIPBOARD_STATUS=UNAVAILABLE
   if command -v termux-clipboard-set >/dev/null 2>&1; then
     CLIPBOARD_STATUS=AVAILABLE
