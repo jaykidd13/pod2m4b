@@ -17,7 +17,7 @@ echo "MEDIA_MODIFIED=NO"
 echo "FFMPEG_REQUIRED=NO"
 echo "PRODUCTION_CONVERSION=NO"
 
-(cd "$ROOT/tests" && python -m unittest -v test_pod2m4b.TimestampTests) >"$LOG" 2>&1
+(cd "$ROOT/tests" && PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" python -m unittest -v test_pod2m4b.TimestampTests) >"$LOG" 2>&1
 RC=$?
 
 {
