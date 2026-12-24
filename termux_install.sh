@@ -50,7 +50,7 @@ STAGE="$RELEASES/.stage-$STAMP"
 git clone --depth 1 --branch main https://github.com/jaykidd13/pod2m4b.git "$STAGE" || fail "Could not clone current main."
 INSTALLED_COMMIT="$(git -C "$STAGE" rev-parse HEAD 2>/dev/null)"
 [ -n "$INSTALLED_COMMIT" ] || fail "Could not identify staged commit."
-for file in pod2m4b clock.py publication_dates.py orphan_cleanup.py rss_chapter_preview.py youtube_chapter_discovery.py chapter_batch_coverage.py chapter_batch_discovery.py public_chapter_import.py chapter_batch_import.py; do
+for file in pod2m4b clock.py publication_dates.py orphan_cleanup.py rss_chapter_preview.py youtube_chapter_discovery.py youtube_episode_search.py official_episode_page_discovery.py chapter_batch_coverage.py chapter_batch_discovery.py chapter_discovery_run.py public_chapter_import.py chapter_batch_import.py; do
   [ -s "$STAGE/$file" ] || fail "Release is missing required file: $file"
 done
 
@@ -58,6 +58,7 @@ done
   cd "$HOME" || exit 1
   env -u PYTHONPATH "$PYTHON" "$STAGE/pod2m4b" --help >/dev/null
   env -u PYTHONPATH "$PYTHON" "$STAGE/chapter_batch_discovery.py" --help >/dev/null
+  env -u PYTHONPATH "$PYTHON" "$STAGE/chapter_discovery_run.py" --help >/dev/null
   env -u PYTHONPATH "$PYTHON" "$STAGE/chapter_batch_import.py" --help >/dev/null
 ) || fail "Staged CLI/import smoke test failed."
 
@@ -86,6 +87,6 @@ fi
 echo "INSTALL_STATUS=VERIFIED"
 echo "RELEASE_BRANCH=main"
 echo "INSTALLED_COMMIT=$INSTALLED_COMMIT"
-echo "RELEASE_MODULES=pod2m4b,clock.py,publication_dates.py,orphan_cleanup.py,rss_chapter_preview.py,youtube_chapter_discovery.py,chapter_batch_coverage.py,chapter_batch_discovery.py,public_chapter_import.py,chapter_batch_import.py"
+echo "RELEASE_MODULES=pod2m4b,clock.py,publication_dates.py,orphan_cleanup.py,rss_chapter_preview.py,official_episode_page_discovery.py,youtube_chapter_discovery.py,youtube_episode_search.py,chapter_batch_coverage.py,chapter_batch_discovery.py,chapter_discovery_run.py,public_chapter_import.py,chapter_batch_import.py"
 echo "PYTHONPATH_REQUIRED=NO"
 finish
