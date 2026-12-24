@@ -148,7 +148,7 @@ class RunnerTests(unittest.TestCase):
 
     def test_no_chapters_is_reported_only_after_configured_sources_were_checked(self):
         row = {"show": "Sample", "episode_title": "Unknown", "duration_seconds": 600}
-        with patch.object(runner.discovery, "discover_rss", return_value=None), \\
+        with patch.object(runner.discovery, "discover_rss", return_value=None), \
              patch.object(runner.discovery.official_episode_page_discovery, "discover",
                           return_value=None):
             result = runner.discovery.discover_one(
