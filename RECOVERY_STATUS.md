@@ -4,7 +4,7 @@ Updated: 2026-12-24
 
 ## Verified repository and CI state
 - Repository: https://github.com/jaykidd13/pod2m4b
-- Current main commit at branch reconciliation: `4b4a65b5dca13e44c8fabfd94ae72e97afbd371b`.
+- Current main commit: `a2459ccf7debcee052447ba466848797899f3056`.
 - PR #77 merged: timestamped publisher notes are preserved while chapter timestamps are extracted; merge commit `20100870d7611173b8e5221044427b4384ffe6b1`; required CI passed 6/6.
 - PR #78 merged: focused seven-chapter Ringer regression test and staged read-only Termux notes-first runner; merge commit `a2459ccf7debcee052447ba466848797899f3056`.
 - Post-merge Python regression runs #889 and #890 both completed successfully. Run #890 includes Python 3.11, 3.12, 3.13, and 3.14 plus read-only Sam/Nate discovery validations.
@@ -39,7 +39,7 @@ Updated: 2026-12-24
 1. Run `termux_fast_notes_tests.sh` on the device from a clean checkout of current main. This is read-only and should be the quick local regression gate.
 2. Complete Issue #62's real-device read-only Sam/Nate coverage and discovery acceptance. The script `termux_issue62_acceptance.sh` exists; it fingerprints both MP3s and M4Bs before/after and must prove no media, sidecar, or discovery-cache writes. It expects the exact We Might Be Drunk source/output files to exist.
 3. Reconcile PR #51's six-episode default against current main. Current main still uses a 100-episode default in `_pod2m4b_select_publication_queue` and the primary Termux wrapper. PR #51 proposes default 6 plus configurable `--limit`, but it must not be merged blindly: add regression tests for the six-item default, explicit overrides, newest-first selection, deferred count, and CLI validation; verify the primary wrapper uses the intended release source and passes the option correctly.
-4. PR #79 adds embedded source-chapter evidence to the audit and a read-only whole-library inventory runner. Its predecessor PR #63 is superseded; do not merge stale duplicate work.
+4. Treat PR #63 as potentially superseded: its coverage scanner files are also included in merged PR #64. Compare exact contents before doing duplicate work; keep the stale draft guarded unless it has unique changes.
 5. Exercise PR #56's GitHub-side feed discovery against actual held-show cases before adopting any candidate feeds. Candidate feeds must remain unverified until exact episode identity is proven.
 6. Review PR #57's FFmpeg progress/stall warnings separately; do not mix it into timestamp or queue-limit changes.
 7. Complete genuine isolated 15/45/90-minute conversion benchmarks only after verifying no active conversion lock exists. The earlier attempt produced zero conversions and is not a valid benchmark.
@@ -58,4 +58,13 @@ Updated: 2026-12-24
 - No paid APIs, subscriptions, trials, or purchases.
 
 ## Next milestone
-Finish PR #79's current-main reconciliation and CI, then run the read-only whole-library chapter coverage inventory on Termux. Use its verified NEEDS_PUBLIC_DISCOVERY rows to prioritize free public-source chapter recovery. No production conversion until coverage evidence is reviewed.
+Complete the device-side fast regression gate and Issue #62 acceptance, then deliver the six-episode default as a focused, tested change against current main. Do not start performance benchmarking until the active-lock check and benchmark exit-code/output-detection fixes are verified.
+
+
+## PR #79 — read-only batch chapter coverage inventory
+
+- Adds validated embedded source chapter starts/titles to the existing read-only audit JSON.
+- Keeps embedded source chapters separate from timestamped notes.
+- Adds a read-only Termux runner to classify existing M4Bs, embedded source chapters, note timestamps, public-discovery candidates, review rows, and blocked sources.
+- CI validation is required before merge; device inventory remains pending.
+- Safety: no downloads, network discovery, sidecar creation, conversion, renaming, deletion, or media writes.
