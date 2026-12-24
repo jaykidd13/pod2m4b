@@ -436,37 +436,12 @@ def _pod2m4b_embedded_chapter_items(info, duration):
 
 
 def _pod2m4b_split_timestamped_notes(note_text, duration):
-    """Move accepted timestamped note lines to chapters; retain descriptive text."""
-    plain = _pod2m4b_note_text(str(note_text or ""))
+    """Extract chapter markers without removing timestamps from show notes."""
+    plain = _pod2m4b_note_text(str(note_text or "")).strip()
     chapter_items = timestamp_items(plain, duration)
-    accepted_starts = {start for start, _title in chapter_items}
-    remaining = []
-    for line in plain.splitlines():
-        match = TS_RE.match(line)
-        if match and match.group("label") and accepted_starts:
-            try:
-                start = round(ts_seconds(match.group("t")) * 1000)
-            except (ValueError, IndexError):
-                start = None
-            if start in accepted_starts:
-                continue
-        remaining.append(line)
-
-    # Remove internal section labels whose only contents were timestamped
-    # entries. Keep headings whenever descriptive text or links remain.
-    cleaned = []
-    for index, line in enumerate(remaining):
-        if re.fullmatch(r"\s*\[[A-Z][A-Z _-]*\]\s*", line):
-            next_content = next(
-                (item.strip() for item in remaining[index + 1:] if item.strip()),
-                "",
-            )
-            if not next_content or re.fullmatch(
-                r"\[[A-Z][A-Z _-]*\]", next_content
-            ):
-                continue
-        cleaned.append(line)
-    return chapter_items, "\n".join(cleaned).strip()
+    # The same publisher text serves two purposes: chapter navigation and
+    # readable show notes. Keep every line in the description/TXT companion.
+    return chapter_items, plain
 
 def esc(value):
     return (str(value).replace('\\','\\\\').replace('=','\\=')
