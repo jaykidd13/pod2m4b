@@ -302,43 +302,72 @@ def discover_public_description(row: dict, mapping: dict,
 def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
                  timeout: int, duration_tolerance: float,
                  public_descriptions: dict | None = None) -> dict:
+    """Discover chapters and distinguish a completed search from no search."""
     errors = []
+    attempted = []
+    show = str(row.get("show") or "").strip()
+    title = str(row.get("episode_title") or row.get("title") or "").strip()
+
     if feed_url:
+        attempted.append("rss_show_notes")
         try:
             found = discover_rss(row, feed_url, timeout)
             if found:
                 return found
         except Exception as exc:
             errors.append({"source": "rss", "error": str(exc)})
-    # RSS item link -> exact publisher episode page. This is a bounded,
-    # free fallback and runs only when RSS notes did not already yield chapters.
-    if feed_url:
+
+        # RSS item link -> exact publisher episode page. The CLI's shared
+        # fetch_cache also caches this module's urllib requests, so each feed
+        # is downloaded once per run even when many episodes use it.
+        attempted.append("official_episode_page")
         try:
             found = official_episode_page_discovery.discover(row, feed_url, timeout)
             if found:
                 return found
         except Exception as exc:
             errors.append({"source": "official_episode_page", "error": str(exc)})
-    try:
-        found = discover_public_description(
-            row, public_descriptions or {}, duration_tolerance
-        )
-        if found:
-            return found
-    except Exception as exc:
-        errors.append({"source": "public_description", "error": str(exc)})
-    try:
-        found = discover_youtube(
-            row, youtube, yt_dlp, timeout, duration_tolerance
-        )
-        if found:
-            return found
-    except Exception as exc:
-        errors.append({"source": "youtube", "error": str(exc)})
+
+    description_item = (public_descriptions or {}).get(show, {}).get(title)
+    if description_item is not None:
+        attempted.append("public_mirrored_description")
+        try:
+            found = discover_public_description(
+                row, public_descriptions or {}, duration_tolerance
+            )
+            if found:
+                return found
+        except Exception as exc:
+            errors.append({"source": "public_description", "error": str(exc)})
+
+    youtube_item = (youtube or {}).get(show, {}).get(title)
+    if youtube_item is not None:
+        attempted.append("mapped_youtube_description")
+        try:
+            found = discover_youtube(
+                row, youtube, yt_dlp, timeout, duration_tolerance
+            )
+            if found:
+                return found
+        except Exception as exc:
+            errors.append({"source": "youtube", "error": str(exc)})
+
+    # A missing feed/map is not evidence that public notes do not exist.
+    # Reserve NO_PUBLIC_CHAPTERS_FOUND for episodes where at least one
+    # configured source was actually queried and all queried sources completed.
+    status = "NEEDS_REVIEW" if errors or not attempted else "NO_PUBLIC_CHAPTERS_FOUND"
     return {
-        "status": "NEEDS_REVIEW" if errors else "NO_PUBLIC_CHAPTERS_FOUND",
+        "status": status,
         "show": row.get("show", ""),
         "episode_title": row.get("episode_title", row.get("title", "")),
+        "attempted_sources": attempted,
+        "unconfigured_sources": [
+            source for source, configured in (
+                ("rss_show_notes", bool(feed_url)),
+                ("public_mirrored_description", description_item is not None),
+                ("mapped_youtube_description", youtube_item is not None),
+            ) if not configured
+        ],
         "errors": errors,
         "review_required": True,
         "sidecar_written": False,
