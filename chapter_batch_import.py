@@ -113,8 +113,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--title", required=True)
     parser.add_argument("--duration", required=True, type=float,
                         help="independently verified local audio duration in seconds")
-    parser.add_argument("--output", required=True, type=Path,
-                        help="Podcast-Notes/<safe-show>/<audio-stem>.ffmeta")
+    parser.add_argument("--output-root", required=True, type=Path,
+                        help="same M4B output root used by pod2m4b")
+    parser.add_argument("--audio", required=True, type=Path,
+                        help="exact source audio path; determines the matching sidecar filename")
     parser.add_argument("--duration-tolerance", type=float, default=90.0)
     parser.add_argument("--approve", action="store_true",
                         help="confirm this exact discovery result has been reviewed")
@@ -135,8 +137,9 @@ def main(argv: list[str] | None = None) -> int:
             result = matches[0]
         else:
             result = document
+        output = conversion_sidecar_path(args.output_root, args.show, args.audio)
         report = import_result(
-            result, args.show, args.title, args.duration, args.output,
+            result, args.show, args.title, args.duration, output,
             args.duration_tolerance, args.apply, args.approve,
         )
         print(json.dumps(report, ensure_ascii=False, indent=2))
