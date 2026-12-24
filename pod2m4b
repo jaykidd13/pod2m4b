@@ -1849,22 +1849,32 @@ def _pod2m4b_rss_match_preview_from_audit(report_path, show_limit=2,
 
 
 def _pod2m4b_reconcile_source_lifecycle(args):
-    """Reconcile only identity-verified M4Bs after a full-library scan.
+    """Never scan or prune orphan outputs as a side effect of conversion.
 
-    A normal full-library run applies cleanup. Dry-runs only preview it.
-    Targeted show/episode runs never prune unrelated outputs.
+    Orphan cleanup is a separate maintenance operation and is available only
+    through --prune-deleted-sources, with --confirm-prune required to delete.
     """
     if args.show or args.episode_source:
         print("ORPHAN_CLEANUP_MODE=SKIPPED_TARGETED_RUN")
-        return 0
-    apply = not args.dry_run
-    print(
-        "ORPHAN_CLEANUP_MODE=" +
-        ("APPLY_IDENTITY_VERIFIED" if apply else "PREVIEW_ONLY")
-    )
-    return orphan_cleanup.prune_deleted_sources(
-        args.source, args.output, apply=apply
-    )
+    else:
+        print("ORPHAN_CLEANUP_MODE=SKIPPED_AUTOMATIC_PRUNE")
+    return 0
+
+
+def _pod2m4b_list_show_items(show_dir):
+    """List a show folder, tolerating only a folder that vanished mid-scan.
+
+    Android's media provider can remove/move a show directory while a library
+    scan is running. A vanished directory contains no remaining candidates;
+    permission and other I/O failures still abort the scan.
+    """
+    try:
+        return list(Path(show_dir).iterdir())
+    except FileNotFoundError:
+        if not Path(show_dir).exists():
+            print(f"SKIP_VANISHED_SHOW_FOLDER: {show_dir}")
+            return []
+        raise
 
 
 def main():
@@ -1966,10 +1976,6 @@ def main():
             key=lambda folder: folder.name.casefold(),
         )
     try:
-        # A full-library run also reconciles outputs whose original downloads
-        # the user deliberately removed after listening. Only hash-verified
-        # identity records are eligible; dry-runs never delete anything.
-        _pod2m4b_reconcile_source_lifecycle(args)
         # Publication dates are not known until each downloaded episode is
         # probed and its metadata/date sources are resolved. Inspect every
         # candidate first; apply the global 100-episode cap only after sorting
@@ -1979,7 +1985,7 @@ def main():
             if args.show and sd.name != args.show:
                 continue
             try:
-                items = list(sd.iterdir())
+                items = _pod2m4b_list_show_items(sd)
             except OSError as exc:
                 print(f'FATAL_SHOW_SCAN_ERROR: {sd}: {exc}')
                 raise RuntimeError(
@@ -1999,6 +2005,8 @@ def main():
                         "cannot establish complete library-wide publication-date "
                         f"order; candidate stat failed: {item}"
                     ) from exc
+        # Automatic orphan cleanup is intentionally disabled for normal runs.
+        _pod2m4b_reconcile_source_lifecycle(args)
         ranked_candidates.sort(
             key=lambda row: (row[0].name.casefold(), row[1].name.casefold(),
                              str(row[1]).casefold())
