@@ -88,6 +88,22 @@ class SourceLifecycleIntegrationTests(unittest.TestCase):
             self.assertFalse(output.exists())
             self.assertFalse((outputs / "episode.source.json").exists())
 
+    def test_vanished_show_folder_is_skipped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            vanished = Path(directory) / "show-that-disappeared"
+            log = io.StringIO()
+            with redirect_stdout(log):
+                self.assertEqual(pod2m4b._pod2m4b_list_show_items(vanished), [])
+            self.assertIn("SKIP_VANISHED_SHOW_FOLDER:", log.getvalue())
+
+    def test_show_folder_permission_error_is_not_silently_skipped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            existing = Path(directory) / "unreadable"
+            existing.mkdir()
+            with patch.object(Path, "iterdir", side_effect=PermissionError("denied")):
+                with self.assertRaises(PermissionError):
+                    pod2m4b._pod2m4b_list_show_items(existing)
+
     def test_targeted_run_never_prunes_unrelated_outputs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

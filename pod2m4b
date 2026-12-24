@@ -1867,6 +1867,22 @@ def _pod2m4b_reconcile_source_lifecycle(args):
     )
 
 
+def _pod2m4b_list_show_items(show_dir):
+    """List a show folder, tolerating only a folder that vanished mid-scan.
+
+    Android's media provider can remove/move a show directory while a library
+    scan is running. A vanished directory contains no remaining candidates;
+    permission and other I/O failures still abort the scan.
+    """
+    try:
+        return list(Path(show_dir).iterdir())
+    except FileNotFoundError:
+        if not Path(show_dir).exists():
+            print(f"SKIP_VANISHED_SHOW_FOLDER: {show_dir}")
+            return []
+        raise
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--dry-run',action='store_true')
@@ -1966,9 +1982,8 @@ def main():
             key=lambda folder: folder.name.casefold(),
         )
     try:
-        # A full-library run also reconciles outputs whose original downloads
-        # the user deliberately removed after listening. Only hash-verified
-        # identity records are eligible; dry-runs never delete anything.
+        # Preserve the established full-library orphan cleanup behavior.
+        # Targeted runs skip cleanup; dry-runs preview without deleting.
         _pod2m4b_reconcile_source_lifecycle(args)
         # Publication dates are not known until each downloaded episode is
         # probed and its metadata/date sources are resolved. Inspect every
@@ -1979,7 +1994,7 @@ def main():
             if args.show and sd.name != args.show:
                 continue
             try:
-                items = list(sd.iterdir())
+                items = _pod2m4b_list_show_items(sd)
             except OSError as exc:
                 print(f'FATAL_SHOW_SCAN_ERROR: {sd}: {exc}')
                 raise RuntimeError(
