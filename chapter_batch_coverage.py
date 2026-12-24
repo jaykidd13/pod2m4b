@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only batch chapter coverage scanner for a pod2m4b audit JSON.
-
-The scanner treats each source audio file as its own episode timeline. It can
-optionally inventory existing M4B outputs with ffprobe, but never changes
-source audio, M4Bs, sidecars, or the audit report.
-"""
+"""Read-only batch chapter coverage inventory for a pod2m4b audit JSON."""
 from __future__ import annotations
 
 import argparse
@@ -34,6 +29,12 @@ def load_audit(path: Path) -> list[dict]:
                 or not math.isfinite(float(duration)) or float(duration) <= 0):
             if row.get("status") != "INVALID_SOURCE":
                 raise ValueError(f"audit episode {index} has invalid duration_seconds")
+        markers = row.get("chapter_timestamps", 0)
+        if not isinstance(markers, int) or isinstance(markers, bool) or markers < 0:
+            raise ValueError(f"audit episode {index} has invalid chapter_timestamps")
+        chapters = row.get("source_chapters", [])
+        if not isinstance(chapters, list):
+            raise ValueError(f"audit episode {index} has invalid source_chapters")
     return rows
 
 
@@ -52,10 +53,8 @@ def probe_m4b(path: Path, ffprobe: str = "ffprobe", timeout: int = 20) -> dict:
     except (TypeError, ValueError):
         duration = 0.0
     return {
-        "path": str(path),
-        "title": str(title).strip(),
-        "show": str(album).strip(),
-        "duration_seconds": duration,
+        "path": str(path), "title": str(title).strip(),
+        "show": str(album).strip(), "duration_seconds": duration,
         "chapter_count": len(data.get("chapters") or []),
     }
 
@@ -96,7 +95,9 @@ def match_existing_m4b(episode: dict, outputs: list[dict], tolerance: float) -> 
 
 def classify(episode: dict, outputs: list[dict], tolerance: float) -> dict:
     matched, match_method = match_existing_m4b(episode, outputs, tolerance)
-    source_count = int(episode.get("chapter_timestamps") or 0)
+    note_count = episode.get("chapter_timestamps", 0)
+    source_chapters = episode.get("source_chapters") or []
+    embedded_count = len(source_chapters)
     audit_status = str(episode.get("status") or "UNKNOWN")
     if matched and matched.get("chapter_count", 0) > 1:
         status = "ALREADY_CHAPTERED"
@@ -104,29 +105,28 @@ def classify(episode: dict, outputs: list[dict], tolerance: float) -> dict:
         status = "NEEDS_REVIEW"
     elif audit_status == "INVALID_SOURCE":
         status = "FAILED_OR_BLOCKED"
-    elif audit_status == "NEEDS_REVIEW" and (source_count or episode.get("issues")):
+    elif audit_status == "NEEDS_REVIEW" and (note_count or episode.get("issues")):
         status = "NEEDS_REVIEW"
-    elif source_count >= 2 and audit_status == "READY":
+    elif embedded_count > 1:
         status = "SOURCE_CHAPTERS_AVAILABLE"
-    elif source_count == 1:
+    elif note_count >= 2 and audit_status == "READY":
+        status = "SOURCE_CHAPTERS_AVAILABLE"
+    elif note_count == 1:
         status = "NEEDS_REVIEW"
     else:
-        # An audit review flag with no source chapters must still be searched;
-        # audit_status is kept on the row and results still require review.
         status = "NEEDS_PUBLIC_DISCOVERY"
     return {
-        "show": episode["show"],
-        "episode_title": episode["title"],
+        "show": episode["show"], "episode_title": episode["title"],
         "source": episode.get("source", ""),
         "duration_seconds": episode.get("duration_seconds"),
         "publication_date": episode.get("date", ""),
         "publication_date_source": episode.get("date_source", ""),
         "audit_status": audit_status,
-        "source_chapter_timestamps": source_count,
-        "existing_m4b": matched,
-        "output_match_method": match_method,
-        "status": status,
-        "issues": list(episode.get("issues") or []),
+        "source_chapter_count": embedded_count,
+        "source_chapter_titles": [item.get("title", "") for item in source_chapters],
+        "note_timestamp_count": note_count,
+        "existing_m4b": matched, "output_match_method": match_method,
+        "status": status, "issues": list(episode.get("issues") or []),
     }
 
 
@@ -135,6 +135,8 @@ def build_report(audit_path: Path, output_dir: Path | None = None,
                  duration_tolerance: float = 5.0) -> dict:
     if not math.isfinite(duration_tolerance) or duration_tolerance < 0:
         raise ValueError("duration tolerance must be finite and non-negative")
+    if timeout < 1:
+        raise ValueError("timeout must be at least 1 second")
     episodes = load_audit(audit_path)
     outputs, probe_errors = inventory_m4b(output_dir, ffprobe, timeout)
     results = [classify(row, outputs, duration_tolerance) for row in episodes]
@@ -144,18 +146,12 @@ def build_report(audit_path: Path, output_dir: Path | None = None,
     )
     counts = {status: sum(row["status"] == status for row in results) for status in statuses}
     return {
-        "report_version": 1,
-        "read_only": True,
-        "media_modified": False,
-        "sidecars_written": False,
-        "audit_source": str(audit_path),
+        "report_version": 2, "read_only": True, "media_modified": False,
+        "sidecars_written": False, "audit_source": str(audit_path),
         "m4b_output_dir": str(output_dir) if output_dir else None,
-        "episodes_scanned": len(results),
-        "m4b_files_inspected": len(outputs),
-        "m4b_probe_errors": probe_errors,
-        "duration_tolerance_seconds": duration_tolerance,
-        "counts": counts,
-        "episodes": results,
+        "episodes_scanned": len(results), "m4b_files_inspected": len(outputs),
+        "m4b_probe_errors": probe_errors, "duration_tolerance_seconds": duration_tolerance,
+        "counts": counts, "episodes": results,
         "next_step": (
             "Run public-source discovery only for NEEDS_PUBLIC_DISCOVERY rows; "
             "review ambiguous or invalid rows before any sidecar creation."
@@ -173,10 +169,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--duration-tolerance", type=float, default=5.0)
     args = parser.parse_args(argv)
     try:
-        report = build_report(
-            args.audit_json, args.output_dir, args.ffprobe,
-            args.timeout, args.duration_tolerance,
-        )
+        report = build_report(args.audit_json, args.output_dir, args.ffprobe,
+                              args.timeout, args.duration_tolerance)
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 1 if report["counts"]["FAILED_OR_BLOCKED"] or report["m4b_probe_errors"] else 0
     except Exception as exc:
