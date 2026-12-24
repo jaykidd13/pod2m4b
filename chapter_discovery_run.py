@@ -203,12 +203,21 @@ def channel_title(feed_url: str, timeout: int) -> str:
 
 
 def select_feeds(shows: list[str], explicit: dict[str, str], candidates: dict,
-                 accepted: set[str], timeout: int) -> tuple[dict, list]:
+                 accepted: set[str], timeout: int, cached: dict | None = None) -> tuple[dict, list]:
     by_show = {}
     for item in candidates.get("shows", []):
         by_show[item.get("show")] = list(item.get("candidates", []))
     feeds, log = {}, []
+    cached = cached or {}
     for show in shows:
+        # A prior successful chapter-cache record proves this feed matched an
+        # exact episode title and publication date. Reuse the mapping, while
+        # discover_rss still verifies each newly processed episode.
+        if show in cached and show not in explicit:
+            feeds[show] = cached[show]
+            log.append({"show": show, "url": cached[show],
+                        "status": "CACHED_VERIFIED_MAPPING"})
+            continue
         candidate_items = by_show.get(show, [])
         # Apple already supplies the catalog title. Prefer those exact-title
         # candidates before opening feed URLs; if none are exact, retain the
@@ -265,10 +274,23 @@ def run(coverage: Path, explicit: dict, candidates: dict, accepted: set[str],
     selected_queue = queue[:limit]
     shows = sorted({r["show"] for r in selected_queue})
     previous = discovery.discover_rss
+    cached_feeds: dict[str, str] = {}
+    for result in discovery.load_cache(cache).values():
+        source = result.get("source") or {}
+        show = str(result.get("show") or "").strip()
+        url = str(source.get("url") or "").strip()
+        source_type = str(source.get("type") or "")
+        if (show in shows and url.startswith(("http://", "https://"))
+                and source_type.startswith("RSS")):
+            if show in cached_feeds and cached_feeds[show] != url:
+                cached_feeds.pop(show, None)
+            else:
+                cached_feeds[show] = url
     with fetch_cache():
         try:
             discovery.discover_rss = discover_rss
-            feeds, log = select_feeds(shows, explicit, candidates, accepted, timeout)
+            feeds, log = select_feeds(shows, explicit, candidates, accepted, timeout,
+                                      cached_feeds)
             report = discovery.build_report(
                 coverage, feeds, {}, cache, save_cache, False, limit, "yt-dlp", timeout, 90.0
             )
