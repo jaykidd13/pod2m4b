@@ -175,7 +175,7 @@ import json, pathlib, sys
 report=json.loads(pathlib.Path(sys.argv[1]).read_text())
 expected={
  "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril":sys.argv[3],
- "Nate Bargatze w/ Mark Normand & Sam Morril":sys.argv[4],
+ "Nate Bargatze w/ Mark Normand & Sam Morril - We Might Be Drunk Podcast":sys.argv[4],
 }
 rows={row["episode_title"]:row for row in report["episodes"]}
 if set(rows) != set(expected):
@@ -186,7 +186,7 @@ for title, path in expected.items():
         raise SystemExit(f"BLOCKED: unexpected existing-M4B identity for {title}: {match}")
 if rows["Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril"]["status"] != "NEEDS_REVIEW":
     raise SystemExit("BLOCKED: Sam's conservative coverage classification changed unexpectedly")
-if rows["Nate Bargatze w/ Mark Normand & Sam Morril"]["status"] != "ALREADY_CHAPTERED":
+if rows["Nate Bargatze w/ Mark Normand & Sam Morril - We Might Be Drunk Podcast"]["status"] != "ALREADY_CHAPTERED":
     raise SystemExit("BLOCKED: Nate's existing chapter classification changed unexpectedly")
 rows["Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril"]["status"]="NEEDS_PUBLIC_DISCOVERY"
 pathlib.Path(sys.argv[2]).write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
@@ -243,7 +243,7 @@ coverage=json.loads(pathlib.Path(coverage_path).read_text())
 discovery=json.loads(pathlib.Path(discovery_path).read_text())
 by_title={row["episode_title"]:row for row in coverage["episodes"]}
 sam=by_title.get("Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril")
-nate=by_title.get("Nate Bargatze w/ Mark Normand & Sam Morril")
+nate=by_title.get("Nate Bargatze w/ Mark Normand & Sam Morril - We Might Be Drunk Podcast")
 if not sam or not nate: raise SystemExit("BLOCKED: expected Sam/Nate coverage rows missing")
 if sam["status"] != "NEEDS_REVIEW": raise SystemExit(f"BLOCKED: Sam scanner coverage={sam['status']}")
 if nate["status"] != "ALREADY_CHAPTERED": raise SystemExit(f"BLOCKED: Nate coverage={nate['status']}")
