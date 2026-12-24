@@ -1824,8 +1824,26 @@ class RssDiscoveryTests(unittest.TestCase):
                     "https://example.test/feed.xml", ["Exact Episode"],
                     max_bytes=128, chunk_size=64)
 
+    def test_rss_feed_discovery_covers_more_than_fifty_shows_and_preserves_order(self):
+        names = [f"Show {index:02d}" for index in range(65)]
+        payload = json.dumps({"results": []}).encode("utf-8")
+
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_args): return False
+            def read(self, _limit): return payload
+
+        with patch.object(pod2m4b.urllib.request, "urlopen",
+                          side_effect=lambda *_args, **_kwargs: Response()) as opened:
+            result = pod2m4b._pod2m4b_discover_rss_feeds(names, limit=100)
+
+        self.assertEqual(opened.call_count, 65)
+        self.assertEqual([item["show"] for item in result["shows"]], names)
+        self.assertTrue(all(item["status"] == "NO_CANDIDATES"
+                            for item in result["shows"]))
+
     def test_discovery_rejects_invalid_limit(self):
-        with self.assertRaisesRegex(RuntimeError, "between 1 and 50"):
+        with self.assertRaisesRegex(RuntimeError, "between 1 and 200"):
             pod2m4b._pod2m4b_discover_rss_feeds(["Show"], limit=0)
 
 
