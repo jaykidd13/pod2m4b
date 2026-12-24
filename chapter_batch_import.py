@@ -18,8 +18,8 @@ import public_chapter_import
 
 def safe_show_stem(value: str, max_bytes: int = 220) -> str:
     """Match pod2m4b's portable, UTF-8 byte-limited show-folder naming."""
-    text = re.sub(r'[<>:"/\\\\|?*\\x00-\\x1f]', "_", str(value))
-    text = re.sub(r"\\s+", " ", text).strip(" .")
+    text = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(value))
+    text = re.sub(r"\s+", " ", text).strip(" .")
     encoded = text.encode("utf-8")
     if len(encoded) > max_bytes:
         text = encoded[:max_bytes].decode("utf-8", errors="ignore").rstrip(" .")
