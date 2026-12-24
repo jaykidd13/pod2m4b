@@ -1609,7 +1609,7 @@ class DownloadOrderTests(unittest.TestCase):
                 [("Alpha", "same-a.mp3"), ("Zulu", "same-b.mp3")],
             )
 
-    def test_publication_cap_selects_top_100_after_date_sort(self):
+    def test_publication_cap_defaults_to_six_and_supports_explicit_override(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             queue = []
@@ -1622,10 +1622,26 @@ class DownloadOrderTests(unittest.TestCase):
                                          dt.timedelta(days=index)).isoformat(),
                 })
             selected, deferred = pod2m4b._pod2m4b_select_publication_queue(queue)
-            self.assertEqual(len(selected), 100)
-            self.assertEqual(len(deferred), 5)
+            self.assertEqual(len(selected), 6)
+            self.assertEqual(len(deferred), 99)
             self.assertEqual(selected[0]["publication_date"], "2026-04-15")
+            self.assertEqual(selected[-1]["publication_date"], "2026-04-10")
+            self.assertEqual(deferred[0]["publication_date"], "2026-04-09")
             self.assertEqual(deferred[-1]["publication_date"], "2026-01-01")
+
+            selected_override, deferred_override = (
+                pod2m4b._pod2m4b_select_publication_queue(queue, limit=100)
+            )
+            self.assertEqual(len(selected_override), 100)
+            self.assertEqual(len(deferred_override), 5)
+            self.assertEqual(selected_override[0]["publication_date"], "2026-04-15")
+            self.assertEqual(deferred_override[-1]["publication_date"], "2026-01-01")
+
+    def test_main_rejects_nonpositive_episode_limit_before_scanning(self):
+        with patch.object(sys, "argv", ["pod2m4b", "--limit", "0"]):
+            with self.assertRaises(SystemExit) as raised:
+                pod2m4b.main()
+        self.assertEqual(raised.exception.code, 2)
 
     def test_publication_queue_rejects_missing_or_partial_dates(self):
         path = Path("/podcasts/show/episode.mp3")
