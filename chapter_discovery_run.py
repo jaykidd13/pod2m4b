@@ -176,13 +176,9 @@ def discover_rss(row: dict, feed_url: str, timeout: int) -> dict | None:
 
 
 def show_key(name: object) -> str:
-    text = str(name or "").casefold().replace("'", "").replace("\u2019", "")
-    words = re.sub(r"[^a-z0-9]+", " ", text).split()
-    if words[:1] == ["the"]:
-        words = words[1:]
-    if words[-1:] == ["podcast"]:
-        words = words[:-1]
-    return "".join(words)
+    """Share the same canonicalization used for Apple catalog matching."""
+    from rss_show_matching import normalize_show_name
+    return normalize_show_name(name)
 
 
 def channel_title(feed_url: str, timeout: int) -> str:
