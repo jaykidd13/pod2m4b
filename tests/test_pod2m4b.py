@@ -61,7 +61,7 @@ class SourceLifecycleIntegrationTests(unittest.TestCase):
             pod2m4b._pod2m4b_reconcile_source_lifecycle(args)
             self.assertTrue(output.exists())
 
-    def test_full_conversion_run_prunes_only_identity_verified_orphans(self):
+    def test_normal_conversion_run_skips_orphan_cleanup_entirely(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             sources = root / "sources"
@@ -84,9 +84,29 @@ class SourceLifecycleIntegrationTests(unittest.TestCase):
                 show=None, episode_source=None, dry_run=False,
                 source=sources, output=outputs,
             )
-            pod2m4b._pod2m4b_reconcile_source_lifecycle(args)
-            self.assertFalse(output.exists())
-            self.assertFalse((outputs / "episode.source.json").exists())
+            log = io.StringIO()
+            with redirect_stdout(log):
+                pod2m4b._pod2m4b_reconcile_source_lifecycle(args)
+            self.assertTrue(output.exists())
+            self.assertTrue((outputs / "episode.source.json").exists())
+            self.assertIn("ORPHAN_CLEANUP_MODE=SKIPPED_AUTOMATIC_PRUNE", log.getvalue())
+            self.assertNotIn("WOULD_DELETE_M4B:", log.getvalue())
+
+    def test_vanished_show_folder_is_skipped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            vanished = Path(directory) / "show-that-disappeared"
+            log = io.StringIO()
+            with redirect_stdout(log):
+                self.assertEqual(pod2m4b._pod2m4b_list_show_items(vanished), [])
+            self.assertIn("SKIP_VANISHED_SHOW_FOLDER:", log.getvalue())
+
+    def test_show_folder_permission_error_is_not_silently_skipped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            existing = Path(directory) / "unreadable"
+            existing.mkdir()
+            with patch.object(Path, "iterdir", side_effect=PermissionError("denied")):
+                with self.assertRaises(PermissionError):
+                    pod2m4b._pod2m4b_list_show_items(existing)
 
     def test_targeted_run_never_prunes_unrelated_outputs(self):
         with tempfile.TemporaryDirectory() as directory:
