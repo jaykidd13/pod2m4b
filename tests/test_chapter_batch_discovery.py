@@ -150,7 +150,8 @@ class BatchDiscoveryTests(unittest.TestCase):
     def test_automatic_youtube_search_runs_without_curated_map(self):
         episode = row("Episode")
         found = self.found("YouTube description chapters (automatic public search)")
-        with patch.object(discovery.official_episode_page_discovery, "discover", return_value=None), \
+        with patch.object(discovery.shutil, "which", return_value="/usr/bin/yt-dlp"), \
+             patch.object(discovery.official_episode_page_discovery, "discover", return_value=None), \
              patch.object(discovery.youtube_episode_search, "discover", return_value=found) as search:
             result = discovery.discover_one(
                 episode, "", {}, "yt-dlp", 10, 90,
