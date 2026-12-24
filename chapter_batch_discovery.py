@@ -20,6 +20,7 @@ from pathlib import Path
 import rss_chapter_preview
 import youtube_chapter_discovery
 import official_episode_page_discovery
+import youtube_episode_search
 
 
 def identity(value: object) -> str:
@@ -351,6 +352,19 @@ def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
                 return found
         except Exception as exc:
             errors.append({"source": "youtube", "error": str(exc)})
+
+    # Free automatic search is bounded to eight YouTube results. Full metadata
+    # is fetched only for exact episode-title candidates, then independently
+    # checked by video ID, title, chapter order, and local-audio duration.
+    attempted.append("automatic_youtube_search")
+    try:
+        found = youtube_episode_search.discover(
+            row, yt_dlp, timeout, duration_tolerance
+        )
+        if found:
+            return found
+    except Exception as exc:
+        errors.append({"source": "automatic_youtube_search", "error": str(exc)})
 
     # A missing feed/map is not evidence that public notes do not exist.
     # Reserve NO_PUBLIC_CHAPTERS_FOUND for episodes where at least one
