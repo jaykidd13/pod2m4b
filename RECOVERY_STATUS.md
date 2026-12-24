@@ -16,6 +16,7 @@ Updated: 2026-12-24
 - Android/Termux installation of the merged main commit.
 - End-to-end conversion on the device with embedded timestamped description and companion TXT.
 - Recovery and corrected separate audiobook for The Ringer Fantasy Football Show episode "Devito Outduels Mahomes…", expected source filename GLT1243407156_881943.mp3. Filename/title identity, original publisher notes, seven timestamp/title pairs, duration, output decode, and before/after inventory all require device evidence.
+- Public publisher/independent listing found a likely matching December 23 episode with seven timestamp pairs: 00:00 Intro; 02:00 MNF Recap; 08:52 Most Underrated Players of the Week; 32:22 Power Ranking the Best and Worst Waddle Model Players; 1:20:11 Fantasy Court; 1:23:58 Stupid Court; 2:01:37 Thank you, Lorne! Approximate runtime 2:05. This is a candidate only until the device source metadata and publication date confirm it is the exact target.
 - Existing audiobook inventory discrepancy: 93 chapters/eight M4Bs versus 84 chapters/seven named shows remains unreconciled.
 - Genuine 15/45/90-minute conversion benchmark remains outstanding; previous attempt was invalid due to lock ownership.
 - No GitHub release is currently published.
