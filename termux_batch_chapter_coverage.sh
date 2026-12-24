@@ -29,16 +29,19 @@ finish() {
     echo "SOURCE_AUDIO_DELETED=NO"
     echo "EXISTING_M4B_OVERWRITTEN=NO"
     echo "COMMAND_EXIT_CODE=$RC"
-    echo "CLIPBOARD_STATUS=$CLIPBOARD_STATUS"
     echo "SUMMARY=$SUMMARY"
     echo "AUDIT=$AUDIT"
     echo "REPORT=$REPORT"
     echo "LOG=$LOG"
   } >> "$SUMMARY"
-  cat "$SUMMARY"
   if command -v termux-clipboard-set >/dev/null 2>&1; then
     if termux-clipboard-set < "$SUMMARY"; then CLIPBOARD_STATUS=COPIED; else CLIPBOARD_STATUS=FAILED; fi
   fi
+  echo "CLIPBOARD_STATUS=$CLIPBOARD_STATUS" >> "$SUMMARY"
+  if [ "$CLIPBOARD_STATUS" = COPIED ]; then
+    termux-clipboard-set < "$SUMMARY" || CLIPBOARD_STATUS=FAILED
+  fi
+  cat "$SUMMARY"
   echo "COMMAND_EXIT_CODE=$RC"
   echo "CLIPBOARD_STATUS=$CLIPBOARD_STATUS"
   echo "SUMMARY=$SUMMARY"
