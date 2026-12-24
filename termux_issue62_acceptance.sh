@@ -21,6 +21,8 @@ NATE_M4B="$OUT/$SHOW/2026-12-21 - We Might Be Drunk - Nate Bargatze w_ Mark Norm
 FEED="https://feeds.megaphone.fm/YMH1251936023"
 RC=0
 AUDIT_RC=0
+PHASE="startup"
+FAILURE_REASON=""
 PYTHON="$(command -v python 2>/dev/null)"
 POD2M4B="$(command -v pod2m4b 2>/dev/null)"
 mkdir -p "$REPORT" "$CACHE" || exit 1
@@ -37,12 +39,16 @@ finish() {
     echo "SOURCE_DIR=$SRC"
     echo "OUTPUT_DIR=$OUT/$SHOW"
     echo "COMMAND_EXIT_CODE=$RC"
+    echo "LAST_PHASE=$PHASE"
+    echo "FAILURE_REASON=${FAILURE_REASON:-NONE}"
     echo "MEDIA_MODIFIED=NO"
     echo "SIDECARS_WRITTEN=NO"
     echo "CACHE_WRITTEN=NO"
     echo "INSTALLED_RELEASE_MODIFIED=NO"
   } >> "$SUMMARY"
   cat "$SUMMARY"
+  echo "=== DIAGNOSTIC LOG TAIL (last 45 lines) ==="
+  tail -45 "$LOG"
   CLIPBOARD_STATUS=UNAVAILABLE
   if command -v termux-clipboard-set >/dev/null 2>&1; then
     termux-clipboard-set < "$SUMMARY"
@@ -53,8 +59,10 @@ finish() {
   echo "CLIPBOARD_STATUS=$CLIPBOARD_STATUS"
   exit "$RC"
 }
-fail() { echo "BLOCKED: $1"; RC=1; finish; }
+fail() { FAILURE_REASON="$1"; echo "BLOCKED: $FAILURE_REASON"; RC=1; finish; }
 
+PHASE="preflight"
+echo "PHASE=$PHASE"
 echo "ISSUE62_DEVICE_ACCEPTANCE_START=$STAMP"
 [ -n "$PYTHON" ] || fail "Python is unavailable."
 [ -n "$POD2M4B" ] || fail "Installed pod2m4b launcher is unavailable."
@@ -74,6 +82,8 @@ echo "INSTALLED_LAUNCHER=$POD2M4B"
 echo "MODE=READ_ONLY"
 echo "CLONE_BRANCH=$BRANCH"
 # Fingerprint the four known device files before any audit or scanner runs.
+PHASE="fingerprint_media"
+echo "PHASE=$PHASE"
 "$PYTHON" - "$SRC/$SHOW/$SAM_FILE" "$SRC/$SHOW/$NATE_FILE" "$SAM_M4B" "$NATE_M4B" "$REPORT/fingerprints_before.json" <<'PY'
 import hashlib, json, pathlib, sys
 paths=sys.argv[1:-1]
@@ -87,19 +97,25 @@ pathlib.Path(sys.argv[-1]).write_text(json.dumps(result,indent=2),encoding="utf-
 print("PRE_RUN_MEDIA_FINGERPRINTS=4")
 PY
 [ "$?" -eq 0 ] || fail "Could not fingerprint the four source/output files."
+PHASE="clone_isolated_pr_branch"
+echo "PHASE=$PHASE"
 git clone --quiet --depth 1 --branch "$BRANCH" "$REPO" "$WORK"
 [ "$?" -eq 0 ] || fail "Could not fetch isolated PR branch."
 for file in chapter_batch_coverage.py chapter_batch_discovery.py rss_chapter_preview.py youtube_chapter_discovery.py; do
   [ -s "$WORK/$file" ] || fail "Isolated checkout is missing $file"
 done
 
-# The installed release performs the real-device audit. Its JSON is written
+# The installed release performs the real-device audit.
+PHASE="installed_read_only_audit"
+echo "PHASE=$PHASE" Its JSON is written
 # only into the private report directory; all source and output media are read-only.
 "$POD2M4B" --audit-json --source "$SRC" --output "$OUT" > "$REPORT/device_audit.json"
 AUDIT_RC=$?
 [ -s "$REPORT/device_audit.json" ] || fail "Installed audit did not produce JSON."
 
-# Select exactly the two previously verified local source files. Require exact
+# Select exactly the two previously verified local source files.
+PHASE="select_exact_audit_rows"
+echo "PHASE=$PHASE" Require exact
 # show/title identity; no fuzzy matching or substitute episode is accepted.
 "$PYTHON" - "$REPORT/device_audit.json" "$REPORT/audit_subset.json" "$SRC/$SHOW/$SAM_FILE" "$SRC/$SHOW/$NATE_FILE" "$SHOW" "$SAM_TITLE" "$NATE_TITLE" <<'PY'
 import json, pathlib, sys
@@ -142,11 +158,15 @@ for row in selected.values():
 PY
 [ "$?" -eq 0 ] || fail "Could not isolate exact Sam and Nate audit rows."
 
+PHASE="coverage_scan"
+echo "PHASE=$PHASE"
 "$PYTHON" "$WORK/chapter_batch_coverage.py" "$REPORT/audit_subset.json" \
   --output-dir "$OUT/$SHOW" > "$REPORT/coverage.json"
 [ "$?" -eq 0 ] || fail "Coverage scanner failed; see coverage.json and run.log."
 
-# Confirm exact M4B matches. Sam's single existing chapter is deliberately
+# Confirm exact M4B matches.
+PHASE="verify_existing_m4b_identity"
+echo "PHASE=$PHASE" Sam's single existing chapter is deliberately
 # classified NEEDS_REVIEW by the conservative scanner; for this explicitly
 # curated, read-only discovery test, promote only that exact Sam row in a
 # separate report copy. Nate remains ALREADY_CHAPTERED and is never queued.
@@ -177,7 +197,9 @@ print("SCANNER_NATE_STATUS=ALREADY_CHAPTERED")
 PY
 [ "$?" -eq 0 ] || fail "Coverage scanner did not identify the exact existing M4Bs."
 
-# Explicit curated description fallback; RSS is tried first. No cache flags are
+# Explicit curated description fallback; RSS is tried first.
+PHASE="prepare_curated_description"
+echo "PHASE=$PHASE" No cache flags are
 # passed, so this discovery run cannot write a cache, sidecar, or media file.
 "$PYTHON" - "$REPORT/description_map.json" "$SHOW" "$SAM_TITLE" <<'PY'
 import json, pathlib, sys
@@ -204,12 +226,16 @@ pathlib.Path(path).write_text(json.dumps(data,ensure_ascii=False,indent=2),encod
 PY
 [ "$?" -eq 0 ] || fail "Could not create the curated description input."
 
+PHASE="public_chapter_discovery"
+echo "PHASE=$PHASE"
 "$PYTHON" "$WORK/chapter_batch_discovery.py" "$REPORT/discovery_input.json" \
   --feed "$SHOW=$FEED" --description-map "$REPORT/description_map.json" \
   --timeout 45 --duration-tolerance 90 > "$REPORT/discovery.json"
 [ "$?" -eq 0 ] || fail "Public discovery failed; see discovery.json and run.log."
 
 # Compare exact classifications, chapter offsets, and media fingerprints.
+PHASE="final_assertions_and_fingerprint_check"
+echo "PHASE=$PHASE"
 "$PYTHON" - "$REPORT/coverage.json" "$REPORT/discovery.json" "$REPORT/fingerprints_before.json" "$REPORT/fingerprints_after.json" "$REPORT/summary.txt" <<'PY'
 import hashlib, json, pathlib, sys
 coverage_path, discovery_path, before_path, after_path, summary_path = sys.argv[1:]
@@ -265,6 +291,8 @@ print("\n".join(lines))
 PY
 [ "$?" -eq 0 ] || fail "Device acceptance assertions failed; inspect reports."
 
+PHASE="complete"
+echo "PHASE=$PHASE"
 echo "DEVICE_ACCEPTANCE=PASS"
 echo "AUDIT_JSON=$REPORT/device_audit.json"
 echo "COVERAGE_JSON=$REPORT/coverage.json"
