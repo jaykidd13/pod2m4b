@@ -104,7 +104,7 @@ def classify(episode: dict, outputs: list[dict], tolerance: float) -> dict:
         status = "NEEDS_REVIEW"
     elif audit_status == "INVALID_SOURCE":
         status = "FAILED_OR_BLOCKED"
-    elif audit_status == "NEEDS_REVIEW" and source_count:
+    elif audit_status == "NEEDS_REVIEW" and (source_count or episode.get("issues")):
         status = "NEEDS_REVIEW"
     elif source_count >= 2 and audit_status == "READY":
         status = "SOURCE_CHAPTERS_AVAILABLE"
