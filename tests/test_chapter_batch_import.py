@@ -71,6 +71,7 @@ class ChapterBatchImportTests(unittest.TestCase):
     def test_never_overwrites_existing_sidecar(self):
         with tempfile.TemporaryDirectory() as temp:
             output = bridge.conversion_sidecar_path(Path(temp), "We Might Be Drunk", Path("/podcast/episode.mp3"))
+            output.parent.mkdir(parents=True, exist_ok=True)
             output.write_text("keep this", encoding="utf-8")
             with self.assertRaisesRegex(FileExistsError, "refusing to overwrite"):
                 bridge.import_result(
