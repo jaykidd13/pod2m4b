@@ -206,10 +206,21 @@ def select_feeds(shows: list[str], explicit: dict[str, str], candidates: dict,
                  accepted: set[str], timeout: int) -> tuple[dict, list]:
     by_show = {}
     for item in candidates.get("shows", []):
-        by_show[item.get("show")] = [c.get("feed_url") for c in item.get("candidates", [])]
+        by_show[item.get("show")] = list(item.get("candidates", []))
     feeds, log = {}, []
     for show in shows:
-        urls = [explicit[show]] if show in explicit else by_show.get(show, [])
+        candidate_items = by_show.get(show, [])
+        # Apple already supplies the catalog title. Prefer those exact-title
+        # candidates before opening feed URLs; if none are exact, retain the
+        # full candidate set and let the feed's own channel title decide.
+        exact_catalog = [
+            item for item in candidate_items
+            if show_key(item.get("podcast_title", "")) == show_key(show)
+        ]
+        if exact_catalog:
+            candidate_items = exact_catalog
+        candidate_urls = [item.get("feed_url") for item in candidate_items]
+        urls = [explicit[show]] if show in explicit else candidate_urls
         urls = list(dict.fromkeys(url for url in urls if url))
         if not urls:
             log.append({"show": show, "status": "NO_FEED_SUPPLIED"})
