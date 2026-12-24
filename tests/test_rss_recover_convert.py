@@ -205,7 +205,7 @@ class BatchRecoveryTests(unittest.TestCase):
             self.assertIn("Introductory show notes", note_text)
             self.assertIn("Thanks for listening.", note_text)
             self.assertIn("00:01 First topic", note_text)
-            self.assertNotIn("Second topic", note_text)
+            self.assertIn("00:03 Second topic", note_text)
 
 
 if __name__ == "__main__":
