@@ -59,3 +59,12 @@ Updated: 2026-12-24
 
 ## Next milestone
 Complete the device-side fast regression gate and Issue #62 acceptance, then deliver the six-episode default as a focused, tested change against current main. Do not start performance benchmarking until the active-lock check and benchmark exit-code/output-detection fixes are verified.
+
+
+## Read-only batch chapter coverage milestone
+
+- Adds validated embedded source chapter starts/titles to the existing read-only audit JSON.
+- Keeps embedded source chapters separate from timestamped notes.
+- Adds a read-only Termux runner to classify existing M4Bs, embedded source chapters, note timestamps, public-discovery candidates, review rows, and blocked sources.
+- CI validation is required before merge; device inventory remains pending.
+- Safety: no downloads, network discovery, sidecar creation, conversion, renaming, deletion, or media writes.
