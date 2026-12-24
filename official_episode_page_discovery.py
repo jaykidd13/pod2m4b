@@ -9,7 +9,8 @@ from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from urllib.parse import urlparse
 
-MAX_FEED = 8 * 1024 * 1024
+# Same bound as chapter_discovery_run: long-running shows exceed 8 MiB.
+MAX_FEED = 64 * 1024 * 1024
 MAX_PAGE = 2 * 1024 * 1024
 TS = re.compile(
     r"(?m)^[^\S\n]*(?P<t>(?:\d{1,2}:)?\d{1,2}:\d{2})"
