@@ -141,7 +141,7 @@ class BatchDiscoveryTests(unittest.TestCase):
         with patch.object(discovery, "discover_rss", return_value=None), \
              patch.object(discovery, "discover_youtube", return_value=youtube_result) as youtube:
             result = discovery.discover_one(
-                episode, "https://example.com/feed", {"Sample": {}},
+                episode, "https://example.com/feed", {"Sample": {"Episode": {}}},
                 "yt-dlp", 10, 90,
             )
         youtube.assert_called_once()

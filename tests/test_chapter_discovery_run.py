@@ -139,5 +139,46 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(before, state())
 
 
+    def test_no_configured_sources_is_not_reported_as_no_public_chapters(self):
+        row = {"show": "Sample", "episode_title": "Unknown", "duration_seconds": 600}
+        result = runner.discovery.discover_one(row, "", {}, "yt-dlp", 5, 90.0, {})
+        self.assertEqual(result["status"], "NEEDS_REVIEW")
+        self.assertEqual(result["attempted_sources"], [])
+        self.assertIn("rss_show_notes", result["unconfigured_sources"])
+
+    def test_no_chapters_is_reported_only_after_configured_sources_were_checked(self):
+        row = {"show": "Sample", "episode_title": "Unknown", "duration_seconds": 600}
+        with patch.object(runner.discovery, "discover_rss", return_value=None), \
+             patch.object(runner.discovery.official_episode_page_discovery, "discover",
+                          return_value=None):
+            result = runner.discovery.discover_one(
+                row, FEED, {}, "yt-dlp", 5, 90.0, {}
+            )
+        self.assertEqual(result["status"], "NO_PUBLIC_CHAPTERS_FOUND")
+        self.assertEqual(
+            result["attempted_sources"], ["rss_show_notes", "official_episode_page"]
+        )
+
+    def test_official_page_fetch_reuses_the_runner_feed_cache(self):
+        calls = []
+        payload = b"<rss><channel/></rss>"
+
+        def opener(request, *args, **kwargs):
+            calls.append(request.full_url)
+            return io.BytesIO(payload)
+
+        with patch("urllib.request.urlopen", opener):
+            with runner.fetch_cache():
+                first = runner.discovery.official_episode_page_discovery._get(
+                    FEED, 5, 1024
+                )
+                second = runner.discovery.official_episode_page_discovery._get(
+                    FEED, 5, 1024
+                )
+        self.assertEqual(first, payload)
+        self.assertEqual(second, payload)
+        self.assertEqual(calls, [FEED])
+
+
 if __name__ == "__main__":
     unittest.main()
