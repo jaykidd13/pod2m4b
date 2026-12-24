@@ -16,11 +16,27 @@ from pathlib import Path
 import public_chapter_import
 
 
-def safe_show_stem(value: str) -> str:
-    """Match pod2m4b's filesystem-safe show-folder naming."""
-    text = re.sub(r"[\\/:*?\"<>|]", "_", str(value)).strip(" .")
-    return text or "Unknown Show"
+def safe_show_stem(value: str, max_bytes: int = 220) -> str:
+    """Match pod2m4b's portable, UTF-8 byte-limited show-folder naming."""
+    text = re.sub(r'[<>:"/\\\\|?*\\x00-\\x1f]', "_", str(value))
+    text = re.sub(r"\\s+", " ", text).strip(" .")
+    encoded = text.encode("utf-8")
+    if len(encoded) > max_bytes:
+        text = encoded[:max_bytes].decode("utf-8", errors="ignore").rstrip(" .")
+    return text or "episode"
 
+
+def conversion_sidecar_path(output_root: Path, show: str, audio_path: Path) -> Path:
+    """Return the exact Podcast-Notes sidecar path read by pod2m4b conversion."""
+    audio_path = Path(audio_path)
+    if audio_path.suffix.lower() not in {
+        ".mp3", ".m4a", ".m4b", ".aac", ".ogg", ".opus", ".flac", ".wav", ".wma"
+    }:
+        raise ValueError("audio path must name a supported podcast audio file")
+    return (
+        Path(output_root) / "Podcast-Notes" / safe_show_stem(show)
+        / (audio_path.stem + ".ffmeta")
+    )
 
 def build_payload(result: dict, expected_show: str, expected_title: str) -> dict:
     if not isinstance(result, dict):
