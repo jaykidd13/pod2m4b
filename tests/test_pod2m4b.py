@@ -271,6 +271,30 @@ More descriptive context after the chapter list."""
 Description text""",
         )
 
+
+    def test_ringer_fantasy_episode_seven_publisher_timestamps_are_retained(self):
+        notes = """00:00 Intro
+2:00 MNF Recap: Patriots 23, Chiefs 20
+08:52 Most Underrated Players of the Week
+32:22 Power Ranking the Best and Worst Waddle Model Players
+01:20:11 Fantasy Court
+01:23:58 Stupid Court
+02:01:37 Thank you, Lorne!"""
+        chapters, description = pod2m4b._pod2m4b_split_timestamped_notes(
+            notes, 7722.553
+        )
+        self.assertEqual(chapters, [
+            (0, "Intro"),
+            (120000, "MNF Recap: Patriots 23, Chiefs 20"),
+            (532000, "Most Underrated Players of the Week"),
+            (1942000, "Power Ranking the Best and Worst Waddle Model Players"),
+            (4811000, "Fantasy Court"),
+            (5038000, "Stupid Court"),
+            (7297000, "Thank you, Lorne!"),
+        ])
+        self.assertEqual(description, notes)
+
+
 class RssNotesTests(unittest.TestCase):
     def test_fetches_notes_from_exact_rss_item(self):
         xml = b"""<rss><channel>
