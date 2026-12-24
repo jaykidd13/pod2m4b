@@ -274,7 +274,7 @@ def run(coverage: Path, explicit: dict, candidates: dict, accepted: set[str],
     selected_queue = queue[:limit]
     shows = sorted({r["show"] for r in selected_queue})
     previous = discovery.discover_rss
-    cached_feeds: dict[str, str] = {}
+    cached_url_sets: dict[str, set[str]] = {}
     for result in discovery.load_cache(cache).values():
         source = result.get("source") or {}
         show = str(result.get("show") or "").strip()
@@ -282,10 +282,12 @@ def run(coverage: Path, explicit: dict, candidates: dict, accepted: set[str],
         source_type = str(source.get("type") or "")
         if (show in shows and url.startswith(("http://", "https://"))
                 and source_type.startswith("RSS")):
-            if show in cached_feeds and cached_feeds[show] != url:
-                cached_feeds.pop(show, None)
-            else:
-                cached_feeds[show] = url
+            cached_url_sets.setdefault(show, set()).add(url)
+    # Reuse only an unambiguous previously successful feed mapping.
+    cached_feeds = {
+        show: next(iter(urls)) for show, urls in cached_url_sets.items()
+        if len(urls) == 1
+    }
     with fetch_cache():
         try:
             discovery.discover_rss = discover_rss
