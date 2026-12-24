@@ -1483,6 +1483,10 @@ class ReadOnlyAuditTests(unittest.TestCase):
             info = {
                 "format": {"duration": "60", "tags": {}},
                 "streams": [{"codec_type": "audio", "codec_name": "mp3", "sample_rate": "44100", "channels": 2, "tags": {}}],
+                "chapters": [
+                    {"start_time": "0.0", "tags": {"title": "Intro"}},
+                    {"start_time": "30.0", "tags": {"title": "Main segment"}},
+                ],
             }
             args = SimpleNamespace(source=root / "source", audit_json=True)
             log = io.StringIO()
@@ -1492,6 +1496,10 @@ class ReadOnlyAuditTests(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertEqual(report["counts"]["NO_SHOW_NOTES"], 1)
             self.assertEqual(report["episodes"][0]["status"], "NO_SHOW_NOTES")
+            self.assertEqual(report["episodes"][0]["source_chapters"], [
+                {"start_ms": 0, "title": "Intro"},
+                {"start_ms": 30000, "title": "Main segment"},
+            ])
             self.assertEqual(episode.read_bytes(), b"unchanged")
 
 
