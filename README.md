@@ -63,7 +63,7 @@ This runs the production converter against the downloaded Podcast Addict audio
 folder. **Downloaded files—not OPML subscriptions—define the queue.** The
 converter probes all downloaded episodes, resolves verified publication dates,
 and then selects **at most the 6 newest publication-dated episodes across the
-entire library**, not 100 per show. Episodes are processed globally by
+entire library**, not separately per show. Episodes are processed globally by
 publication date, newest first; filesystem download timestamps are retained as
 download provenance only and never determine priority. Episodes without a
 verified full publication date are held for review and are not assigned a
