@@ -478,11 +478,14 @@ automatic source lookup or sidecar-creation command.
 ## Cached, resumable public chapter discovery (preview only)
 
 After the read-only coverage scan, batch-discover missing chapters from
-explicitly mapped public sources. The coordinator tries a unique exact-title
-RSS show-notes match first, then an explicitly mapped public-description
-snapshot, then an official YouTube metadata lookup. It never guesses a feed
-or video URL. Public-description snapshots are useful when a mirror exposes
-chapter timestamps but direct YouTube metadata access is unavailable.
+free public sources. The coordinator tries a unique exact-title RSS show-notes
+match, the linked official publisher episode page, an explicitly mapped public
+description, and a mapped YouTube URL. If those do not produce chapters, it
+runs a bounded automatic YouTube search (up to eight results) using the exact
+show and episode title. Full metadata is fetched only for exact-title results;
+video ID, title, duration, chapter order, and local-audio bounds are validated.
+Multiple valid exact-title videos are marked for review rather than guessed.
+All YouTube lookups are metadata-only: no media is downloaded.
 
 ```sh
 python chapter_batch_discovery.py coverage.json \
