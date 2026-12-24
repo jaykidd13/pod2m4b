@@ -98,6 +98,20 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(report["feeds"][0]["status"], "AMBIGUOUS_FEED")
             self.assertEqual(self.cache_lines, 0)
 
+    def test_exact_apple_catalog_title_reduces_feed_preflight_requests(self):
+        candidates = {"shows": [{
+            "show": "Sample",
+            "candidates": [
+                {"podcast_title": "Other Podcast", "feed_url": OTHER},
+                {"podcast_title": "Sample", "feed_url": FEED},
+            ],
+        }]}
+        with patch.object(runner, "channel_title", return_value="Sample") as channel:
+            feeds, log = runner.select_feeds(["Sample"], {}, candidates, set(), 10)
+        channel.assert_called_once_with(FEED, 10)
+        self.assertEqual(feeds, {"Sample": FEED})
+        self.assertEqual(log[0]["status"], "ACCEPTED")
+
     def test_wrong_title_needs_approval_and_a_single_url(self):
         body = feed("Another Show")
         report, _calls = self.run_with(body)

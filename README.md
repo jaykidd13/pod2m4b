@@ -495,6 +495,32 @@ python chapter_batch_discovery.py coverage.json \
   --save-cache --limit 50
 ```
 
+For a full-library run, generate the verified audit and coverage report,
+search up to 200 missing-note shows in parallel through the free Apple podcast
+catalog, then run the resumable coordinator. It verifies each candidate feed's
+channel title and exact episode match before reading show notes; the coordinator
+also follows RSS item links to official publisher pages and performs bounded
+YouTube description search when `yt-dlp` is already installed:
+
+```sh
+CACHE="$HOME/.cache/pod2m4b"
+mkdir -p "$CACHE"
+python pod2m4b --audit-json > "$CACHE/audit.json"
+python chapter_batch_coverage.py "$CACHE/audit.json" \
+  --output-dir "/sdcard/Download/AUDIOS" > "$CACHE/coverage.json"
+python pod2m4b --discover-rss-from-audit "$CACHE/audit.json" \
+  --rss-discovery-limit 200 > "$CACHE/feed-candidates.json"
+python chapter_discovery_run.py "$CACHE/coverage.json" \
+  --candidates "$CACHE/feed-candidates.json" \
+  --cache "$CACHE/chapter-discovery.jsonl" --save-cache \
+  --report "$CACHE/chapter-discovery-report.json" --limit 200
+```
+
+This is a read-only discovery preview apart from the append-only success cache.
+It does not create sidecars, download audio/video, change M4Bs, or start
+conversion. Shows without a verified feed remain visible for review rather
+than being silently skipped.
+
 The YouTube map is a JSON object keyed by exact show and episode title:
 
 ```json

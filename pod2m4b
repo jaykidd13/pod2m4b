@@ -1625,16 +1625,20 @@ def _pod2m4b_audit(args):
 
 
 def _pod2m4b_discover_rss_feeds(show_names, limit=10, timeout=15):
-    """Discover candidate public RSS feeds through Apple's iTunes Search API.
+    """Discover candidate public RSS feeds through Apple's free iTunes Search API.
 
-    This is discovery only: returned feeds are candidates, never proof that an
-    episode belongs to a show. No episode notes are fetched or applied here.
+    Searches up to 200 shows with bounded concurrency. Candidate feeds are
+    never treated as proof that an episode belongs to a show; no episode notes
+    or media are fetched or applied here.
     """
+    from concurrent.futures import ThreadPoolExecutor
     from urllib.parse import urlencode, urlparse
-    if limit < 1 or limit > 50:
-        raise RuntimeError("RSS discovery limit must be between 1 and 50")
-    results = []
-    for show in list(show_names)[:limit]:
+
+    if limit < 1 or limit > 200:
+        raise RuntimeError("RSS discovery limit must be between 1 and 200")
+    selected = list(show_names)[:limit]
+
+    def lookup(show):
         query = urlencode({"term": show, "entity": "podcast", "limit": 8})
         url = "https://itunes.apple.com/search?" + query
         request = urllib.request.Request(url, headers={
@@ -1665,7 +1669,16 @@ def _pod2m4b_discover_rss_feeds(show_names, limit=10, timeout=15):
         except Exception as exc:
             entry["status"] = "LOOKUP_ERROR"
             entry["error"] = str(exc)
-        results.append(entry)
+        return entry
+
+    # Preserve input ordering while overlapping independent, lightweight
+    # catalog requests. Five concurrent requests keep the free endpoint load
+    # modest and avoid a long sequential wait on slow shows.
+    if selected:
+        with ThreadPoolExecutor(max_workers=min(5, len(selected))) as pool:
+            results = list(pool.map(lookup, selected))
+    else:
+        results = []
     return {
         "discovery_version": 1,
         "provider": "Apple iTunes Search API",
@@ -1892,7 +1905,7 @@ def main():
     ap.add_argument('--audit-json', action='store_true', help='emit machine-readable JSON audit report')
     ap.add_argument('--system-status', action='store_true', help='show the live America/Detroit clock and timezone status; no media changes')
     ap.add_argument('--discover-rss-from-audit', type=Path, help='read an audit JSON and discover candidate podcast RSS feeds; no media changes')
-    ap.add_argument('--rss-discovery-limit', type=int, default=10, help='maximum number of shows to search (1-50; default 10)')
+    ap.add_argument('--rss-discovery-limit', type=int, default=10, help='maximum number of shows to search (1-200; default 10)')
     ap.add_argument('--preview-rss-matches-from-audit', type=Path, help='read-only exact episode-title match preview from candidate feeds')
     ap.add_argument('--rss-preview-shows', type=int, default=2, help='number of highest-priority shows to preview (1-10; default 2)')
     ap.add_argument('--rss-preview-candidates', type=int, default=2, help='candidate feeds per show (1-5; default 2)')
