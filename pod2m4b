@@ -1625,11 +1625,7 @@ def _pod2m4b_audit(args):
 
 
 def _pod2m4b_discover_rss_feeds(show_names, limit=10, timeout=15):
-    """Discover and rank candidate public RSS feeds using Apple's free API.
-
-    Search variants and title scoring improve recall and ordering only. Every
-    returned feed remains unverified until episode-title/date checks succeed.
-    """
+    """Find free Apple RSS candidates, escalating searches only when needed."""
     from concurrent.futures import ThreadPoolExecutor
     from urllib.parse import urlencode, urlparse
     import rss_show_matching
@@ -1643,9 +1639,9 @@ def _pod2m4b_discover_rss_feeds(show_names, limit=10, timeout=15):
                  "queries": [], "query_errors": []}
         try:
             queries = rss_show_matching.search_queries(show)
-            entry["queries"] = queries
             merged = {}
-            for query_text in queries:
+            for index, query_text in enumerate(queries):
+                entry["queries"].append(query_text)
                 query = urlencode({"term": query_text, "entity": "podcast", "limit": 8})
                 url = "https://itunes.apple.com/search?" + query
                 request = urllib.request.Request(url, headers={
@@ -1668,13 +1664,17 @@ def _pod2m4b_discover_rss_feeds(show_names, limit=10, timeout=15):
                             "feed_url": feed,
                             "track_count": item.get("trackCount"),
                         }
-                        score = rss_show_matching.score_candidate(show, candidate)
-                        candidate.update(score)
-                        previous = merged.get(feed)
-                        if previous is None or candidate["match_score"] > previous["match_score"]:
+                        candidate.update(rss_show_matching.score_candidate(show, candidate))
+                        old = merged.get(feed)
+                        if old is None:
                             merged[feed] = candidate
                 except Exception as exc:
                     entry["query_errors"].append({"query": query_text, "error": str(exc)})
+                ranked = rss_show_matching.rank_candidates(list(merged.values()))
+                if index == 0 and not rss_show_matching.needs_fallback_search(ranked):
+                    break
+                if index > 0 and not rss_show_matching.needs_fallback_search(ranked):
+                    break
             entry["candidates"] = rss_show_matching.rank_candidates(list(merged.values()))
             if entry["candidates"]:
                 entry["status"] = "CANDIDATES_REQUIRE_VERIFICATION"
@@ -1692,10 +1692,10 @@ def _pod2m4b_discover_rss_feeds(show_names, limit=10, timeout=15):
     else:
         results = []
     return {
-        "discovery_version": 2,
+        "discovery_version": 3,
         "provider": "Apple iTunes Search API",
         "read_only": True,
-        "warning": "Ranked catalog candidates are unverified. Episode title and publication-date verification is still mandatory.",
+        "warning": "Ranked catalog candidates are unverified. Exact episode-title and publication-date verification is mandatory.",
         "shows": results,
     }
 
