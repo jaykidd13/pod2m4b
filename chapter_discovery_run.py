@@ -223,7 +223,11 @@ def select_feeds(shows: list[str], explicit: dict[str, str], candidates: dict,
             if show_key(item.get("podcast_title", "")) == show_key(show)
         ]
         if exact_catalog:
+            # Check every exact-title feed so duplicate catalog entries remain
+            # explicitly ambiguous; avoid downloading every weak substring hit.
             candidate_items = exact_catalog
+        else:
+            candidate_items = candidate_items[:3]
         candidate_urls = [item.get("feed_url") for item in candidate_items]
         urls = [explicit[show]] if show in explicit else candidate_urls
         urls = list(dict.fromkeys(url for url in urls if url))
