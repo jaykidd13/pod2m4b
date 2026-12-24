@@ -25,6 +25,11 @@ class ReviewRowTests(unittest.TestCase):
     def test_unchaptered_existing_output_is_searched(self):
         self.assertEqual(self.status(row(0), [output(1)]), "NEEDS_PUBLIC_DISCOVERY")
 
+    def test_review_row_with_issues_remains_for_review(self):
+        episode = row(0)
+        episode["issues"] = ["publication date is unverified"]
+        self.assertEqual(self.status(episode), "NEEDS_REVIEW")
+
     def test_protected_cases_are_unchanged(self):
         self.assertEqual(self.status(row(3)), "NEEDS_REVIEW")
         self.assertEqual(self.status(row(0), [output(5)]), "ALREADY_CHAPTERED")
