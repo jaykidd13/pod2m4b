@@ -245,10 +245,14 @@ def run(coverage: Path, explicit: dict, candidates: dict, accepted: set[str],
         cache: Path, limit: int, timeout: int, save_cache: bool = False) -> dict:
     rows = discovery.load_coverage(coverage)
     queue = [r for r in rows if r.get("status") == "NEEDS_PUBLIC_DISCOVERY"]
-    shows = sorted({r["show"] for r in queue})
-    unknown = sorted(set(explicit) - set(shows))
+    all_shows = {r["show"] for r in queue}
+    unknown = sorted(set(explicit) - all_shows)
     if unknown:
         raise ValueError(f"--feed show names not in the discovery queue: {unknown}")
+    # Feed preflight must respect the same episode limit as discovery. Otherwise
+    # a 10-episode smoke test can still download candidate feeds for every show.
+    selected_queue = queue[:limit]
+    shows = sorted({r["show"] for r in selected_queue})
     previous = discovery.discover_rss
     with fetch_cache():
         try:
@@ -260,7 +264,7 @@ def run(coverage: Path, explicit: dict, candidates: dict, accepted: set[str],
         finally:
             discovery.discover_rss = previous
     report["feeds"] = log
-    report["episodes_without_verified_feed"] = sum(r["show"] not in feeds for r in queue)
+    report["episodes_without_verified_feed"] = sum(r["show"] not in feeds for r in selected_queue)
     return report
 
 
