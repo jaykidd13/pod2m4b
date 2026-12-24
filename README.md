@@ -586,3 +586,16 @@ source item. When a source's first show-note marker is at zero, the boundary
 and that zero-time marker are represented together in one chapter title to
 avoid invalid duplicate start timestamps. This helper is preview-only and
 does not write a sidecar or change media.
+
+
+## Termux whole-library chapter coverage inventory
+
+Run the read-only audit and M4B inventory from the current repository checkout:
+
+```sh
+bash termux_batch_chapter_coverage.sh
+```
+
+The runner saves the source audit JSON, coverage JSON, and complete log under
+`$HOME/.cache/pod2m4b`, and copies the report to the Android clipboard. It
+does not download, create sidecars, convert, rename, delete, or modify media.
