@@ -147,6 +147,19 @@ class BatchDiscoveryTests(unittest.TestCase):
         youtube.assert_called_once()
         self.assertEqual(result["source"]["type"], "YouTube description chapters")
 
+    def test_automatic_youtube_search_runs_without_curated_map(self):
+        episode = row("Episode")
+        found = self.found("YouTube description chapters (automatic public search)")
+        with patch.object(discovery.official_episode_page_discovery, "discover", return_value=None), \
+             patch.object(discovery.youtube_episode_search, "discover", return_value=found) as search:
+            result = discovery.discover_one(
+                episode, "", {}, "yt-dlp", 10, 90,
+            )
+        search.assert_called_once_with(episode, "yt-dlp", 10, 90)
+        self.assertEqual(result["status"], "CHAPTERS_FOUND")
+        self.assertEqual(result["source"]["type"],
+                         "YouTube description chapters (automatic public search)")
+
     def test_rss_error_is_preserved_as_review_not_silent_no_match(self):
         with patch.object(discovery, "discover_rss", side_effect=RuntimeError("duplicate exact titles")), \
              patch.object(discovery, "discover_youtube", return_value=None):
