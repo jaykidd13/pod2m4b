@@ -115,8 +115,8 @@ AUDIT_RC=$?
 
 # Select exactly the two previously verified local source files.
 PHASE="select_exact_audit_rows"
-echo "PHASE=$PHASE" Require exact
-# show/title identity; no fuzzy matching or substitute episode is accepted.
+echo "PHASE=$PHASE"
+# Require exact show/title identity; no fuzzy matching or substitute episode is accepted.
 "$PYTHON" - "$REPORT/device_audit.json" "$REPORT/audit_subset.json" "$SRC/$SHOW/$SAM_FILE" "$SRC/$SHOW/$NATE_FILE" "$SHOW" "$SAM_TITLE" "$NATE_TITLE" <<'PY'
 import json, pathlib, sys
 audit_path, output_path, sam_path, nate_path, show, sam_title, nate_title = sys.argv[1:]
@@ -166,10 +166,10 @@ echo "PHASE=$PHASE"
 
 # Confirm exact M4B matches.
 PHASE="verify_existing_m4b_identity"
-echo "PHASE=$PHASE" Sam's single existing chapter is deliberately
-# classified NEEDS_REVIEW by the conservative scanner; for this explicitly
-# curated, read-only discovery test, promote only that exact Sam row in a
-# separate report copy. Nate remains ALREADY_CHAPTERED and is never queued.
+echo "PHASE=$PHASE"
+# Sam's single existing chapter is deliberately classified NEEDS_REVIEW by
+# the conservative scanner; for this curated read-only test, promote only that
+# exact Sam row in a separate report copy. Nate remains ALREADY_CHAPTERED.
 "$PYTHON" - "$REPORT/coverage.json" "$REPORT/discovery_input.json" "$SAM_M4B" "$NATE_M4B" <<'PY'
 import json, pathlib, sys
 report=json.loads(pathlib.Path(sys.argv[1]).read_text())
@@ -199,8 +199,8 @@ PY
 
 # Explicit curated description fallback; RSS is tried first.
 PHASE="prepare_curated_description"
-echo "PHASE=$PHASE" No cache flags are
-# passed, so this discovery run cannot write a cache, sidecar, or media file.
+echo "PHASE=$PHASE"
+# No cache flags are passed, so discovery cannot write cache, sidecar, or media.
 "$PYTHON" - "$REPORT/description_map.json" "$SHOW" "$SAM_TITLE" <<'PY'
 import json, pathlib, sys
 path, show, title = sys.argv[1:]
