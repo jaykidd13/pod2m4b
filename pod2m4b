@@ -1849,16 +1849,22 @@ def _pod2m4b_rss_match_preview_from_audit(report_path, show_limit=2,
 
 
 def _pod2m4b_reconcile_source_lifecycle(args):
-    """Never scan or prune orphan outputs as a side effect of conversion.
+    """Reconcile only identity-verified M4Bs after a full-library scan.
 
-    Orphan cleanup is a separate maintenance operation and is available only
-    through --prune-deleted-sources, with --confirm-prune required to delete.
+    A normal full-library run applies cleanup. Dry-runs only preview it.
+    Targeted show/episode runs never prune unrelated outputs.
     """
     if args.show or args.episode_source:
         print("ORPHAN_CLEANUP_MODE=SKIPPED_TARGETED_RUN")
-    else:
-        print("ORPHAN_CLEANUP_MODE=SKIPPED_AUTOMATIC_PRUNE")
-    return 0
+        return 0
+    apply = not args.dry_run
+    print(
+        "ORPHAN_CLEANUP_MODE=" +
+        ("APPLY_IDENTITY_VERIFIED" if apply else "PREVIEW_ONLY")
+    )
+    return orphan_cleanup.prune_deleted_sources(
+        args.source, args.output, apply=apply
+    )
 
 
 def _pod2m4b_list_show_items(show_dir):
@@ -1976,6 +1982,9 @@ def main():
             key=lambda folder: folder.name.casefold(),
         )
     try:
+        # Preserve the established full-library orphan cleanup behavior.
+        # Targeted runs skip cleanup; dry-runs preview without deleting.
+        _pod2m4b_reconcile_source_lifecycle(args)
         # Publication dates are not known until each downloaded episode is
         # probed and its metadata/date sources are resolved. Inspect every
         # candidate first; apply the global 100-episode cap only after sorting
@@ -2005,8 +2014,6 @@ def main():
                         "cannot establish complete library-wide publication-date "
                         f"order; candidate stat failed: {item}"
                     ) from exc
-        # Automatic orphan cleanup is intentionally disabled for normal runs.
-        _pod2m4b_reconcile_source_lifecycle(args)
         ranked_candidates.sort(
             key=lambda row: (row[0].name.casefold(), row[1].name.casefold(),
                              str(row[1]).casefold())
