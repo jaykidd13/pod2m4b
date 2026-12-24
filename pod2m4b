@@ -1625,68 +1625,79 @@ def _pod2m4b_audit(args):
 
 
 def _pod2m4b_discover_rss_feeds(show_names, limit=10, timeout=15):
-    """Discover candidate public RSS feeds through Apple's free iTunes Search API.
-
-    Searches up to 200 shows with bounded concurrency. Candidate feeds are
-    never treated as proof that an episode belongs to a show; no episode notes
-    or media are fetched or applied here.
-    """
+    """Find free Apple RSS candidates, escalating searches only when needed."""
     from concurrent.futures import ThreadPoolExecutor
     from urllib.parse import urlencode, urlparse
+    import rss_show_matching
 
     if limit < 1 or limit > 200:
         raise RuntimeError("RSS discovery limit must be between 1 and 200")
     selected = list(show_names)[:limit]
 
     def lookup(show):
-        query = urlencode({"term": show, "entity": "podcast", "limit": 8})
-        url = "https://itunes.apple.com/search?" + query
-        request = urllib.request.Request(url, headers={
-            "User-Agent": "pod2m4b/1.0 (+https://github.com/jaykidd13/pod2m4b)"
-        })
-        entry = {"show": show, "candidates": [], "status": "NO_CANDIDATES"}
+        entry = {"show": show, "candidates": [], "status": "NO_CANDIDATES",
+                 "queries": [], "query_errors": []}
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                payload = response.read(2 * 1024 * 1024 + 1)
-            if len(payload) > 2 * 1024 * 1024:
-                raise RuntimeError("iTunes search response exceeded 2 MiB")
-            data = json.loads(payload.decode("utf-8"))
-            seen = set()
-            for item in data.get("results", []):
-                feed = str(item.get("feedUrl") or "").strip()
-                parsed = urlparse(feed)
-                if parsed.scheme not in ("http", "https") or not parsed.netloc or feed in seen:
-                    continue
-                seen.add(feed)
-                entry["candidates"].append({
-                    "podcast_title": item.get("collectionName", ""),
-                    "artist": item.get("artistName", ""),
-                    "feed_url": feed,
-                    "track_count": item.get("trackCount"),
+            queries = rss_show_matching.search_queries(show)
+            merged = {}
+            for index, query_text in enumerate(queries):
+                entry["queries"].append(query_text)
+                query = urlencode({"term": query_text, "entity": "podcast", "limit": 8})
+                url = "https://itunes.apple.com/search?" + query
+                request = urllib.request.Request(url, headers={
+                    "User-Agent": "pod2m4b/1.0 (+https://github.com/jaykidd13/pod2m4b)"
                 })
+                try:
+                    with urllib.request.urlopen(request, timeout=timeout) as response:
+                        payload = response.read(2 * 1024 * 1024 + 1)
+                    if len(payload) > 2 * 1024 * 1024:
+                        raise RuntimeError("iTunes search response exceeded 2 MiB")
+                    data = json.loads(payload.decode("utf-8"))
+                    for item in data.get("results", []):
+                        feed = str(item.get("feedUrl") or "").strip()
+                        parsed = urlparse(feed)
+                        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                            continue
+                        candidate = {
+                            "podcast_title": str(item.get("collectionName") or ""),
+                            "artist": str(item.get("artistName") or ""),
+                            "feed_url": feed,
+                            "track_count": item.get("trackCount"),
+                        }
+                        candidate.update(rss_show_matching.score_candidate(show, candidate))
+                        old = merged.get(feed)
+                        if old is None:
+                            merged[feed] = candidate
+                except Exception as exc:
+                    entry["query_errors"].append({"query": query_text, "error": str(exc)})
+                ranked = rss_show_matching.rank_candidates(list(merged.values()))
+                if index == 0 and not rss_show_matching.needs_fallback_search(ranked):
+                    break
+                if index > 0 and not rss_show_matching.needs_fallback_search(ranked):
+                    break
+            entry["candidates"] = rss_show_matching.rank_candidates(list(merged.values()))
             if entry["candidates"]:
                 entry["status"] = "CANDIDATES_REQUIRE_VERIFICATION"
+            elif entry["query_errors"]:
+                entry["status"] = "LOOKUP_ERROR"
+                entry["error"] = "; ".join(item["error"] for item in entry["query_errors"])
         except Exception as exc:
             entry["status"] = "LOOKUP_ERROR"
             entry["error"] = str(exc)
         return entry
 
-    # Preserve input ordering while overlapping independent, lightweight
-    # catalog requests. Five concurrent requests keep the free endpoint load
-    # modest and avoid a long sequential wait on slow shows.
     if selected:
         with ThreadPoolExecutor(max_workers=min(5, len(selected))) as pool:
             results = list(pool.map(lookup, selected))
     else:
         results = []
     return {
-        "discovery_version": 1,
+        "discovery_version": 3,
         "provider": "Apple iTunes Search API",
         "read_only": True,
-        "warning": "Candidate feeds are unverified. No episode title match or notes recovery is claimed.",
+        "warning": "Ranked catalog candidates are unverified. Exact episode-title and publication-date verification is mandatory.",
         "shows": results,
     }
-
 
 def _pod2m4b_rss_discovery_from_audit(report_path, limit=10):
     """Build a candidate-feed report for shows with missing embedded notes."""

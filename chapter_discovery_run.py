@@ -176,13 +176,9 @@ def discover_rss(row: dict, feed_url: str, timeout: int) -> dict | None:
 
 
 def show_key(name: object) -> str:
-    text = str(name or "").casefold().replace("'", "").replace("\u2019", "")
-    words = re.sub(r"[^a-z0-9]+", " ", text).split()
-    if words[:1] == ["the"]:
-        words = words[1:]
-    if words[-1:] == ["podcast"]:
-        words = words[:-1]
-    return "".join(words)
+    """Share the same canonicalization used for Apple catalog matching."""
+    from rss_show_matching import normalize_show_name
+    return normalize_show_name(name)
 
 
 def channel_title(feed_url: str, timeout: int) -> str:
@@ -203,12 +199,21 @@ def channel_title(feed_url: str, timeout: int) -> str:
 
 
 def select_feeds(shows: list[str], explicit: dict[str, str], candidates: dict,
-                 accepted: set[str], timeout: int) -> tuple[dict, list]:
+                 accepted: set[str], timeout: int, cached: dict | None = None) -> tuple[dict, list]:
     by_show = {}
     for item in candidates.get("shows", []):
         by_show[item.get("show")] = list(item.get("candidates", []))
     feeds, log = {}, []
+    cached = cached or {}
     for show in shows:
+        # A prior successful chapter-cache record proves this feed matched an
+        # exact episode title and publication date. Reuse the mapping, while
+        # discover_rss still verifies each newly processed episode.
+        if show in cached and show not in explicit:
+            feeds[show] = cached[show]
+            log.append({"show": show, "url": cached[show],
+                        "status": "CACHED_VERIFIED_MAPPING"})
+            continue
         candidate_items = by_show.get(show, [])
         # Apple already supplies the catalog title. Prefer those exact-title
         # candidates before opening feed URLs; if none are exact, retain the
@@ -218,7 +223,11 @@ def select_feeds(shows: list[str], explicit: dict[str, str], candidates: dict,
             if show_key(item.get("podcast_title", "")) == show_key(show)
         ]
         if exact_catalog:
+            # Check every exact-title feed so duplicate catalog entries remain
+            # explicitly ambiguous; avoid downloading every weak substring hit.
             candidate_items = exact_catalog
+        else:
+            candidate_items = candidate_items[:3]
         candidate_urls = [item.get("feed_url") for item in candidate_items]
         urls = [explicit[show]] if show in explicit else candidate_urls
         urls = list(dict.fromkeys(url for url in urls if url))
@@ -265,10 +274,25 @@ def run(coverage: Path, explicit: dict, candidates: dict, accepted: set[str],
     selected_queue = queue[:limit]
     shows = sorted({r["show"] for r in selected_queue})
     previous = discovery.discover_rss
+    cached_url_sets: dict[str, set[str]] = {}
+    for result in discovery.load_cache(cache).values():
+        source = result.get("source") or {}
+        show = str(result.get("show") or "").strip()
+        url = str(source.get("url") or "").strip()
+        source_type = str(source.get("type") or "")
+        if (show in shows and url.startswith(("http://", "https://"))
+                and source_type.startswith("RSS")):
+            cached_url_sets.setdefault(show, set()).add(url)
+    # Reuse only an unambiguous previously successful feed mapping.
+    cached_feeds = {
+        show: next(iter(urls)) for show, urls in cached_url_sets.items()
+        if len(urls) == 1
+    }
     with fetch_cache():
         try:
             discovery.discover_rss = discover_rss
-            feeds, log = select_feeds(shows, explicit, candidates, accepted, timeout)
+            feeds, log = select_feeds(shows, explicit, candidates, accepted, timeout,
+                                      cached_feeds)
             report = discovery.build_report(
                 coverage, feeds, {}, cache, save_cache, False, limit, "yt-dlp", timeout, 90.0
             )

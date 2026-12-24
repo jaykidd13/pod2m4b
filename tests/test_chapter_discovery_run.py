@@ -194,5 +194,16 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(calls, [FEED])
 
 
+    def test_cached_verified_feed_mapping_is_reused_without_catalog_fetch(self):
+        with patch.object(runner, "channel_title", side_effect=AssertionError("network fetch")):
+            feeds, log = runner.select_feeds(
+                ["Sample"], {}, {"shows": []}, set(), 1,
+                {"Sample": FEED},
+            )
+        self.assertEqual(feeds, {"Sample": FEED})
+        self.assertEqual(log[0]["status"], "CACHED_VERIFIED_MAPPING")
+
+
+
 if __name__ == "__main__":
     unittest.main()
