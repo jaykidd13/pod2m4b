@@ -7,7 +7,7 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 CACHE="$HOME/.cache/pod2m4b"
 REPORT="$CACHE/issue62-device-acceptance-$STAMP"
 WORK="$REPORT/source"
-BRANCH="feat/cached-public-chapter-discovery-20261223"
+BRANCH="main"
 REPO="https://github.com/jaykidd13/pod2m4b.git"
 SRC="${POD2M4B_SOURCE:-/sdcard/Android/media/com.bambuna.podcastaddict/podcast}"
 OUT="${POD2M4B_OUTPUT:-/sdcard/Download/AUDIOS}"
@@ -28,13 +28,16 @@ POD2M4B="$(command -v pod2m4b 2>/dev/null)"
 mkdir -p "$REPORT" "$CACHE" || exit 1
 LOG="$REPORT/run.log"
 SUMMARY="$REPORT/summary.txt"
+OUTPUT="$REPORT/complete-output.txt"
 exec > >(tee -a "$LOG") 2>&1
 
 finish() {
+  [ -f "$SUMMARY" ] || : > "$SUMMARY"
   {
     echo "POD2M4B ISSUE #62 DEVICE ACCEPTANCE"
     echo "DATE=$STAMP"
     echo "RESULT_DIR=$REPORT"
+    echo "REPORT=$REPORT"
     echo "AUDIT_EXIT_CODE=$AUDIT_RC"
     echo "SOURCE_DIR=$SRC"
     echo "OUTPUT_DIR=$OUT/$SHOW"
@@ -43,20 +46,41 @@ finish() {
     echo "FAILURE_REASON=${FAILURE_REASON:-NONE}"
     echo "MEDIA_MODIFIED=NO"
     echo "SIDECARS_WRITTEN=NO"
-    echo "CACHE_WRITTEN=NO"
+    echo "DISCOVERY_CACHE_WRITTEN=NO"
+    echo "REPORT_FILES_WRITTEN=YES"
     echo "INSTALLED_RELEASE_MODIFIED=NO"
   } >> "$SUMMARY"
+  CLIPBOARD_STATUS=UNAVAILABLE
+  if command -v termux-clipboard-set >/dev/null 2>&1; then
+    CLIPBOARD_STATUS=AVAILABLE
+  fi
+  {
+    echo "===== ISSUE #62 SUMMARY ====="
+    cat "$SUMMARY"
+    echo
+    echo "===== COMPLETE DEVICE RUN LOG ====="
+    cat "$LOG"
+  } > "$OUTPUT"
+  if [ "$CLIPBOARD_STATUS" = AVAILABLE ]; then
+    if termux-clipboard-set < "$OUTPUT"; then CLIPBOARD_STATUS=COPIED; else CLIPBOARD_STATUS=FAILED; fi
+  fi
+  echo "CLIPBOARD_STATUS=$CLIPBOARD_STATUS" >> "$SUMMARY"
+  {
+    echo "===== ISSUE #62 SUMMARY ====="
+    cat "$SUMMARY"
+    echo
+    echo "===== COMPLETE DEVICE RUN LOG ====="
+    cat "$LOG"
+  } > "$OUTPUT"
+  if [ "$CLIPBOARD_STATUS" = COPIED ]; then
+    termux-clipboard-set < "$OUTPUT" || CLIPBOARD_STATUS=FAILED
+  fi
   cat "$SUMMARY"
   echo "=== DIAGNOSTIC LOG TAIL (last 45 lines) ==="
   tail -45 "$LOG"
-  CLIPBOARD_STATUS=UNAVAILABLE
-  if command -v termux-clipboard-set >/dev/null 2>&1; then
-    termux-clipboard-set < "$SUMMARY"
-    [ "$?" -eq 0 ] && CLIPBOARD_STATUS=COPIED || CLIPBOARD_STATUS=FAILED
-  fi
-  echo "REPORT=$REPORT"
   echo "COMMAND_EXIT_CODE=$RC"
   echo "CLIPBOARD_STATUS=$CLIPBOARD_STATUS"
+  echo "REPORT=$REPORT"
   exit "$RC"
 }
 fail() { FAILURE_REASON="$1"; echo "BLOCKED: $FAILURE_REASON"; RC=1; finish; }
@@ -97,10 +121,10 @@ pathlib.Path(sys.argv[-1]).write_text(json.dumps(result,indent=2),encoding="utf-
 print("PRE_RUN_MEDIA_FINGERPRINTS=4")
 PY
 [ "$?" -eq 0 ] || fail "Could not fingerprint the four source/output files."
-PHASE="clone_isolated_pr_branch"
+PHASE="clone_current_main"
 echo "PHASE=$PHASE"
 git clone --quiet --depth 1 --branch "$BRANCH" "$REPO" "$WORK"
-[ "$?" -eq 0 ] || fail "Could not fetch isolated PR branch."
+[ "$?" -eq 0 ] || fail "Could not fetch current main checkout."
 for file in chapter_batch_coverage.py chapter_batch_discovery.py rss_chapter_preview.py youtube_chapter_discovery.py; do
   [ -s "$WORK/$file" ] || fail "Isolated checkout is missing $file"
 done
