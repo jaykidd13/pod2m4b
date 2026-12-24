@@ -2,47 +2,57 @@
 
 Updated: 2026-12-24
 
-## Verified milestones
-- PR #77 "Preserve timestamped show notes while creating chapters" is merged.
-- Merge commit: 20100870d7611173b8e5221044427b4384ffe6b1.
-- PR head: 6900b1aebde1a4d81c5a4e15ac408d5d981db5e0.
-- CI run #873 completed successfully (6/6 jobs).
-- The merged implementation extracts chapter markers while retaining the same sanitized publisher text for readable notes.
-- Device inspection confirms the target source exists at `The Ringer Fantasy Football Show/GLT1243407156_881943.mp3`.
-- The source MP3 retains the original publisher HTML in `lyrics-eng`, including all seven verified timestamp/title pairs and descriptive text.
-- Source duration: 7722.553 seconds; all seven timestamps are within duration.
-- The installed launcher points to release `main-20261224-091309`, commit `3b4c7cdeea3fb7c5c4a0b2bc1f33c9836ebfd242`. This is not the merged PR #77 commit and must not be used for the corrected conversion.
-- Latest device inspection confirms the POD2M4B lock directory is absent.
-- User clarified that they intentionally deleted the previous audiobook inventory under `/sdcard/Download/AUDIOS` because those outputs lacked show notes. The zero-file inventory is therefore expected; treat those outputs as intentionally removed, not unexplained loss.
-- Prior benchmark attempt produced zero successful conversions because its only attempt was rejected by a live lock (PID 12981). Its elapsed time is invalid and is not a benchmark result.
-- No source audio or existing audiobook output was modified by these inspections.
+## Verified release and code state
+- Repository: https://github.com/jaykidd13/pod2m4b
+- Current main at recovery update: `017eddad4fbfe636ecbab66199f9edc4a284024a`.
+- Timestamp-preservation fix merged in PR #77; merge commit: `20100870d7611173b8e5221044427b4384ffe6b1`.
+- PR #77 CI passed 6/6 jobs.
+- Current installed Termux release: `main-20261224-100356`, commit `cfb4699761f3b30fa8da76870ce01847e6f9f7bb`.
+- GitHub Actions regression workflow passed on main commit `017eddad4fbfe636ecbab66199f9edc4a284024a` (run `51610784605`).
 
-## Target episode
-Source: `The Ringer Fantasy Football Show/GLT1243407156_881943.mp3`
-Title: Devito Outduels Mahomes, Power Ranking the Fantasy Pops and Flops of 2026, Stupid Court, Miss Piggy Personhood Revisited, and Christmas Songs We Irrationally Hate
-Verified duration: 7722.553 seconds
-Verified chapters:
-- 00:00 Intro
-- 02:00 MNF Recap: Patriots 23, Chiefs 20
-- 08:52 Most Underrated Players of the Week
-- 32:22 Power Ranking the Best and Worst Waddle Model Players
-- 01:20:11 Fantasy Court
-- 01:23:58 Stupid Court
-- 02:01:37 Thank you, Lorne!
+## Verified Ringer Fantasy Football rebuild
+- Source: `The Ringer Fantasy Football Show/GLT1243407156_881943.mp3`.
+- Source SHA256 before conversion: `411d12d972c0b5edf2f06bee4403a27edcdb6292b20d9289467cadc4295ac87e`.
+- Source publication date: 2026-12-23; duration: 7722.553 seconds.
+- Production batch path used; standalone `--single-source` path was not used.
+- Result: one M4B, companion TXT, and source-identity record created.
+- M4B validation: AAC audio, one audio stream, 7 chapters, full decode passed.
+- Album metadata: `The Ringer Fantasy Football Show`.
+- Companion TXT: 2348 bytes.
+- M4B: 124,837,890 bytes.
+- All seven publisher chapter markers verified:
+  - 00:00 Intro
+  - 02:00 MNF Recap: Patriots 23, Chiefs 20
+  - 08:52 Most Underrated Players of the Week
+  - 32:22 Power Ranking the Best and Worst Waddle Model Players
+  - 01:20:11 Fantasy Court
+  - 01:23:58 Stupid Court
+  - 02:01:37 Thank you, Lorne!
+- Source audio unchanged; no existing M4B overwrite.
+- Conversion and verification exit codes: 0.
+- Device report: `$HOME/.cache/pod2m4b/ringer-rebuild-20261224-100728.log`.
 
-## Outstanding
-1. Device installer completed successfully at 2026-12-24 10:03:56; installed commit is `cfb4699761f3b30fa8da76870ce01847e6f9f7bb`. The installed source contains the PR #77 timestamp-preservation implementation.
-2. The standalone `--single-source` conversion path has a hardcoded `album=Cinephobe` and does not create the production companion TXT or source-identity record. Do not use it for the Ringer recovery without correcting that path.
-3. Use the production exact-episode batch path (`--show` plus `--episode-source`) because it creates the show-folder M4B, companion TXT, and identity record; first dry-run it to establish verified publication-date eligibility and the exact output name.
-4. Run the isolated corrected Ringer conversion only after the dry-run confirms it will process the exact source and its output/sidecar names are collision-free. Validate all seven chapters, complete embedded publisher notes and companion TXT, AAC codec/128 kbps/44.1 kHz/stereo, duration, and full decode.
-5. Confirm source remains unchanged; the previous outputs were intentionally deleted by the user.
-6. Complete three genuine isolated 15/45/90-minute benchmark conversions and record actual elapsed times and validated output sizes.
+## Testing policy
+- Keep production encoding at the verified production setting; do not lower the quality of the user's audiobook library to make tests faster.
+- Use short synthetic fixtures and focused metadata/chapter unit tests for rapid iteration.
+- Full-length decode and production validation remain required for release acceptance.
+- A fast Termux runner and an exact seven-chapter Ringer regression test are being added in branch `fix/fast-notes-smoke-20261224`; merge only after CI passes.
+- The focused runner is read-only: no source audio scan, media writes, downloads, FFmpeg, or conversion.
 
-## Safety
-- Source downloads are read-only; never overwrite or delete source audio, existing M4Bs, or existing TXT files.
+## Open work and guarded PRs
+- #63: read-only batch chapter coverage scanner; open draft and reported merge conflicts. Review/rebase before considering merge.
+- #57: live FFmpeg progress/stall warnings; open draft against older release branch. Keep separate until rebased and tested.
+- #56: GitHub-side feed discovery; open, not yet exercised against the held-show batch. Do not add unverified feeds to production catalog.
+- #51: six-episode test cap; open against older release branch and not present on main. Reconcile against current CLI/Termux wrapper before porting.
+- Issue #62 acceptance remains a separate end-to-end coverage milestone; the Ringer regression does not establish full-library completion.
+
+## Safety invariants
+- Source audio is read-only.
+- Never overwrite an existing M4B or companion TXT.
+- Never delete an original source audio file.
 - Never remove a live or unverified lock.
-- No conversion benchmark has yet passed.
-- Use free sources and existing tools only; no subscriptions, trials, paid APIs, or purchases.
+- No paid APIs, subscriptions, trials, or purchases.
+- Keep all test and temporary work under the project cache; never use `/tmp`.
 
-## Next action
-Run a read-only exact-source dry-run through the production batch path. The installer has already verified current `main`; never use the standalone path until its metadata/TXT limitations are fixed.
+## Next milestone
+Merge the focused fast-notes regression runner after CI passes, then reconcile the six-episode cap and other useful open PRs against current main without importing stale branch state wholesale.
