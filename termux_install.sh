@@ -1,12 +1,11 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Safe staged installer: installs the complete Python release and a thin launcher.
+# Safe staged installer: installs one verified snapshot of the current main branch.
 set +e
 umask 077
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BASE="$HOME/.local/share/pod2m4b"
 RELEASES="$BASE/releases"
-RELEASE_BRANCH="release/date-first-resolver-fix-20261222"
-RELEASE="$RELEASES/publication-date-first-$STAMP"
+RELEASE="$RELEASES/main-$STAMP"
 BACKUP="$HOME/.local/backups/pod2m4b/install-$STAMP"
 LOG="$HOME/.cache/pod2m4b/install-$STAMP.log"
 SUMMARY="$HOME/.cache/pod2m4b/install-summary-$STAMP.txt"
@@ -20,6 +19,8 @@ finish() {
   {
     echo "POD2M4B SAFE INSTALL"
     echo "RELEASE=$RELEASE"
+    echo "INSTALLED_COMMIT=$INSTALLED_COMMIT"
+    echo "LAUNCHER=$BIN"
     echo "BACKUP=$BACKUP"
     echo "LOG=$LOG"
     echo "COMMAND_EXIT_CODE=$RC"
@@ -46,22 +47,24 @@ command -v git >/dev/null 2>&1 || fail "Git is unavailable."
 [ ! -e "$RELEASE" ] || fail "Release destination already exists: $RELEASE"
 
 STAGE="$RELEASES/.stage-$STAMP"
-git clone --depth 1 --branch "$RELEASE_BRANCH" https://github.com/jaykidd13/pod2m4b.git "$STAGE" || fail "Could not clone the publication-date-first release."
-for file in pod2m4b clock.py publication_dates.py orphan_cleanup.py; do
+git clone --depth 1 --branch main https://github.com/jaykidd13/pod2m4b.git "$STAGE" || fail "Could not clone current main."
+INSTALLED_COMMIT="$(git -C "$STAGE" rev-parse HEAD 2>/dev/null)"
+[ -n "$INSTALLED_COMMIT" ] || fail "Could not identify staged commit."
+for file in pod2m4b clock.py publication_dates.py orphan_cleanup.py rss_chapter_preview.py youtube_chapter_discovery.py chapter_batch_coverage.py chapter_batch_discovery.py public_chapter_import.py chapter_batch_import.py; do
   [ -s "$STAGE/$file" ] || fail "Release is missing required file: $file"
 done
 
-# Verify imports and CLI from outside the checkout. Python adds the script's
-# directory to sys.path, so companion modules resolve without PYTHONPATH.
 (
   cd "$HOME" || exit 1
   env -u PYTHONPATH "$PYTHON" "$STAGE/pod2m4b" --help >/dev/null
+  env -u PYTHONPATH "$PYTHON" "$STAGE/chapter_batch_discovery.py" --help >/dev/null
+  env -u PYTHONPATH "$PYTHON" "$STAGE/chapter_batch_import.py" --help >/dev/null
 ) || fail "Staged CLI/import smoke test failed."
 
 mv "$STAGE" "$RELEASE" || fail "Could not publish staged release directory."
 if [ -e "$BIN" ] || [ -L "$BIN" ]; then
   cp -p "$BIN" "$BACKUP/pod2m4b.previous" || fail "Could not back up the existing launcher."
-  echo "PREVIOUS_LAUNCHER_BACKUP=$BACKUP/pod2m4b.previous"
+  echo "OLD_LAUNCHER_BACKUP=$BACKUP/pod2m4b.previous"
 fi
 
 WRAPPER_TMP="$BIN_DIR/.pod2m4b.new-$STAMP"
@@ -75,18 +78,14 @@ mv -f "$WRAPPER_TMP" "$BIN" || fail "Could not atomically install launcher."
 "$BIN" --help >/dev/null
 if [ "$?" -ne 0 ]; then
   echo "Launcher verification failed; rolling back."
-  if [ -f "$BACKUP/pod2m4b.previous" ]; then
-    cp -p "$BACKUP/pod2m4b.previous" "$BIN"
-  else
-    rm -f "$BIN"
-  fi
+  if [ -f "$BACKUP/pod2m4b.previous" ]; then cp -p "$BACKUP/pod2m4b.previous" "$BIN"; else rm -f "$BIN"; fi
   RC=1
   finish
 fi
 
 echo "INSTALL_STATUS=VERIFIED"
-echo "LAUNCHER=$BIN"
-echo "RELEASE_BRANCH=$RELEASE_BRANCH"
-echo "RELEASE_MODULES=pod2m4b,clock.py,publication_dates.py,orphan_cleanup.py"
+echo "RELEASE_BRANCH=main"
+echo "INSTALLED_COMMIT=$INSTALLED_COMMIT"
+echo "RELEASE_MODULES=pod2m4b,clock.py,publication_dates.py,orphan_cleanup.py,rss_chapter_preview.py,youtube_chapter_discovery.py,chapter_batch_coverage.py,chapter_batch_discovery.py,public_chapter_import.py,chapter_batch_import.py"
 echo "PYTHONPATH_REQUIRED=NO"
 finish
