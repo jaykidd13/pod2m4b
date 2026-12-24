@@ -217,7 +217,7 @@ not a timestamp
              (347000, "Main segment")],
         )
 
-    def test_split_timestamped_notes_moves_chapters_out_of_description(self):
+    def test_split_timestamped_notes_preserves_chapter_markers_in_description(self):
         notes = """[DESCRIPTION]
 A short episode introduction.
 00:00 Intro
@@ -230,18 +230,15 @@ More descriptive context after the chapter list."""
         self.assertEqual(chapters, [
             (0, "Intro"), (265000, "First topic"), (451000, "Second topic")
         ])
-        self.assertEqual(
-            description,
-            "[DESCRIPTION]\nA short episode introduction.\n"
-            "More descriptive context after the chapter list.",
-        )
+        self.assertEqual(description, notes)
 
-    def test_timestamped_notes_only_leave_no_show_notes_or_heading(self):
+    def test_timestamped_notes_only_remain_available_as_show_notes(self):
+        notes = "[DESCRIPTION]\n0:00 Intro\n1:30 Main topic"
         chapters, description = pod2m4b._pod2m4b_split_timestamped_notes(
-            "[DESCRIPTION]\n0:00 Intro\n1:30 Main topic", 180
+            notes, 180
         )
         self.assertEqual(chapters, [(0, "Intro"), (90000, "Main topic")])
-        self.assertEqual(description, "")
+        self.assertEqual(description, notes)
 
     def test_descriptive_notes_without_timestamps_are_unchanged(self):
         notes = "[DESCRIPTION]\nA normal episode description."
@@ -267,7 +264,12 @@ More descriptive context after the chapter list."""
             (0, "Embedded intro"), (60000, "Embedded segment"),
             (90000, "New segment")
         ])
-        self.assertEqual(description, "Description text")
+        self.assertEqual(
+            description,
+            """0:00 Note intro
+1:30 New segment
+Description text""",
+        )
 
 class RssNotesTests(unittest.TestCase):
     def test_fetches_notes_from_exact_rss_item(self):
@@ -802,6 +804,7 @@ class EpisodeFirstChapterTests(unittest.TestCase):
                 )
             )
         self.assertEqual(count, 1)  # Only one marker came from show notes.
+        self.assertIn("00:20 From show notes", _notes)
         self.assertEqual(
             [(start, title) for start, _end, title in chapters],
             [(0, "Sidecar opening"), (20000, "From show notes"),
