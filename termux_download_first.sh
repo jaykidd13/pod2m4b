@@ -5,7 +5,7 @@ umask 077
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BASE="$HOME/.cache/pod2m4b"
 RELEASE_BRANCH="main"
-APP="$BASE/releases/publication-date-first-$STAMP"
+APP="$BASE/releases/main-$STAMP"
 SRC="/sdcard/Android/media/com.bambuna.podcastaddict/podcast"
 OUT="/sdcard/Download/AUDIOS"
 LOG="$BASE/download-first-$STAMP.log"
@@ -36,6 +36,7 @@ finish() {
   {
     echo "POD2M4B DOWNLOAD-FIRST RUN"
     echo "MODE=$MODE"
+    echo "LIMIT=$LIMIT"
     echo "SOURCE=$SRC"
     echo "OUTPUT=$OUT"
     echo "LOG=$LOG"
@@ -73,7 +74,7 @@ if [ -d "$APP/.git" ]; then
   case "$ORIGIN" in *github.com/jaykidd13/pod2m4b*) ;; *) fail "Unexpected isolated checkout origin: $ORIGIN" ;; esac
   [ -z "$(git -C "$APP" status --porcelain)" ] || fail "Isolated checkout is dirty; preserving it."
   git -C "$APP" fetch origin "$RELEASE_BRANCH" || fail "Git fetch failed."
-  git -C "$APP" switch "$RELEASE_BRANCH" >/dev/null 2>&1 || git -C "$APP" switch -c "$RELEASE_BRANCH" --track "origin/$RELEASE_BRANCH" || fail "Cannot select publication-date-first release branch."
+  git -C "$APP" switch "$RELEASE_BRANCH" >/dev/null 2>&1 || git -C "$APP" switch -c "$RELEASE_BRANCH" --track "origin/$RELEASE_BRANCH" || fail "Cannot select main branch."
   git -C "$APP" pull --ff-only origin "$RELEASE_BRANCH" || fail "Fast-forward update failed."
 elif [ -e "$APP" ]; then fail "Isolated checkout path exists but is not a Git repository."
 else
