@@ -2,35 +2,40 @@
 
 Updated: 2026-12-24
 
-## Verified milestone
-- PR #77 "Preserve timestamped show notes while creating chapters" merged.
+## Verified milestones
+- PR #77 "Preserve timestamped show notes while creating chapters" is merged.
 - Merge commit: 20100870d7611173b8e5221044427b4384ffe6b1.
 - PR head: 6900b1aebde1a4d81c5a4e15ac408d5d981db5e0.
-- CI run #873: 6/6 jobs completed successfully.
-- Python regression matrix: 3.11, 3.12, 3.13, 3.14 all passed.
-- Additional read-only Sam Tallent RSS/mirror discovery and combined Sam/Nate chapter validation passed.
-- Change preserves sanitized original publisher notes while extracting timestamp chapters from the same text. Regression assertions cover timestamp-only, mixed notes, RSS companion TXT, and HTML timestamp parsing.
-- Main contains the merged implementation (pod2m4b blob e6332d3d281def36139db1f791ad0aa27da3ed52).
+- CI run #873 completed successfully (6/6 jobs).
+- The merged implementation extracts chapter markers while retaining the same sanitized publisher text for readable notes.
+- Device inspection on 2026-12-24 confirms the target source exists at `The Ringer Fantasy Football Show/GLT1243407156_881943.mp3`.
+- Embedded MP3 title confirms the episode is "Devito Outduels Mahomes, Power Ranking the Fantasy Pops and Flops of 2026, Stupid Court, Miss Piggy Personhood Revisited, and Christmas Songs We Irrationally Hate".
+- The original publisher HTML is still present in the source MP3 `lyrics-eng` metadata. It includes descriptive opening, publisher sections/links, hosts/producers, and all seven timestamp/title pairs:
+  - 00:00 Intro
+  - 02:00 MNF Recap: Patriots 23, Chiefs 20
+  - 08:52 Most Underrated Players of the Week
+  - 32:22 Power Ranking the Best and Worst Waddle Model Players
+  - 01:20:11 Fantasy Court
+  - 01:23:58 Stupid Court
+  - 02:01:37 Thank you, Lorne!
+- Source duration is 7722.553 seconds (2:08:42.553); all seven timestamps are within duration.
+- Device inspection reports no active processes. A lock directory exists; its ownership/content has not yet been verified.
+- Device inspection reports launcher currently points to release directory `main-20261224-091309`. This timestamp predates the PR merge; the installed release's embedded commit has not yet been verified.
+- Source audio and existing outputs were not modified by the read-only inspection.
 
-## Not yet verified
-- Android/Termux installation of the merged main commit.
-- End-to-end conversion on the device with embedded timestamped description and companion TXT.
-- Recovery and corrected separate audiobook for The Ringer Fantasy Football Show episode "Devito Outduels Mahomes…", expected source filename GLT1243407156_881943.mp3. Filename/title identity, original publisher notes, seven timestamp/title pairs, duration, output decode, and before/after inventory all require device evidence.
-- Public publisher/independent listing found a likely matching December 23 episode with seven timestamp pairs: 00:00 Intro; 02:00 MNF Recap; 08:52 Most Underrated Players of the Week; 32:22 Power Ranking the Best and Worst Waddle Model Players; 1:20:11 Fantasy Court; 1:23:58 Stupid Court; 2:01:37 Thank you, Lorne! Approximate runtime 2:05. This is a candidate only until the device source metadata and publication date confirm it is the exact target.
-- Existing audiobook inventory discrepancy: 93 chapters/eight M4Bs versus 84 chapters/seven named shows remains unreconciled.
-- Genuine 15/45/90-minute conversion benchmark remains outstanding; previous attempt was invalid due to lock ownership.
-- No GitHub release is currently published.
+## Outstanding verification
+- Verify the installed release commit and safely install the exact merged main commit if needed.
+- Verify lock contents/ownership; never remove a live or unverified lock.
+- Capture a before-inventory of all M4Bs, sizes, mtimes, embedded chapters, and corresponding companion TXT files; reconcile 93 chapters/eight M4Bs against 84 chapters/seven named shows.
+- Run an isolated real conversion of the exact Ringer source to a new, collision-free output; verify all seven chapters, complete embedded publisher notes, complete companion TXT, audio streams/codec/bitrate/sample rate/channels, and full decode.
+- Confirm source and all pre-existing outputs remain unchanged.
+- Complete three genuine isolated 15/45/90-minute conversions with verified outputs and machine-readable timing results.
 
 ## Safety
-- No production device files were accessed or modified in this session.
-- No existing M4B was overwritten or deleted.
-- No conversion benchmark was claimed.
-- Do not install from an unverified artifact or replace production files without a backup and verification.
+- No production audio or existing M4B has been modified in this recovery.
+- Do not overwrite or delete source audio, existing M4Bs, or existing TXT files.
+- Do not remove the existing lock unless its stale ownership is conclusively established.
+- No conversion benchmark has been claimed.
 
-## Next actions
-1. On device, inspect current process/lock, installation, source metadata, output inventory, target MP3 metadata, existing M4B and notes/cache/log evidence (read-only).
-2. Install exact merged main commit using the project's supported safe installer after validating its source and release/install path.
-3. Re-run timestamp-preservation regression against a real isolated conversion.
-4. Recover exact Ringer Fantasy Football episode notes from cache, publisher RSS/page, then free mirrors; verify all seven timestamp/title pairs against actual duration.
-5. Create a separate corrected audiobook and validate full decode, chapters, embedded notes, companion TXT, and unchanged originals.
-6. Reconcile inventory, then run three isolated genuine benchmarks only after proving no active lock.
+## Next action
+Inspect the release's embedded Git commit, lock PID/content, existing output inventory, and exact target's current output-name derivation. Then perform the corrected isolated conversion using the merged code and a new output path, after confirming no conflicting active conversion.
