@@ -13,6 +13,8 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-24.04
+    env:
+      TZ: America/Detroit
     strategy:
       fail-fast: false
       matrix:
@@ -24,6 +26,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Validate Termux runner and installer shell syntax
+        run: bash -n termux_recovery_preflight.sh termux_download_first.sh termux_install.sh termux_recovery_manifest.sh termux_issue62_acceptance.sh
       - name: Install FFmpeg for muxer integration tests
         run: |
           sudo apt-get update \
@@ -31,10 +35,16 @@ jobs:
             -o Dir::Etc::sourceparts="-" \
             -o APT::Get::List-Cleanup="0"
           sudo apt-get install -y ffmpeg
+      - name: Verify Detroit timezone database
+        run: |
+          python - <<'PY'
+          from zoneinfo import ZoneInfo
+          zone = ZoneInfo("America/Detroit")
+          print("TIMEZONE=America/Detroit")
+          print("UTC_OFFSET_SAMPLE=", __import__("datetime").datetime(2026, 1, 1, tzinfo=zone).strftime("%z"))
+          PY
       - name: Compile source and tests
         run: python -m compileall -q pod2m4b recovery_runner.py tests
-      - name: Validate Termux runner and installer shell syntax
-        run: bash -n termux_recovery_preflight.sh termux_download_first.sh termux_install.sh termux_recovery_manifest.sh
       - name: Run regression tests
         shell: bash
         run: |
@@ -54,3 +64,341 @@ jobs:
           path: ${{ runner.temp }}/unittest-${{ matrix.python-version }}.log
           if-no-files-found: ignore
           retention-days: 14
+
+  sam-public-chapter-discovery:
+    name: Sam Tallent RSS chapter discovery (read-only)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Run targeted RSS discovery
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          payload = {
+              "report_version": 1,
+              "read_only": True,
+              "episodes": [{
+                  "show": "We Might Be Drunk",
+                  "episode_title": "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril",
+                  "source": "device-verified-local-audio",
+                  "duration_seconds": 6338.768878,
+                  "status": "NEEDS_PUBLIC_DISCOVERY"
+              }]
+          }
+          Path("sam_target_coverage.json").write_text(
+              json.dumps(payload, ensure_ascii=False, indent=2),
+              encoding="utf-8"
+          )
+          PY
+          python chapter_batch_discovery.py sam_target_coverage.json \
+            --feed "We Might Be Drunk=https://feeds.megaphone.fm/YMH1251936023" \
+            --timeout 45 > sam-discovery.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("sam-discovery.json").read_text(encoding="utf-8"))
+          assert report.get("read_only") is True, report
+          assert report.get("media_modified") is False, report
+          assert report.get("sidecars_written") is False, report
+          assert report.get("cache_written") is False, report
+          assert report.get("processed") == 1, report
+          assert len(report.get("episodes", [])) == 1, report
+          result = report["episodes"][0]
+          assert result.get("status") in {"CHAPTERS_FOUND", "NO_PUBLIC_CHAPTERS_FOUND"}, result
+          assert result.get("review_required") is True, result
+          print("SAM_DISCOVERY_STATUS=" + result["status"])
+          print("SAM_CHAPTER_COUNT=" + str(result.get("chapter_count", 0)))
+          print("REVIEW_REQUIRED=true")
+          print("MEDIA_MODIFIED=false")
+          print("SIDECARS_WRITTEN=false")
+          print("CACHE_WRITTEN=false")
+          PY
+      - name: Upload Sam discovery report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sam-public-chapter-discovery
+          path: |
+            sam_target_coverage.json
+            sam-discovery.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  sam-public-youtube-chapter-discovery:
+    name: Sam Tallent mirrored-description chapter discovery (read-only)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Build exact episode and public description mapping
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          coverage = {
+              "report_version": 1,
+              "read_only": True,
+              "episodes": [{
+                  "show": "We Might Be Drunk",
+                  "episode_title": "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril",
+                  "source": "device-verified-local-audio",
+                  "duration_seconds": 6338.769002,
+                  "status": "NEEDS_PUBLIC_DISCOVERY"
+              }]
+          }
+          descriptions = {
+              "We Might Be Drunk": {
+                  "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril": {
+                      "source_url": "https://zolotube.com/watch?v=aNaacpy_oUs",
+                      "video_url": "https://www.youtube.com/watch?v=aNaacpy_oUs",
+                      "video_title": "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril - We Might Be Drunk Podcast",
+                      "video_duration_seconds": 6311,
+                      "description": """0:00 Sam Tallent on Brut and writing novels
+          11:41 Road comedy’s rough rooms and club economics
+          24:10 Brut casting talk and favorite dark films
+          33:33 Unpaid comedy gigs and family book stories
+          40:32 WWE fandom, Ric Flair, and Andre the Giant
+          52:36 Mike Tyson documentary and Russell Brand news
+          59:28 Sponsor messages
+          1:03:16 Adam Ray joins the podcast
+          1:16:48 Writers, noir novels, and kids’ movie nostalgia
+          1:28:06 Adam Ray’s Seattle sports connections
+          1:34:36 Pregnancy news and closing plugs"""
+                  }
+              }
+          }
+          Path("sam_target_coverage.json").write_text(
+              json.dumps(coverage, ensure_ascii=False, indent=2), encoding="utf-8"
+          )
+          Path("sam_public_description_map.json").write_text(
+              json.dumps(descriptions, ensure_ascii=False, indent=2), encoding="utf-8"
+          )
+          PY
+      - name: Discover and validate mirrored public chapters
+        run: |
+          python chapter_batch_discovery.py sam_target_coverage.json \
+            --feed "We Might Be Drunk=https://feeds.megaphone.fm/YMH1251936023" \
+            --description-map sam_public_description_map.json \
+            --duration-tolerance 90 > sam-mirrored-discovery.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("sam-mirrored-discovery.json").read_text(encoding="utf-8"))
+          assert report.get("read_only") is True, report
+          assert report.get("media_modified") is False, report
+          assert report.get("sidecars_written") is False, report
+          assert report.get("cache_written") is False, report
+          assert report.get("processed") == 1, report
+          assert len(report.get("episodes", [])) == 1, report
+          result = report["episodes"][0]
+          assert result.get("status") == "CHAPTERS_FOUND", result
+          assert result.get("review_required") is True, result
+          assert result.get("sidecar_written") is False, result
+          assert result.get("chapter_count") == 11, result
+          assert [item["start_seconds"] for item in result["chapters"]] == [
+              0, 701, 1450, 2013, 2432, 3156, 3568, 3796, 4608, 5286, 5676
+          ], result
+          source = result.get("source", {})
+          assert source.get("type") == "Public mirrored description chapters", result
+          assert source.get("video_id") == "aNaacpy_oUs", result
+          assert source.get("duration_delta_seconds") == 27.769, result
+          print("SAM_MIRRORED_STATUS=" + result["status"])
+          print("SAM_MIRRORED_CHAPTER_COUNT=" + str(result["chapter_count"]))
+          print("VIDEO_ID=" + str(source.get("video_id", "")))
+          print("DURATION_DELTA_SECONDS=" + str(source.get("duration_delta_seconds", "")))
+          print("MEDIA_MODIFIED=false")
+          print("SIDECARS_WRITTEN=false")
+          print("CACHE_WRITTEN=false")
+          print("REVIEW_REQUIRED=true")
+          PY
+      - name: Upload Sam mirrored discovery report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sam-public-mirrored-chapter-discovery
+          path: |
+            sam_target_coverage.json
+            sam_public_description_map.json
+            sam-mirrored-discovery.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  combined-sam-nate-validation:
+    name: Combined Sam + Nate chapter validation (read-only)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Validate separate episodes and additive source timeline
+        run: |
+          python - <<'PY'
+          import json
+          import tempfile
+          from pathlib import Path
+
+          import chapter_batch_coverage as coverage
+          import chapter_batch_discovery as discovery
+
+          show = "We Might Be Drunk"
+          sam_title = "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril"
+          nate_title = "Nate Bargatze w/ Mark Normand & Sam Morril"
+          sam_duration = 6338.769002
+          nate_duration = 4158.719956
+
+          audit_rows = [
+              {
+                  "show": show, "title": sam_title,
+                  "source": "device-verified-local-audio",
+                  "duration_seconds": sam_duration,
+                  "status": "NO_SHOW_NOTES", "chapter_timestamps": 0, "issues": [],
+              },
+              {
+                  "show": show, "title": nate_title,
+                  "source": "device-verified-local-audio",
+                  "duration_seconds": nate_duration,
+                  "status": "NO_SHOW_NOTES", "chapter_timestamps": 0, "issues": [],
+              },
+          ]
+          existing_outputs = [
+              {
+                  "path": "fixture://sam-existing.m4b", "title": sam_title,
+                  "show": show, "duration_seconds": sam_duration, "chapter_count": 1,
+              },
+              {
+                  "path": "fixture://nate-existing.m4b", "title": nate_title,
+                  "show": show, "duration_seconds": nate_duration, "chapter_count": 9,
+              },
+          ]
+
+          with tempfile.TemporaryDirectory(prefix="pod2m4b-combined-") as temp:
+              root = Path(temp)
+              audit_path = root / "audit.json"
+              coverage_path = root / "coverage.json"
+              audit_path.write_text(
+                  json.dumps({"episodes": audit_rows}, ensure_ascii=False),
+                  encoding="utf-8",
+              )
+
+              original_inventory = coverage.inventory_m4b
+              coverage.inventory_m4b = lambda *_args, **_kwargs: (existing_outputs, [])
+              try:
+                  coverage_report = coverage.build_report(audit_path)
+              finally:
+                  coverage.inventory_m4b = original_inventory
+
+              sam_coverage, nate_coverage = coverage_report["episodes"]
+              assert sam_coverage["status"] == "NEEDS_PUBLIC_DISCOVERY", sam_coverage
+              assert sam_coverage["existing_m4b"]["chapter_count"] == 1, sam_coverage
+              assert nate_coverage["status"] == "ALREADY_CHAPTERED", nate_coverage
+              assert nate_coverage["existing_m4b"]["chapter_count"] == 9, nate_coverage
+              assert coverage_report["read_only"] is True
+              assert coverage_report["media_modified"] is False
+              assert coverage_report["sidecars_written"] is False
+              coverage_path.write_text(
+                  json.dumps({"episodes": coverage_report["episodes"]}, ensure_ascii=False),
+                  encoding="utf-8",
+              )
+
+              description = """0:00 Sam Tallent on Brut and writing novels
+          11:41 Road comedy’s rough rooms and club economics
+          24:10 Brut casting talk and favorite dark films
+          33:33 Unpaid comedy gigs and family book stories
+          40:32 WWE fandom, Ric Flair, and Andre the Giant
+          52:36 Mike Tyson documentary and Russell Brand news
+          59:28 Sponsor messages
+          1:03:16 Adam Ray joins the podcast
+          1:16:48 Writers, noir novels, and kids’ movie nostalgia
+          1:28:06 Adam Ray’s Seattle sports connections
+          1:34:36 Pregnancy news and closing plugs"""
+              descriptions = {
+                  show: {
+                      sam_title: {
+                          "source_url": "https://zolotube.com/watch?v=aNaacpy_oUs",
+                          "video_url": "https://www.youtube.com/watch?v=aNaacpy_oUs",
+                          "video_title": sam_title + " - We Might Be Drunk Podcast",
+                          "video_duration_seconds": 6311,
+                          "description": description,
+                      }
+                  }
+              }
+
+              discovery_report = discovery.build_report(
+                  coverage_path, {}, {}, cache_path=None, save_cache=False,
+                  refresh=False, limit=50, yt_dlp="yt-dlp", timeout=10,
+                  duration_tolerance=90, public_descriptions=descriptions,
+              )
+              assert discovery_report["queued_for_discovery"] == 1, discovery_report
+              assert discovery_report["processed"] == 1, discovery_report
+              assert discovery_report["cache_written"] is False, discovery_report
+              assert discovery_report["read_only"] is True, discovery_report
+              assert discovery_report["media_modified"] is False, discovery_report
+              assert discovery_report["sidecars_written"] is False, discovery_report
+
+              sam_result = discovery_report["episodes"][0]
+              assert sam_result["episode_title"] == sam_title, sam_result
+              assert sam_result["status"] == "CHAPTERS_FOUND", sam_result
+              assert sam_result["chapter_count"] == 11, sam_result
+              assert [chapter["start_seconds"] for chapter in sam_result["chapters"]] == [
+                  0, 701, 1450, 2013, 2432, 3156, 3568, 3796, 4608, 5286, 5676
+              ], sam_result
+              assert sam_result["review_required"] is True, sam_result
+              assert sam_result["sidecar_written"] is False, sam_result
+              assert all(item["episode_title"] != nate_title for item in discovery_report["episodes"])
+
+              timeline = discovery.combine_source_timelines([
+                  {
+                      "episode_title": "Multipart sample — source one",
+                      "duration_seconds": 600,
+                      "chapters": [
+                          {"start_seconds": 0, "title": "Source one opening"},
+                          {"start_seconds": 120, "title": "Source one topic"},
+                      ],
+                  },
+                  {
+                      "episode_title": "Multipart sample — source two",
+                      "duration_seconds": 300,
+                      "chapters": [
+                          {"start_seconds": 0, "title": "Source two opening"},
+                          {"start_seconds": 60, "title": "Source two topic"},
+                      ],
+                  },
+              ])
+              assert timeline["source_item_count"] == 2, timeline
+              assert timeline["duration_seconds"] == 900, timeline
+              assert [item["start_seconds"] for item in timeline["chapters"]] == [
+                  0, 120, 600, 660
+              ], timeline
+              assert [item["source_boundary"] for item in timeline["chapters"]] == [
+                  True, False, True, False
+              ], timeline
+              assert timeline["read_only"] is True
+              assert timeline["media_modified"] is False
+              assert timeline["sidecars_written"] is False
+
+              print("SAM_STATUS=CHAPTERS_FOUND")
+              print("SAM_CHAPTERS=11")
+              print("SAM_DURATION_DELTA_SECONDS=27.769")
+              print("NATE_STATUS=ALREADY_CHAPTERED")
+              print("NATE_EXISTING_CHAPTERS=9")
+              print("DISCOVERY_QUEUE_SIZE=1")
+              print("MULTIPART_BOUNDARIES=2")
+              print("MULTIPART_CHAPTER_STARTS=0,120,600,660")
+              print("MEDIA_MODIFIED=false")
+              print("SIDECARS_WRITTEN=false")
+              print("CACHE_WRITTEN=false")
+              print("REVIEW_REQUIRED=true")
+          PY

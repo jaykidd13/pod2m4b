@@ -1,0 +1,382 @@
+"""Tests for cached, resumable public chapter discovery."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import chapter_batch_discovery as discovery
+
+
+def row(title, status="NEEDS_PUBLIC_DISCOVERY", show="Sample", duration=600):
+    return {
+        "show": show, "episode_title": title, "duration_seconds": duration,
+        "status": status,
+    }
+
+
+class BatchDiscoveryTests(unittest.TestCase):
+    def write_coverage(self, root, rows):
+        path = root / "coverage.json"
+        path.write_text(json.dumps({"episodes": rows}), encoding="utf-8")
+        return path
+
+    def found(self, source_type="RSS"):
+        return {
+            "status": "CHAPTERS_FOUND", "show": "Sample", "episode_title": "Episode",
+            "source": {"type": source_type, "url": "https://example.com/feed"},
+            "chapters": [
+                {"start_seconds": 0, "title": "Start"},
+                {"start_seconds": 120, "title": "Next"},
+            ],
+            "chapter_count": 2, "review_required": True, "sidecar_written": False,
+        }
+
+    def test_multiple_source_chapters_are_offset_by_cumulative_duration(self):
+        combined = discovery.combine_source_timelines([
+            {
+                "episode_title": "Part One", "duration_seconds": 100,
+                "chapters": [
+                    {"start_seconds": 0, "title": "Opening"},
+                    {"start_seconds": 30, "title": "Middle"},
+                ],
+            },
+            {
+                "episode_title": "Part Two", "duration_seconds": 200,
+                "chapters": [
+                    {"start_seconds": 0, "title": "Second opening"},
+                    {"start_seconds": 50, "title": "Second middle"},
+                ],
+            },
+        ])
+        self.assertEqual(
+            [chapter["start_ms"] for chapter in combined["chapters"]],
+            [0, 30000, 100000, 150000],
+        )
+        self.assertIn("Part One", combined["chapters"][0]["title"])
+        self.assertIn("Opening", combined["chapters"][0]["title"])
+        self.assertIn("Part Two", combined["chapters"][2]["title"])
+        self.assertIn("Second opening", combined["chapters"][2]["title"])
+        self.assertEqual(combined["duration_ms"], 300000)
+        self.assertTrue(combined["read_only"])
+        self.assertFalse(combined["sidecars_written"])
+
+    def test_combined_source_timeline_rejects_out_of_range_chapters(self):
+        with self.assertRaisesRegex(ValueError, "outside its duration"):
+            discovery.combine_source_timelines([{
+                "episode_title": "Bad", "duration_seconds": 10,
+                "chapters": [{"start_seconds": 10, "title": "Too late"}],
+            }])
+
+    def test_episode_key_is_stable_and_changes_with_source_identity(self):
+        episode = row("Episode")
+        first = discovery.episode_key(episode, "https://example.com/feed")
+        self.assertEqual(first, discovery.episode_key(episode, "https://example.com/feed"))
+        self.assertNotEqual(first, discovery.episode_key(episode, "https://other.example/feed"))
+
+    def test_feed_mapping_requires_exact_show_and_http_url(self):
+        self.assertEqual(
+            discovery.parse_feeds(["Sample=https://example.com/feed"]),
+            {"Sample": "https://example.com/feed"},
+        )
+        with self.assertRaises(ValueError):
+            discovery.parse_feeds(["Sample=file:///etc/passwd"])
+
+    def test_rss_publication_date_mismatch_is_rejected(self):
+        preview = {
+            "complete": True, "ambiguous": [],
+            "matched": [{"episode_title": "Episode", "publication_date": "2026-12-01"}],
+        }
+        with patch.object(
+            discovery.rss_chapter_preview.pod2m4b,
+            "_pod2m4b_preview_rss_matches", return_value=preview
+        ), patch.object(discovery.rss_chapter_preview, "inspect_episode") as inspect:
+            with self.assertRaisesRegex(RuntimeError, "publication date mismatch"):
+                discovery.discover_rss(
+                    {**row("Episode"), "publication_date": "2026-12-02"},
+                    "https://example.com/feed", 10,
+                )
+        inspect.assert_not_called()
+
+    def test_rss_matching_publication_date_is_retained_as_evidence(self):
+        preview = {
+            "complete": True, "ambiguous": [],
+            "matched": [{"episode_title": "Episode", "publication_date": "2026-12-01"}],
+        }
+        notes = {
+            "status": "TIMESTAMPS_VALIDATED_AGAINST_AUDIT_DURATION",
+            "chapters": [
+                {"time_seconds": 0, "label": "Start"},
+                {"time_seconds": 120, "label": "Next"},
+            ],
+        }
+        with patch.object(
+            discovery.rss_chapter_preview.pod2m4b,
+            "_pod2m4b_preview_rss_matches", return_value=preview
+        ), patch.object(discovery.rss_chapter_preview, "inspect_episode", return_value=notes):
+            result = discovery.discover_rss(
+                {**row("Episode"), "publication_date": "2026-12-01"},
+                "https://example.com/feed", 10,
+            )
+        self.assertEqual(result["status"], "CHAPTERS_FOUND")
+        self.assertEqual(result["duration_seconds"], 600)
+        self.assertEqual(result["chapter_count"], 2)
+
+    def test_rss_is_tried_before_youtube(self):
+        episode = row("Episode")
+        rss_result = self.found()
+        with patch.object(discovery, "discover_rss", return_value=rss_result) as rss, \
+             patch.object(discovery, "discover_youtube") as youtube:
+            result = discovery.discover_one(
+                episode, "https://example.com/feed", {"Sample": {}},
+                "yt-dlp", 10, 90,
+            )
+        rss.assert_called_once()
+        youtube.assert_not_called()
+        self.assertEqual(result["status"], "CHAPTERS_FOUND")
+
+    def test_youtube_is_fallback_when_rss_has_no_chapters(self):
+        episode = row("Episode")
+        youtube_result = self.found("YouTube description chapters")
+        with patch.object(discovery, "discover_rss", return_value=None), \
+             patch.object(discovery, "discover_youtube", return_value=youtube_result) as youtube:
+            result = discovery.discover_one(
+                episode, "https://example.com/feed", {"Sample": {}},
+                "yt-dlp", 10, 90,
+            )
+        youtube.assert_called_once()
+        self.assertEqual(result["source"]["type"], "YouTube description chapters")
+
+    def test_rss_error_is_preserved_as_review_not_silent_no_match(self):
+        with patch.object(discovery, "discover_rss", side_effect=RuntimeError("duplicate exact titles")), \
+             patch.object(discovery, "discover_youtube", return_value=None):
+            result = discovery.discover_one(
+                row("Episode"), "https://example.com/feed", {},
+                "yt-dlp", 10, 90,
+            )
+        self.assertEqual(result["status"], "NEEDS_REVIEW")
+        self.assertIn("duplicate exact titles", result["errors"][0]["error"])
+
+    def test_success_cache_is_append_only_and_resumes_without_network(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            coverage = self.write_coverage(root, [row("Episode")])
+            cache_path = root / "cache.jsonl"
+            with patch.object(discovery, "discover_one", return_value=self.found()) as lookup:
+                first = discovery.build_report(
+                    coverage, {}, {}, cache_path, True, False, 50, "yt-dlp", 10, 90
+                )
+            self.assertTrue(first["cache_written"])
+            self.assertTrue(cache_path.is_file())
+            with patch.object(discovery, "discover_one") as lookup:
+                second = discovery.build_report(
+                    coverage, {}, {}, cache_path, False, False, 50, "yt-dlp", 10, 90
+                )
+            lookup.assert_not_called()
+            self.assertEqual(second["episodes"][0]["cache_status"], "HIT")
+            self.assertEqual(second["episodes"][0]["status"], "CHAPTERS_FOUND")
+
+    def test_cache_default_is_read_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            coverage = self.write_coverage(root, [row("Episode")])
+            cache_path = root / "cache.jsonl"
+            with patch.object(discovery, "discover_one", return_value=self.found()):
+                report = discovery.build_report(
+                    coverage, {}, {}, cache_path, False, False, 50, "yt-dlp", 10, 90
+                )
+            self.assertFalse(cache_path.exists())
+            self.assertFalse(report["cache_written"])
+            self.assertTrue(report["read_only"])
+
+    def test_limit_defers_remaining_rows_for_next_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            coverage = self.write_coverage(root, [row("One"), row("Two"), row("Three")])
+            with patch.object(discovery, "discover_one", return_value=self.found()) as lookup:
+                report = discovery.build_report(
+                    coverage, {}, {}, None, False, False, 2, "yt-dlp", 10, 90
+                )
+            self.assertEqual(lookup.call_count, 2)
+            self.assertEqual(report["processed"], 2)
+            self.assertEqual(report["deferred_for_resume"], 1)
+            self.assertEqual(report["deferred"][0]["episode_title"], "Three")
+
+    def test_resume_skips_cached_rows_and_processes_next_uncached_episode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            coverage = self.write_coverage(root, [
+                row("One"), row("Two"), row("Three")
+            ])
+            cache_path = root / "cache.jsonl"
+
+            def result_for(episode, *args):
+                result = self.found()
+                result["episode_title"] = episode["episode_title"]
+                return result
+
+            with patch.object(discovery, "discover_one", side_effect=result_for) as lookup:
+                first = discovery.build_report(
+                    coverage, {}, {}, cache_path, True, False, 1, "yt-dlp", 10, 90
+                )
+            self.assertEqual(first["processed"], 1)
+            self.assertEqual(first["deferred_for_resume"], 2)
+
+            with patch.object(discovery, "discover_one", side_effect=result_for) as lookup:
+                second = discovery.build_report(
+                    coverage, {}, {}, cache_path, True, False, 1, "yt-dlp", 10, 90
+                )
+            self.assertEqual(lookup.call_count, 1)
+            self.assertEqual(lookup.call_args.args[0]["episode_title"], "Two")
+            self.assertEqual(second["processed"], 2)
+            self.assertEqual(second["episodes"][0]["cache_status"], "HIT")
+            self.assertEqual(second["episodes"][1]["episode_title"], "Two")
+            self.assertEqual(second["deferred_for_resume"], 1)
+
+    def test_only_missing_coverage_rows_are_queried(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            coverage = self.write_coverage(root, [
+                row("Already done", status="ALREADY_CHAPTERED"),
+                row("Needs lookup"),
+            ])
+            with patch.object(discovery, "discover_one", return_value=self.found()) as lookup:
+                report = discovery.build_report(
+                    coverage, {}, {}, None, False, False, 50, "yt-dlp", 10, 90
+                )
+            self.assertEqual(lookup.call_count, 1)
+            self.assertEqual(report["queued_for_discovery"], 1)
+
+    def test_malformed_cache_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cache.jsonl"
+            path.write_text("{not-json}\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "malformed"):
+                discovery.load_cache(path)
+
+    def test_youtube_uses_metadata_only_arguments(self):
+        info = {
+            "id": "abc123", "title": "Episode", "duration": 600,
+            "chapters": [
+                {"start_time": 0, "title": "Start"},
+                {"start_time": 120, "title": "Next"},
+            ],
+            "webpage_url": "https://www.youtube.com/watch?v=abc123",
+        }
+        completed = type("Result", (), {"stdout": json.dumps(info)})()
+        mapping = {"Sample": {"Episode": {
+            "url": "https://www.youtube.com/watch?v=abc123",
+            "video_title": "Episode",
+        }}}
+        with patch.object(discovery.shutil, "which", return_value="/usr/bin/yt-dlp"), \
+             patch.object(discovery.subprocess, "run", return_value=completed) as run:
+            result = discovery.discover_youtube(
+                row("Episode"), mapping, "yt-dlp", 10, 90
+            )
+        args = run.call_args.args[0]
+        self.assertIn("--skip-download", args)
+        self.assertIn("--dump-single-json", args)
+        self.assertNotIn("--write-subs", args)
+        self.assertEqual(result["status"], "CHAPTERS_FOUND")
+        self.assertEqual(result["duration_seconds"], 600)
+        self.assertFalse(result["sidecar_written"])
+
+    def test_report_never_claims_media_or_sidecar_writes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            coverage = self.write_coverage(root, [row("Episode")])
+            with patch.object(discovery, "discover_one", return_value=self.found()):
+                report = discovery.build_report(
+                    coverage, {}, {}, None, False, False, 50, "yt-dlp", 10, 90
+                )
+            self.assertTrue(report["read_only"])
+            self.assertFalse(report["media_modified"])
+            self.assertFalse(report["sidecars_written"])
+
+
+    def test_public_mirror_description_fallback_validates_all_chapters(self):
+        description = """0:00 Sam Tallent on Brut and writing novels
+11:41 Road comedy’s rough rooms and club economics
+24:10 Brut casting talk and favorite dark films
+33:33 Unpaid comedy gigs and family book stories
+40:32 WWE fandom, Ric Flair, and Andre the Giant
+52:36 Mike Tyson documentary and Russell Brand news
+59:28 Sponsor messages
+1:03:16 Adam Ray joins the podcast
+1:16:48 Writers, noir novels, and kids’ movie nostalgia
+1:28:06 Adam Ray’s Seattle sports connections
+1:34:36 Pregnancy news and closing plugs"""
+        mapping = {"We Might Be Drunk": {
+            "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril": {
+                "source_url": "https://zolotube.com/watch?v=aNaacpy_oUs",
+                "video_url": "https://www.youtube.com/watch?v=aNaacpy_oUs",
+                "video_title": "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril - We Might Be Drunk Podcast",
+                "video_duration_seconds": 6311,
+                "description": description,
+            }
+        }}
+        episode = row(
+            "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril",
+            show="We Might Be Drunk", duration=6338.769,
+        )
+        result = discovery.discover_public_description(episode, mapping, 90)
+        self.assertEqual(result["status"], "CHAPTERS_FOUND")
+        self.assertEqual(result["chapter_count"], 11)
+        self.assertEqual(result["chapters"][3]["start_seconds"], 2013)
+        self.assertEqual(result["chapters"][4]["start_seconds"], 2432)
+        self.assertEqual(result["chapters"][6]["start_seconds"], 3568)
+        self.assertEqual(result["source"]["type"], "Public mirrored description chapters")
+        self.assertEqual(result["source"]["url"], "https://zolotube.com/watch?v=aNaacpy_oUs")
+        self.assertEqual(result["source"]["video_id"], "aNaacpy_oUs")
+        self.assertEqual(result["source"]["duration_delta_seconds"], 27.769)
+        self.assertTrue(result["review_required"])
+        self.assertFalse(result["sidecar_written"])
+
+    def test_public_description_is_tried_before_unavailable_youtube_metadata(self):
+        description = """0:00 Opening
+1:00 Next chapter"""
+        mapping = {"Sample": {"Episode": {
+            "source_url": "https://mirror.example/watch?id=abc123",
+            "video_url": "https://www.youtube.com/watch?v=abc123",
+            "video_title": "Episode",
+            "video_duration_seconds": 600,
+            "description": description,
+        }}}
+        with patch.object(discovery, "discover_youtube", side_effect=RuntimeError("YouTube blocked")) as youtube:
+            result = discovery.discover_one(
+                row("Episode"), "", {}, "yt-dlp", 10, 90, mapping,
+            )
+        youtube.assert_not_called()
+        self.assertEqual(result["status"], "CHAPTERS_FOUND")
+        self.assertEqual(result["source"]["type"], "Public mirrored description chapters")
+
+    def test_public_description_duration_mismatch_is_rejected(self):
+        mapping = {"Sample": {"Episode": {
+            "source_url": "https://mirror.example/watch?id=abc123",
+            "video_url": "https://www.youtube.com/watch?v=abc123",
+            "video_title": "Episode",
+            "video_duration_seconds": 500,
+            "description": "0:00 Opening\\n1:00 Next chapter",
+        }}}
+        with self.assertRaisesRegex(ValueError, "differs from local audio"):
+            discovery.discover_public_description(row("Episode"), mapping, 10)
+
+    def test_public_description_cache_key_tracks_description_changes(self):
+        episode = row("Episode")
+        base = {
+            "source_url": "https://mirror.example/watch?id=abc123",
+            "video_url": "https://www.youtube.com/watch?v=abc123",
+            "video_title": "Episode",
+            "video_duration_seconds": 600,
+            "description": "0:00 Opening\\n1:00 Next chapter",
+        }
+        changed = {**base, "description": "0:00 Opening\\n2:00 Different chapter"}
+        self.assertNotEqual(
+            discovery.episode_key(episode, public_description=base),
+            discovery.episode_key(episode, public_description=changed),
+        )
+
+
+
+if __name__ == "__main__":
+    unittest.main()
