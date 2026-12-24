@@ -19,6 +19,7 @@ from pathlib import Path
 
 import rss_chapter_preview
 import youtube_chapter_discovery
+import official_episode_page_discovery
 
 
 def identity(value: object) -> str:
@@ -309,6 +310,15 @@ def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
                 return found
         except Exception as exc:
             errors.append({"source": "rss", "error": str(exc)})
+    # RSS item link -> exact publisher episode page. This is a bounded,
+    # free fallback and runs only when RSS notes did not already yield chapters.
+    if feed_url:
+        try:
+            found = official_episode_page_discovery.discover(row, feed_url, timeout)
+            if found:
+                return found
+        except Exception as exc:
+            errors.append({"source": "official_episode_page", "error": str(exc)})
     try:
         found = discover_public_description(
             row, public_descriptions or {}, duration_tolerance
