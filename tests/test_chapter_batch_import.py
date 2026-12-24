@@ -65,7 +65,7 @@ class ChapterBatchImportTests(unittest.TestCase):
             self.assertEqual(report["status"], "CREATED")
             self.assertIn("[CHAPTER]", content)
             self.assertIn("START=120000", content)
-            self.assertIn("; Source URL: https://mirror.example/watch?id=abc", content)
+            self.assertIn("; Source URL: https://mirror.example/watch?id\\=abc", content)
             self.assertFalse(report["media_modified"])
 
     def test_never_overwrites_existing_sidecar(self):
