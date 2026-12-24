@@ -43,7 +43,7 @@ script into `$PREFIX/bin`:
 gh api 'repos/jaykidd13/pod2m4b/contents/termux_install.sh?ref=main' --jq .content | base64 -d | bash
 ```
 
-The installer stages the publication-date-first release branch under
+The installer stages the current main branch under
 `~/.local/share/pod2m4b/releases`, verifies the CLI and companion-module
 imports from outside the checkout, backs up any existing launcher, and
 atomically installs a small launcher that points to the staged release.
@@ -62,13 +62,16 @@ gh api 'repos/jaykidd13/pod2m4b/contents/termux_download_first.sh?ref=main' --jq
 This runs the production converter against the downloaded Podcast Addict audio
 folder. **Downloaded files—not OPML subscriptions—define the queue.** The
 converter probes all downloaded episodes, resolves verified publication dates,
-and then selects **at most the 100 newest publication-dated episodes across the
-entire library**, not 100 per show. Episodes are processed globally by
+and then selects **at most the 6 newest publication-dated episodes across the
+entire library**, not separately per show. Episodes are processed globally by
 publication date, newest first; filesystem download timestamps are retained as
 download provenance only and never determine priority. Episodes without a
 verified full publication date are held for review and are not assigned a
 guessed date. The cap is applied after date resolution, so an unknown-date
-episode cannot displace a verified episode. RSS is not required when a trusted
+episode cannot displace a verified episode. Use `--limit N` to override the
+six-episode default (for example, `--limit 100` for a larger batch). The full
+library still must be probed to preserve globally correct publication-date
+ordering before the cap is applied. RSS is not required when a trusted
 embedded or other supported publication-date source is available. Because
 priority cannot be known until dates are resolved, this full-library preflight
 takes longer than the previous download-time-first scan; Apple show-feed
@@ -152,7 +155,7 @@ AUDIOS/
 
 This keeps every episode's timestamp markers on that episode's own timeline.
 Episodes are selected into one **library-wide newest-publication-date-first
-queue** across all show folders, capped at the 100 newest verified publication
+queue** across all show folders, capped at the 6 newest verified publication
 dates per batch run. The converter probes the downloaded candidates and
 resolves publication dates before applying the cap. Equal publication dates
 use show and filename as deterministic tie-breakers. Download timestamps are
@@ -169,7 +172,7 @@ Addict's `lyrics-eng` metadata is supported, including the timestamp formats
 verified with the 60 Songs and Cinephobe acceptance samples. External episode
 FFmetadata sidecars can contribute additional chapter entries; their
 timestamps are merged with timestamp markers from show notes. The companion
-text file retains descriptive show notes and links. Accepted timestamped note lines are moved into M4B chapters and are not duplicated into the companion text file. When timestamped notes contain no remaining descriptive text, no chapter-only TXT file is created.
+text file retains descriptive show notes and links. Timestamped publisher note lines are retained in the embedded description/comment and companion TXT while also being converted into M4B chapters. The complete readable publisher notes are preserved; chapter extraction does not remove their timestamp lines.
 
 External HTML note lookup supports:
 - `AUDIOS/Podcast-Notes/Show Name.html` (used when the show folder has one episode)
