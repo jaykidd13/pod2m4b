@@ -67,7 +67,7 @@ Updated: 2026-12-24
 - No paid APIs, subscriptions, trials, or purchases.
 
 ## Next milestone
-Make the Issue #62 acceptance script test current main, then complete the device-side fast regression and read-only Sam/Nate acceptance. Do not start performance benchmarking until the active-lock check and benchmark exit-code/output-detection fixes are verified.
+Run `termux_batch_chapter_coverage.sh` on the device and review the complete read-only inventory. Use its `NEEDS_PUBLIC_DISCOVERY` rows to prioritize verified free public chapter recovery. Keep Issue #62 acceptance and performance benchmarking separate; do not convert until coverage evidence is reviewed.
 
 
 ## Read-only batch chapter coverage milestone
@@ -75,6 +75,6 @@ Make the Issue #62 acceptance script test current main, then complete the device
 - Adds validated embedded source chapter starts/titles to the existing read-only audit JSON.
 - Keeps embedded source chapters separate from timestamped notes.
 - Adds a read-only Termux runner to classify existing M4Bs, embedded source chapters, note timestamps, public-discovery candidates, review rows, and blocked sources.
-- The prior equivalent branch passed Python 3.11–3.14 and the read-only Sam/Nate discovery validations; this latest-main branch requires its own final CI pass.
+- PR #83 merged as `b88d6e4d49c5dceeb5463a2bff41d73c3f9ec387`; required CI run #51669674219 passed all seven jobs: Python 3.11–3.14 and the read-only Sam RSS, Sam mirrored-description, and combined Sam/Nate validations.
 - Device inventory remains pending.
 - Safety: no downloads, network discovery, sidecar creation, conversion, renaming, deletion, or media writes.
