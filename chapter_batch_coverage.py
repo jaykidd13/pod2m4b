@@ -104,13 +104,15 @@ def classify(episode: dict, outputs: list[dict], tolerance: float) -> dict:
         status = "NEEDS_REVIEW"
     elif audit_status == "INVALID_SOURCE":
         status = "FAILED_OR_BLOCKED"
-    elif audit_status == "NEEDS_REVIEW":
+    elif audit_status == "NEEDS_REVIEW" and (source_count or episode.get("issues")):
         status = "NEEDS_REVIEW"
     elif source_count >= 2 and audit_status == "READY":
         status = "SOURCE_CHAPTERS_AVAILABLE"
     elif source_count == 1:
         status = "NEEDS_REVIEW"
     else:
+        # An audit review flag with no source chapters must still be searched;
+        # audit_status is kept on the row and results still require review.
         status = "NEEDS_PUBLIC_DISCOVERY"
     return {
         "show": episode["show"],
