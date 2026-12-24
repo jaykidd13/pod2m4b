@@ -4,7 +4,7 @@ set +e
 umask 077
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BASE="$HOME/.cache/pod2m4b"
-RELEASE_BRANCH="release/date-first-resolver-fix-20261222"
+RELEASE_BRANCH="main"
 APP="$BASE/releases/publication-date-first-$STAMP"
 SRC="/sdcard/Android/media/com.bambuna.podcastaddict/podcast"
 OUT="/sdcard/Download/AUDIOS"
@@ -14,10 +14,20 @@ mkdir -p "$BASE/releases" || exit 1
 exec > >(tee -a "$LOG") 2>&1
 RC=0
 MODE=CONVERT
-for arg in "$@"; do
+LIMIT=6
+while [ "$#" -gt 0 ]; do
+  arg="$1"
+  shift
   case "$arg" in
     --dry-run) MODE=DRY_RUN ;;
     --system-status) MODE=SYSTEM_STATUS ;;
+    --limit)
+      [ "$#" -gt 0 ] || { echo "BLOCKED: --limit requires a number"; exit 2; }
+      LIMIT="$1"
+      shift
+      case "$LIMIT" in *[!0-9]*|"") echo "BLOCKED: invalid --limit: $LIMIT"; exit 2 ;; esac
+      [ "$LIMIT" -ge 1 ] || { echo "BLOCKED: --limit must be at least 1"; exit 2; }
+      ;;
     *) echo "BLOCKED: unsupported option $arg"; exit 2 ;;
   esac
 done
@@ -50,12 +60,11 @@ fail() { echo "BLOCKED: $1"; RC=1; finish; }
 echo "========== POD2M4B DOWNLOAD-FIRST =========="
 echo "OPML is not used. Subscriptions do not determine the queue."
 echo "Downloaded files define the queue; verified publication date determines priority."
-for c in gh git python; do command -v "$c" >/dev/null 2>&1 || fail "Missing command: $c"; done
+for c in git python; do command -v "$c" >/dev/null 2>&1 || fail "Missing command: $c"; done
 if [ "$MODE" != SYSTEM_STATUS ]; then
   for c in ffmpeg ffprobe; do command -v "$c" >/dev/null 2>&1 || fail "Missing command: $c"; done
   [ -d "$SRC" ] || fail "Podcast Addict download folder is inaccessible: $SRC"
 fi
-gh auth status >/dev/null 2>&1 || fail "GitHub CLI is not authenticated."
 python -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)' || fail "Python 3.11+ required."
 if [ -d "$APP/.git" ]; then
   ORIGIN="$(git -C "$APP" remote get-url origin 2>/dev/null)"
@@ -66,8 +75,7 @@ if [ -d "$APP/.git" ]; then
   git -C "$APP" pull --ff-only origin "$RELEASE_BRANCH" || fail "Fast-forward update failed."
 elif [ -e "$APP" ]; then fail "Isolated checkout path exists but is not a Git repository."
 else
-  gh repo clone jaykidd13/pod2m4b "$APP" || fail "Repository clone failed."
-  git -C "$APP" switch -c "$RELEASE_BRANCH" --track "origin/$RELEASE_BRANCH" || fail "Cannot select publication-date-first release branch."
+  git clone --depth 1 --branch "$RELEASE_BRANCH" https://github.com/jaykidd13/pod2m4b.git "$APP" || fail "Repository clone failed."
 fi
 if [ "$MODE" = SYSTEM_STATUS ]; then
   echo "STATUS_ONLY=YES"
@@ -80,10 +88,10 @@ if [ "$MODE" = SYSTEM_STATUS ]; then
 fi
 echo "SOURCE_AUDIO_IS_READ_ONLY=YES"
 echo "EXISTING_M4B_OVERWRITE=DISABLED"
-echo "QUEUE_POLICY=LIBRARY_WIDE_NEWEST_100_VERIFIED_PUBLICATION_DATES_FIRST"
+echo "QUEUE_POLICY=LIBRARY_WIDE_NEWEST_${LIMIT}_VERIFIED_PUBLICATION_DATES_FIRST"
 echo "Starting production converter: verified publication date, newest first..."
-if [ "$MODE" = DRY_RUN ]; then python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --dry-run
-else python "$APP/pod2m4b" --source "$SRC" --output "$OUT"; fi
+if [ "$MODE" = DRY_RUN ]; then python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --limit "$LIMIT" --dry-run
+else python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --limit "$LIMIT"; fi
 RC=$?
 echo "CONVERTER_EXIT_CODE=$RC"
 finish
