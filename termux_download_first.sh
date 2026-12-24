@@ -13,6 +13,7 @@ SUMMARY="$BASE/download-first-summary-$STAMP.txt"
 mkdir -p "$BASE/releases" || exit 1
 exec > >(tee -a "$LOG") 2>&1
 RC=0
+BLOCKED_REASON=""
 MODE=CONVERT
 LIMIT=6
 while [ "$#" -gt 0 ]; do
@@ -22,13 +23,13 @@ while [ "$#" -gt 0 ]; do
     --dry-run) MODE=DRY_RUN ;;
     --system-status) MODE=SYSTEM_STATUS ;;
     --limit)
-      [ "$#" -gt 0 ] || { echo "BLOCKED: --limit requires a number"; exit 2; }
+      [ "$#" -gt 0 ] || { RC=2; BLOCKED_REASON="--limit requires a number"; MODE=INVALID_ARGUMENT; break; }
       LIMIT="$1"
       shift
-      case "$LIMIT" in *[!0-9]*|"") echo "BLOCKED: invalid --limit: $LIMIT"; exit 2 ;; esac
-      [ "$LIMIT" -ge 1 ] || { echo "BLOCKED: --limit must be at least 1"; exit 2; }
+      case "$LIMIT" in *[!0-9]*|"") RC=2; BLOCKED_REASON="invalid --limit: $LIMIT"; MODE=INVALID_ARGUMENT; break ;; esac
+      [ "$LIMIT" -ge 1 ] || { RC=2; BLOCKED_REASON="--limit must be at least 1"; MODE=INVALID_ARGUMENT; break; }
       ;;
-    *) echo "BLOCKED: unsupported option $arg"; exit 2 ;;
+    *) RC=2; BLOCKED_REASON="unsupported option $arg"; MODE=INVALID_ARGUMENT; break ;;
   esac
 done
 finish() {
@@ -57,6 +58,7 @@ finish() {
   exit "$RC"
 }
 fail() { echo "BLOCKED: $1"; RC=1; finish; }
+if [ "$RC" -ne 0 ]; then echo "BLOCKED: $BLOCKED_REASON"; finish; fi
 echo "========== POD2M4B DOWNLOAD-FIRST =========="
 echo "OPML is not used. Subscriptions do not determine the queue."
 echo "Downloaded files define the queue; verified publication date determines priority."
