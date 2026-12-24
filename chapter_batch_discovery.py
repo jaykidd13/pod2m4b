@@ -20,6 +20,7 @@ from pathlib import Path
 import rss_chapter_preview
 import youtube_chapter_discovery
 import official_episode_page_discovery
+import youtube_episode_search
 
 
 def identity(value: object) -> str:
@@ -352,6 +353,21 @@ def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
         except Exception as exc:
             errors.append({"source": "youtube", "error": str(exc)})
 
+    # Free automatic search is bounded to eight YouTube results. It is
+    # optional: do not turn an otherwise completed RSS/page search into an
+    # error merely because yt-dlp is not installed on this device.
+    automatic_youtube_available = bool(shutil.which(yt_dlp))
+    if automatic_youtube_available:
+        attempted.append("automatic_youtube_search")
+        try:
+            found = youtube_episode_search.discover(
+                row, yt_dlp, timeout, duration_tolerance
+            )
+            if found:
+                return found
+        except Exception as exc:
+            errors.append({"source": "automatic_youtube_search", "error": str(exc)})
+
     # A missing feed/map is not evidence that public notes do not exist.
     # Reserve NO_PUBLIC_CHAPTERS_FOUND for episodes where at least one
     # configured source was actually queried and all queried sources completed.
@@ -366,6 +382,7 @@ def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
                 ("rss_show_notes", bool(feed_url)),
                 ("public_mirrored_description", description_item is not None),
                 ("mapped_youtube_description", youtube_item is not None),
+                ("automatic_youtube_search", automatic_youtube_available),
             ) if not configured
         ],
         "errors": errors,
