@@ -4,7 +4,7 @@ Updated: 2026-12-24
 
 ## Verified release and code state
 - Repository: https://github.com/jaykidd13/pod2m4b
-- Current main at recovery update: `017eddad4fbfe636ecbab66199f9edc4a284024a`.
+- Current main at recovery update: `a2459ccf7debcee052447ba466848797899f3056`.
 - Timestamp-preservation fix merged in PR #77; merge commit: `20100870d7611173b8e5221044427b4384ffe6b1`.
 - PR #77 CI passed 6/6 jobs.
 - Current installed Termux release: `main-20261224-100356`, commit `cfb4699761f3b30fa8da76870ce01847e6f9f7bb`.
@@ -36,14 +36,14 @@ Updated: 2026-12-24
 - Keep production encoding at the verified production setting; do not lower the quality of the user's audiobook library to make tests faster.
 - Use short synthetic fixtures and focused metadata/chapter unit tests for rapid iteration.
 - Full-length decode and production validation remain required for release acceptance.
-- A fast Termux runner and an exact seven-chapter Ringer regression test are being added in branch `fix/fast-notes-smoke-20261224`; merge only after CI passes.
+- PR #78 merged as `a2459ccf7debcee052447ba466848797899f3056`; CI passed 7/7 jobs. Device staged runner passed 31 notes tests and 13 timestamp tests (including the exact seven-chapter Ringer regression), with no media writes.
 - The focused runner is read-only: no source audio scan, media writes, downloads, FFmpeg, or conversion.
 
 ## Open work and guarded PRs
-- #63: read-only batch chapter coverage scanner; open draft and reported merge conflicts. Review/rebase before considering merge.
+- #63: original scanner PR is stale/conflicting; replacement is being reconciled against current main with embedded-source-chapter evidence and a read-only Termux inventory runner.
 - #57: live FFmpeg progress/stall warnings; open draft against older release branch. Keep separate until rebased and tested.
 - #56: GitHub-side feed discovery; open, not yet exercised against the held-show batch. Do not add unverified feeds to production catalog.
-- #51: six-episode test cap; open against older release branch and not present on main. Reconcile against current CLI/Termux wrapper before porting.
+- #51: six-episode test cap remains stale on an older release branch; do not import until its effect on normal production defaults is explicitly reconciled.
 - Issue #62 acceptance remains a separate end-to-end coverage milestone; the Ringer regression does not establish full-library completion.
 
 ## Safety invariants
@@ -55,4 +55,4 @@ Updated: 2026-12-24
 - Keep all test and temporary work under the project cache; never use `/tmp`.
 
 ## Next milestone
-Merge the focused fast-notes regression runner after CI passes, then reconcile the six-episode cap and other useful open PRs against current main without importing stale branch state wholesale.
+Complete a read-only whole-library chapter-coverage inventory using current-main code, then use its NEEDS_PUBLIC_DISCOVERY rows to prioritize verified free public-source recovery. No production conversion until coverage evidence is reviewed.
