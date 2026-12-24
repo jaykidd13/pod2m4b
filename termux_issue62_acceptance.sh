@@ -146,20 +146,34 @@ PY
   --output-dir "$OUT/$SHOW" > "$REPORT/coverage.json"
 [ "$?" -eq 0 ] || fail "Coverage scanner failed; see coverage.json and run.log."
 
-# Confirm the scanner matched the two previously verified M4B paths.
-"$PYTHON" - "$REPORT/coverage.json" "$SAM_M4B" "$NATE_M4B" <<'PY'
+# Confirm exact M4B matches. Sam's single existing chapter is deliberately
+# classified NEEDS_REVIEW by the conservative scanner; for this explicitly
+# curated, read-only discovery test, promote only that exact Sam row in a
+# separate report copy. Nate remains ALREADY_CHAPTERED and is never queued.
+"$PYTHON" - "$REPORT/coverage.json" "$REPORT/discovery_input.json" "$SAM_M4B" "$NATE_M4B" <<'PY'
 import json, pathlib, sys
 report=json.loads(pathlib.Path(sys.argv[1]).read_text())
 expected={
- "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril":sys.argv[2],
- "Nate Bargatze w/ Mark Normand & Sam Morril":sys.argv[3],
+ "Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril":sys.argv[3],
+ "Nate Bargatze w/ Mark Normand & Sam Morril":sys.argv[4],
 }
-for row in report["episodes"]:
-    title=row["episode_title"]
-    match=row.get("existing_m4b") or {}
-    if title not in expected or pathlib.Path(match.get("path","")) != pathlib.Path(expected[title]):
+rows={row["episode_title"]:row for row in report["episodes"]}
+if set(rows) != set(expected):
+    raise SystemExit(f"BLOCKED: expected exactly Sam and Nate, got {sorted(rows)}")
+for title, path in expected.items():
+    match=rows[title].get("existing_m4b") or {}
+    if pathlib.Path(match.get("path","")) != pathlib.Path(path):
         raise SystemExit(f"BLOCKED: unexpected existing-M4B identity for {title}: {match}")
+if rows["Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril"]["status"] != "NEEDS_REVIEW":
+    raise SystemExit("BLOCKED: Sam's conservative coverage classification changed unexpectedly")
+if rows["Nate Bargatze w/ Mark Normand & Sam Morril"]["status"] != "ALREADY_CHAPTERED":
+    raise SystemExit("BLOCKED: Nate's existing chapter classification changed unexpectedly")
+rows["Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril"]["status"]="NEEDS_PUBLIC_DISCOVERY"
+pathlib.Path(sys.argv[2]).write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
 print("EXISTING_M4B_IDENTITIES=EXACT")
+print("SCANNER_SAM_STATUS=NEEDS_REVIEW")
+print("DISCOVERY_OVERRIDE=SAM_ONLY_EXPLICIT_REVIEW")
+print("SCANNER_NATE_STATUS=ALREADY_CHAPTERED")
 PY
 [ "$?" -eq 0 ] || fail "Coverage scanner did not identify the exact existing M4Bs."
 
@@ -190,7 +204,7 @@ pathlib.Path(path).write_text(json.dumps(data,ensure_ascii=False,indent=2),encod
 PY
 [ "$?" -eq 0 ] || fail "Could not create the curated description input."
 
-"$PYTHON" "$WORK/chapter_batch_discovery.py" "$REPORT/coverage.json" \
+"$PYTHON" "$WORK/chapter_batch_discovery.py" "$REPORT/discovery_input.json" \
   --feed "$SHOW=$FEED" --description-map "$REPORT/description_map.json" \
   --timeout 45 --duration-tolerance 90 > "$REPORT/discovery.json"
 [ "$?" -eq 0 ] || fail "Public discovery failed; see discovery.json and run.log."
@@ -205,7 +219,7 @@ by_title={row["episode_title"]:row for row in coverage["episodes"]}
 sam=by_title.get("Sam Tallent & Adam Ray w/ Mark Normand & Sam Morril")
 nate=by_title.get("Nate Bargatze w/ Mark Normand & Sam Morril")
 if not sam or not nate: raise SystemExit("BLOCKED: expected Sam/Nate coverage rows missing")
-if sam["status"] != "NEEDS_PUBLIC_DISCOVERY": raise SystemExit(f"BLOCKED: Sam coverage={sam['status']}")
+if sam["status"] != "NEEDS_REVIEW": raise SystemExit(f"BLOCKED: Sam scanner coverage={sam['status']}")
 if nate["status"] != "ALREADY_CHAPTERED": raise SystemExit(f"BLOCKED: Nate coverage={nate['status']}")
 if int((nate.get("existing_m4b") or {}).get("chapter_count",0)) != 9:
     raise SystemExit("BLOCKED: Nate's existing M4B does not report nine chapters")
@@ -234,7 +248,8 @@ if discovery.get("media_modified") or discovery.get("sidecars_written") or disco
     raise SystemExit("BLOCKED: discovery reported a write")
 lines=[
  "DEVICE_ACCEPTANCE=PASS",
- "SAM_STATUS=NEEDS_PUBLIC_DISCOVERY -> CHAPTERS_FOUND",
+ "SAM_SCANNER_STATUS=NEEDS_REVIEW (single existing chapter; conservative hold)",
+ "SAM_DISCOVERY_STATUS=CHAPTERS_FOUND (explicit one-row review override)",
  "SAM_CHAPTERS=11",
  "NATE_STATUS=ALREADY_CHAPTERED",
  "NATE_EXISTING_CHAPTERS=9",
