@@ -1,110 +1,102 @@
-"""Conservative show-name normalization and Apple podcast candidate ranking."""
+"""Small, conservative helpers for Apple podcast show matching."""
 from __future__ import annotations
 
 import re
 import unicodedata
 from difflib import SequenceMatcher
 
-_GENERIC = {"a", "an", "and", "of", "the", "in", "on", "for", "to", "with",
-            "podcast", "podcasts", "show", "radio"}
-_PREFIXES = ("the ",)
-_SUFFIXES = (" podcast", " podcasts", " show", " radio")
-
 
 def normalize_show_name(value: object) -> str:
-    """Normalize Unicode, punctuation, apostrophes and separators for matching."""
+    """Normalize punctuation and common filename underscore apostrophes once."""
     text = unicodedata.normalize("NFKD", str(value or "")).casefold()
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
     text = text.replace("&", " and ")
+    # Filename-safe titles commonly encode contractions as can_t / stavvy_s.
+    text = re.sub(r"(?<=[a-z])_([st])\b", r"\1", text)
     text = re.sub(r"['’‘`]", "", text)
     text = re.sub(r"[^a-z0-9]+", " ", text)
     text = " ".join(text.split())
-    changed = True
-    while changed:
-        changed = False
-        for prefix in _PREFIXES:
-            if text.startswith(prefix):
-                text = text[len(prefix):]
-                changed = True
-        for suffix in _SUFFIXES:
-            if text.endswith(suffix):
-                text = text[:-len(suffix)].strip()
-                changed = True
+    if text.startswith("the "):
+        text = text[4:]
+    for suffix in (" podcast", " podcasts", " show", " radio"):
+        if text.endswith(suffix):
+            text = text[:-len(suffix)].strip()
+            break
     return text
 
 
 def search_queries(show: str) -> list[str]:
-    """Return at most three distinct useful queries, in priority order."""
+    """Build the primary normalized query and up to two useful fallbacks."""
     raw = " ".join(str(show or "").split()).strip()
-    normalized = normalize_show_name(raw)
-    if not raw or not normalized:
+    primary = normalize_show_name(raw)
+    if not primary:
         return []
-    queries = [normalized]
-    # Strip only a trailing descriptive subtitle after a colon/dash when the
-    # leading phrase is substantial; keep the full normalized title first.
-    phrase = re.split(r"\s+(?::|[-–—|])\s+", raw, maxsplit=1)[0].strip()
-    phrase_norm = normalize_show_name(phrase)
-    if len(phrase_norm.split()) >= 2 and phrase_norm != normalized:
-        queries.append(phrase_norm)
-    # When the original title explicitly names a host, search the distinctive
-    # show phrase plus that host. Do not invent artist names.
-    match = re.search(r"\bwith\s+(.+)$", raw, flags=re.I)
-    if match:
-        host = normalize_show_name(match.group(1))
-        base = normalize_show_name(raw[:match.start()])
-        host_query = " ".join(part for part in (base, host) if part)
-        if host_query and host_query not in queries:
-            queries.append(host_query)
-    # For underscore/punctuation variants the normalized query is sufficient;
-    # retain the literal raw title as a fallback when materially different.
-    if len(queries) < 3 and raw.casefold() != normalized.casefold():
-        if raw not in queries:
-            queries.append(raw)
+    queries = [primary]
+    # A subtitle can obscure a distinctive show name in Apple's search.
+    phrase = re.split(r"\s*[:|–—-]\s*", raw, maxsplit=1)[0]
+    phrase = normalize_show_name(phrase)
+    if len(phrase.split()) >= 2 and phrase != primary:
+        queries.append(phrase)
+    # Only use a host query when the host is explicitly present in the name.
+    host = re.search(r"\bwith\s+(.+)$", raw, flags=re.I)
+    if host:
+        base = normalize_show_name(raw[:host.start()])
+        host_name = normalize_show_name(host.group(1))
+        query = " ".join(part for part in (base, host_name) if part)
+        if query and query not in queries:
+            queries.append(query)
     return queries[:3]
 
 
 def score_candidate(show: str, candidate: dict) -> dict:
     target = normalize_show_name(show)
     title = normalize_show_name(candidate.get("podcast_title", ""))
-    target_tokens = set(target.split()) - _GENERIC
-    title_tokens = set(title.split()) - _GENERIC
     exact = bool(target and title and target == title)
-    if not target or not title:
-        similarity = overlap = 0.0
-    else:
-        similarity = SequenceMatcher(None, target, title).ratio()
-        overlap = (len(target_tokens & title_tokens) / len(target_tokens | title_tokens)
-                   if target_tokens | title_tokens else 0.0)
-    artist = normalize_show_name(candidate.get("artist", ""))
-    artist_tokens = set(artist.split()) - _GENERIC
-    artist_match = bool(target_tokens and artist_tokens and
-                        (target_tokens <= artist_tokens or
-                         len(target_tokens & artist_tokens) >= 2))
-    # Artist and catalog size are tie-breakers, never enough to create a match.
-    score = 1.0 if exact else (0.72 * similarity + 0.28 * overlap)
-    if artist_match:
-        score = min(0.99, score + 0.08)
-    tier = ("EXACT" if exact else "STRONG_REVIEW" if score >= 0.78
-            else "POSSIBLE_REVIEW" if score >= 0.48 else "WEAK_REVIEW")
+    similarity = SequenceMatcher(None, target, title).ratio() if target and title else 0.0
+    target_words = set(target.split())
+    artist_words = set(normalize_show_name(candidate.get("artist", "")).split())
+    artist_match = bool(target_words and artist_words and
+                        (target_words <= artist_words or
+                         len(target_words & artist_words) >= 2))
     return {
-        "match_score": round(score, 4),
-        "match_tier": tier,
+        "exact_title_match": exact,
         "title_similarity": round(similarity, 4),
-        "token_overlap": round(overlap, 4),
         "artist_match": artist_match,
         "verification_required": True,
     }
 
 
 def rank_candidates(candidates: list[dict]) -> list[dict]:
-    """Sort by confidence, using track count only as a deterministic tie-break."""
+    """Rank title identity first; artist then episode count break ties."""
     def key(item: dict):
-        count = item.get("track_count")
         try:
-            count = int(count)
+            count = int(item.get("track_count"))
         except (TypeError, ValueError):
             count = -1
-        return (-float(item.get("match_score", 0)), -count,
-                str(item.get("podcast_title", "")).casefold(),
-                str(item.get("feed_url", "")))
+        return (
+            not bool(item.get("exact_title_match")),
+            -float(item.get("title_similarity", 0)),
+            not bool(item.get("artist_match")),
+            -count,
+            str(item.get("podcast_title", "")).casefold(),
+            str(item.get("feed_url", "")),
+        )
     return sorted(candidates, key=key)
+
+
+def needs_fallback_search(candidates: list[dict]) -> bool:
+    """Search again only if the primary results are weak or genuinely tied."""
+    ranked = rank_candidates(candidates)
+    if not ranked:
+        return True
+    exact = [item for item in ranked if item.get("exact_title_match")]
+    if exact:
+        return len({item.get("feed_url") for item in exact}) > 1
+    top = ranked[0]
+    second = ranked[1] if len(ranked) > 1 else None
+    convincing = (float(top.get("title_similarity", 0)) >= 0.86 and
+                  bool(top.get("artist_match")))
+    ambiguous = (second is not None and
+                 abs(float(top.get("title_similarity", 0)) -
+                     float(second.get("title_similarity", 0))) < 0.08)
+    return not convincing or ambiguous
