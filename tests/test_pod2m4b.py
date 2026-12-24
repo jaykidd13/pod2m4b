@@ -266,7 +266,9 @@ More descriptive context after the chapter list."""
         ])
         self.assertEqual(
             description,
-            "0:00 Note intro\\n1:30 New segment\\nDescription text",
+            """0:00 Note intro
+1:30 New segment
+Description text""",
         )
 
 class RssNotesTests(unittest.TestCase):
