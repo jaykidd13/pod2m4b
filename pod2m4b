@@ -1529,6 +1529,12 @@ def _pod2m4b_audit(args):
                     "Publication date is missing or incomplete; verify before naming."
                 )
             row["duration_seconds"] = round(duration_ms(info) / 1000, 3)
+            row["source_chapters"] = [
+                {"start_ms": start_ms, "title": title}
+                for start_ms, title in _pod2m4b_embedded_chapter_items(
+                    info, row["duration_seconds"]
+                )
+            ]
             row["audio_streams"] = len(audio)
             row["audio"] = [{
                 "codec": item.get("codec_name"),
