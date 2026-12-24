@@ -34,7 +34,7 @@ def result():
 class ChapterBatchImportTests(unittest.TestCase):
     def test_dry_run_validates_without_writing(self):
         with tempfile.TemporaryDirectory() as temp:
-            output = Path(temp) / "Podcast-Notes" / "We Might Be Drunk" / "episode.ffmeta"
+            output = bridge.conversion_sidecar_path(Path(temp), "We Might Be Drunk", Path("/podcast/episode.mp3"))
             report = bridge.import_result(
                 result(), "We Might Be Drunk", "Sam Tallent & Adam Ray",
                 600.0, output, 15.0,
@@ -46,7 +46,7 @@ class ChapterBatchImportTests(unittest.TestCase):
 
     def test_apply_requires_explicit_approval(self):
         with tempfile.TemporaryDirectory() as temp:
-            output = Path(temp) / "episode.ffmeta"
+            output = bridge.conversion_sidecar_path(Path(temp), "We Might Be Drunk", Path("/podcast/episode.mp3"))
             with self.assertRaisesRegex(ValueError, "--approve"):
                 bridge.import_result(
                     result(), "We Might Be Drunk", "Sam Tallent & Adam Ray",
@@ -56,7 +56,7 @@ class ChapterBatchImportTests(unittest.TestCase):
 
     def test_approved_apply_creates_conversion_sidecar(self):
         with tempfile.TemporaryDirectory() as temp:
-            output = Path(temp) / "Podcast-Notes" / "We Might Be Drunk" / "episode.ffmeta"
+            output = bridge.conversion_sidecar_path(Path(temp), "We Might Be Drunk", Path("/podcast/episode.mp3"))
             report = bridge.import_result(
                 result(), "We Might Be Drunk", "Sam Tallent & Adam Ray",
                 600.0, output, 15.0, apply=True, approve=True,
@@ -70,7 +70,7 @@ class ChapterBatchImportTests(unittest.TestCase):
 
     def test_never_overwrites_existing_sidecar(self):
         with tempfile.TemporaryDirectory() as temp:
-            output = Path(temp) / "episode.ffmeta"
+            output = bridge.conversion_sidecar_path(Path(temp), "We Might Be Drunk", Path("/podcast/episode.mp3"))
             output.write_text("keep this", encoding="utf-8")
             with self.assertRaisesRegex(FileExistsError, "refusing to overwrite"):
                 bridge.import_result(
@@ -92,6 +92,15 @@ class ChapterBatchImportTests(unittest.TestCase):
                 bad, "We Might Be Drunk", "Sam Tallent & Adam Ray",
                 600.0, Path("episode.ffmeta"),
             )
+
+    def test_sidecar_path_matches_conversion_lookup(self):
+        expected = Path("/output/Podcast-Notes/We Might Be Drunk/episode.ffmeta")
+        self.assertEqual(
+            bridge.conversion_sidecar_path(
+                Path("/output"), "We Might Be Drunk", Path("/podcast/episode.mp3")
+            ),
+            expected,
+        )
 
     def test_rejects_duration_mismatch(self):
         with self.assertRaisesRegex(ValueError, "duration differs"):
