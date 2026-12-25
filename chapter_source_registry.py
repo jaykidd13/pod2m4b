@@ -11,7 +11,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-TIMESTAMP = re.compile(r"(?<!\\d)(?:\\d{1,2}:)?\\d{1,2}:\\d{2}(?!\\d)")
+TIMESTAMP = re.compile(r"(?<!\d)(?:\d{1,2}:)?\d{1,2}:\d{2}(?!\d)")
 
 
 def norm(value):
