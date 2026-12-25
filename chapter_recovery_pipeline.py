@@ -95,7 +95,7 @@ def feed_shows(candidates: dict) -> set[str]:
 
 def rank_episode(row: dict, candidate_shows: set[str],
                  reviewed: dict[tuple[str, str], dict],
-                 rss_chapters: set[tuple[str, str]],
+                 rss_chapters: dict[tuple[str, str], bool],
                  yt_available: bool) -> tuple[int, str, list[str]]:
     key = episode_id(row.get("show"), row.get("episode_title") or row.get("title"))
     reasons = []
