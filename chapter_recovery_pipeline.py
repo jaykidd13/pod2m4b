@@ -208,8 +208,7 @@ def run_pipeline(coverage_path: Path, candidates_path: Path | None,
         ) as handle:
             ranked_path = Path(handle.name)
             json.dump(ranked, handle, ensure_ascii=False)
-            handle.write("
-")
+            handle.write("\\n")
         runner.KNOWN_NO_RSS_TIMESTAMPS = prior_skip
         report = runner.run(
             ranked_path, {}, candidates, set(), cache_path,
