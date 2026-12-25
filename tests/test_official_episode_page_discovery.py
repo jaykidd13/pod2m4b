@@ -59,5 +59,17 @@ class OfficialPageTests(unittest.TestCase):
         page = PAGE.replace(b"12:34 Interview begins", b"No timestamp here").replace(b"45:00 Closing thoughts", b"Still no timestamp")
         self.assertIsNone(self.run_page(page))
 
+    def test_ordering_failure_has_machine_readable_review_code(self):
+        with self.assertRaises(discovery.OfficialPageValidationError) as caught:
+            self.run_page(PAGE.replace(b"45:00 Closing", b"10:00 Closing"))
+        self.assertEqual(caught.exception.reason_code, "OFFICIAL_PAGE_TIMESTAMP_ORDER")
+        self.assertTrue(caught.exception.details.get("page_url"))
+
+    def test_title_failure_has_machine_readable_review_code(self):
+        with self.assertRaises(discovery.OfficialPageValidationError) as caught:
+            self.run_page(PAGE.replace(b"Exact Episode - Sample", b"Different Episode"))
+        self.assertEqual(caught.exception.reason_code, "OFFICIAL_PAGE_TITLE_MISMATCH")
+        self.assertEqual(caught.exception.details.get("episode_title"), "Exact Episode")
+
 if __name__ == "__main__":
     unittest.main()
