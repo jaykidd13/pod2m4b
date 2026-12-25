@@ -30,6 +30,35 @@ class RankedRecoveryTests(unittest.TestCase):
         self.assertEqual(record["timestamp_count"], 0)
         self.assertEqual(record["feed_url"], "https://example.com/feed")
 
+    def test_flat_rss_preview_timestamp_evidence_enters_episode_ranking(self):
+        preview = {
+            "episodes": [
+                {"show": "Sample", "episode_title": "Good",
+                 "status": "TIMESTAMPS_VALIDATED_AGAINST_AUDIT_DURATION",
+                 "accepted_timestamp_count": 4, "feed_url": "https://example.com/feed"},
+                {"show": "Sample", "episode_title": "Empty",
+                 "status": "EXACT_NOTES_FOUND_NO_USABLE_TIMESTAMPS",
+                 "accepted_timestamp_count": 0, "feed_url": "https://example.com/feed"},
+            ]
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "preview.json"
+            path.write_text(json.dumps(preview), encoding="utf-8")
+            index = pipeline.load_review_index(None, path)
+        good = index[pipeline.episode_id("Sample", "Good")]
+        empty = index[pipeline.episode_id("Sample", "Empty")]
+        self.assertEqual(good["timestamp_count"], 4)
+        self.assertEqual(empty["timestamp_count"], 0)
+        self.assertEqual(good["feed_url"], "https://example.com/feed")
+        good_rank = pipeline.rank_episode(
+            {"show": "Sample", "episode_title": "Good"}, set(), index, {}, False
+        )
+        empty_rank = pipeline.rank_episode(
+            {"show": "Sample", "episode_title": "Empty"}, set(), index, {}, False
+        )
+        self.assertEqual(good_rank[1], "TIMESTAMPED_RSS_NOTES")
+        self.assertGreater(good_rank[0], empty_rank[0])
+
     def test_timestamp_bearing_sources_rank_above_known_empty_rss_notes(self):
         candidates = {"shows": [{"show": "Sample", "candidates": [{"feed_url": "https://example.com/feed"}]}]}
         reviewed = {
