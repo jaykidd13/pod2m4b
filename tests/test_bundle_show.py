@@ -72,6 +72,14 @@ class BundleShowTests(unittest.TestCase):
         self.assertEqual(self.bundle.read_bytes(), b"created concurrently")
         self.assertEqual([p.name for p in self.output.iterdir()], [self.bundle.name])
 
+    def test_failed_publication_removes_our_reservation(self):
+        self.add("a.mp3", "Only", 2, "2026-01-01")
+        self.output.mkdir()
+        with mock.patch.object(bundle_show.os, "replace", side_effect=OSError("simulated")):
+            self.assertEqual(self.run_bundle(), 1)
+        self.assertFalse(self.bundle.exists())
+        self.assertEqual(list(self.output.iterdir()), [])
+
     def test_undated_episode_stops_the_run(self):
         self.add("a.mp3", "Dated", 2, "2026-01-01")
         self.add("b.mp3", "Undated", 2)
