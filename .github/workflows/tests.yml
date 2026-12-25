@@ -44,7 +44,7 @@ jobs:
           print("UTC_OFFSET_SAMPLE=", __import__("datetime").datetime(2026, 1, 1, tzinfo=zone).strftime("%z"))
           PY
       - name: Compile source and tests
-        run: python -m compileall -q pod2m4b recovery_runner.py chapter_discovery_run.py chapter_recovery_pipeline.py tests
+        run: python -m compileall -q pod2m4b recovery_runner.py chapter_discovery_run.py chapter_recovery_pipeline.py chapter_source_registry.py tests
       - name: Run regression tests
         shell: bash
         run: |
