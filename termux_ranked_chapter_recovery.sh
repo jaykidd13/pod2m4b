@@ -32,6 +32,9 @@ else
 fi
 RSS_PREVIEW="${POD2M4B_RSS_PREVIEW:-$(latest_file 'rss-exact-preview-*.json')}"
 RSS_REVIEW="${POD2M4B_RSS_REVIEW:-$(latest_file 'rss-notes-content-review-*.json')}"
+PRIOR_REPORT="$(latest_file 'ranked-chapter-recovery-*.json')"
+PRIOR_ARGS=()
+if [ -s "$PRIOR_REPORT" ]; then PRIOR_ARGS+=(--prior-report "$PRIOR_REPORT"); fi
 
 {
   echo "============================================================"
@@ -48,7 +51,8 @@ RSS_REVIEW="${POD2M4B_RSS_REVIEW:-$(latest_file 'rss-notes-content-review-*.json
   echo "REPORT=$REPORT"
   echo "MEDIA_WRITE_POLICY=FORBIDDEN"
   echo "SIDECAR_WRITE_POLICY=FORBIDDEN"
-  echo "SUCCESS_CACHE_POLICY=READ_ONLY"\n  echo "TEMPORARY_FEED_CACHE_POLICY=PROJECT_CACHE_ONLY_AND_REMOVED"
+  echo "SUCCESS_CACHE_POLICY=READ_ONLY"
+  echo "TEMPORARY_FEED_CACHE_POLICY=PROJECT_CACHE_ONLY_AND_REMOVED"
   echo
 } | tee "$LOG"
 
@@ -99,7 +103,8 @@ python chapter_recovery_pipeline.py "$COVERAGE" \
   --cache "$DISCOVERY_CACHE" \
   --report "$REPORT" \
   --limit "${POD2M4B_RECOVERY_LIMIT:-264}" \
-  --timeout "${POD2M4B_RECOVERY_TIMEOUT:-45}" 2>&1 | tee -a "$LOG"
+  --timeout "${POD2M4B_RECOVERY_TIMEOUT:-45}" \
+  "${PRIOR_ARGS[@]}" 2>&1 | tee -a "$LOG"
 PIPE_RC=${PIPESTATUS[0]}
 echo "PIPELINE_EXIT_CODE=$PIPE_RC" | tee -a "$LOG"
 echo "MEDIA_MODIFIED=NO" | tee -a "$LOG"
