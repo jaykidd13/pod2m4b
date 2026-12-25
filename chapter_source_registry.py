@@ -31,6 +31,24 @@ def build_registry(candidates, rss_preview=None, rss_review=None, episodes=None)
     for row in preview.get("shows", []):
         show = norm(row.get("show"))
         preview_by_show.setdefault(show, []).extend(row.get("candidate_previews", []))
+    # rss_chapter_preview.py emits flat episode rows, not nested candidate_previews.
+    # Preserve their feed identity so evidence is attributed to the correct candidate.
+    for item in preview.get("episodes", []):
+        show = norm(item.get("show"))
+        feed_url = _feed_url(item)
+        if not show or not feed_url:
+            continue
+        matched_item = {
+            "episode_title": item.get("episode_title") or item.get("title") or "",
+            "has_chapters": item.get("has_chapters"),
+            "description": item.get("description") or item.get("notes") or "",
+            "raw_timestamp_count": item.get("raw_timestamp_count", 0),
+            "accepted_timestamp_count": item.get("accepted_timestamp_count", 0),
+            "status": item.get("status", ""),
+        }
+        preview_by_show.setdefault(show, []).append({
+            "feed_url": feed_url, "matched": [matched_item],
+        })
 
     review_by_show = {}
     def walk_review(value, inherited_show="", inherited_feed=""):
@@ -92,7 +110,12 @@ def build_registry(candidates, rss_preview=None, rss_review=None, episodes=None)
                 bool(item.get("has_chapters")) for item in matched
             )
             feed["timestamp_bearing_episode_count"] = sum(
-                len(TIMESTAMP.findall(str(item.get("description") or item.get("notes") or ""))) >= 2
+                max(
+                    len(TIMESTAMP.findall(str(item.get("description") or item.get("notes") or ""))),
+                    int(item.get("raw_timestamp_count", 0) or 0),
+                    int(item.get("accepted_timestamp_count", 0) or 0),
+                ) >= 2
+                or item.get("status") == "TIMESTAMPS_VALIDATED_AGAINST_AUDIT_DURATION"
                 for item in matched
             )
             if feed["structured_chapter_episode_count"]:
@@ -101,6 +124,9 @@ def build_registry(candidates, rss_preview=None, rss_review=None, episodes=None)
                 feed["timestamp_evidence"] = "TIMESTAMPED_NOTES_CONFIRMED"
             elif matched and all(item.get("has_chapters") is False for item in matched):
                 feed["timestamp_evidence"] = "NO_STRUCTURED_CHAPTERS_IN_MATCHED_ITEMS"
+            elif matched and any(item.get("status") == "EXACT_NOTES_FOUND_NO_USABLE_TIMESTAMPS"
+                                  for item in matched):
+                feed["timestamp_evidence"] = "CONTENT_REVIEWED_NO_TIMESTAMP_EVIDENCE"
 
         for feed in feeds:
             if feed["timestamp_evidence"] == "UNINSPECTED":

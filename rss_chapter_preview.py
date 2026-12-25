@@ -131,16 +131,18 @@ def build_preview(audit_path: Path, feed_mapping: dict[str, str], timeout: int =
             title = str(episode.get("title") or "").strip()
             if title not in matched_by_title:
                 results.append({
-                    "show": show, "episode_title": title,
+                    "show": show, "feed_url": feed_url, "episode_title": title,
                     "status": "UNMATCHED_OR_AMBIGUOUS",
                     "match_method": "none",
                 })
                 continue
             try:
-                results.append(inspect_episode(episode, feed_url))
+                result = inspect_episode(episode, feed_url)
+                result["feed_url"] = feed_url
+                results.append(result)
             except Exception as exc:
                 results.append({
-                    "show": show, "episode_title": title,
+                    "show": show, "feed_url": feed_url, "episode_title": title,
                     "status": "PREVIEW_ERROR", "error": str(exc),
                     "match_method": "unique_exact_title",
                 })
