@@ -71,6 +71,19 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(self.cache_lines, 2)
         self.assertEqual({e["cache_status"] for e in report["episodes"]}, {"HIT"})
 
+    def test_known_timestamp_free_description_still_checks_structured_chapters(self):
+        previous = runner.KNOWN_NO_RSS_TIMESTAMPS
+        runner.KNOWN_NO_RSS_TIMESTAMPS = {("sample", "json")}
+        try:
+            report, calls = self.run_with(
+                feed(json_notes="No timestamp lines"), titles=("Json",)
+            )
+        finally:
+            runner.KNOWN_NO_RSS_TIMESTAMPS = previous
+        self.assertEqual(report["counts"], {"CHAPTERS_FOUND": 1})
+        self.assertEqual(report["episodes"][0]["source"]["type"], runner.JSON_SOURCE)
+        self.assertEqual(sorted(calls), [CHAPTERS, FEED])
+
     def test_bad_chapter_json_is_rejected(self):
         a, b = GOOD
         bad = [
