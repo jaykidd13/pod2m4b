@@ -279,7 +279,7 @@ def run_pipeline(coverage_path: Path, candidates_path: Path | None,
         "sidecars_written": False,
         "podcast_media_downloaded": False,
     })
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n",
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
                             encoding="utf-8")
     return report
 
@@ -305,7 +305,7 @@ def summarize(report: dict) -> str:
         "SIDECARS_WRITTEN=NO",
         "PODCAST_MEDIA_DOWNLOADED=NO",
     ])
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
