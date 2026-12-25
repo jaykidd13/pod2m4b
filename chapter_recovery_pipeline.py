@@ -73,15 +73,17 @@ def load_review_index(path: Path | None) -> dict[tuple[str, str], dict]:
                           "feed_url": record.get("feed_url") or record.get("url") or ""}
     return index
 
-def load_rss_chapter_index(path: Path | None) -> set[tuple[str, str]]:
+def load_rss_chapter_index(path: Path | None) -> dict[tuple[str, str], bool]:
+    """Return exact-match structured-chapter evidence, including explicit negatives."""
     payload = load_json(path)
-    found = set()
+    found = {}
     for show_row in payload.get("shows", []):
         show = show_row.get("show", "")
         for candidate in show_row.get("candidate_previews", []):
             for item in candidate.get("matched", []):
-                if item.get("has_chapters"):
-                    found.add(episode_id(show, item.get("episode_title") or item.get("title")))
+                found[episode_id(show, item.get("episode_title") or item.get("title"))] = bool(
+                    item.get("has_chapters")
+                )
     return found
 
 def feed_shows(candidates: dict) -> set[str]:
@@ -97,7 +99,7 @@ def rank_episode(row: dict, candidate_shows: set[str],
                  yt_available: bool) -> tuple[int, str, list[str]]:
     key = episode_id(row.get("show"), row.get("episode_title") or row.get("title"))
     reasons = []
-    if key in rss_chapters:
+    if rss_chapters.get(key) is True:
         return 120, "STRUCTURED_RSS_CHAPTERS", ["Exact RSS item advertises Podcasting 2.0 chapters"]
     prior = reviewed.get(key)
     if prior and (prior.get("timestamp_count") or 0) > 0:
@@ -161,8 +163,11 @@ def run_pipeline(coverage_path: Path, candidates_path: Path | None,
     original_skip = set(runner.KNOWN_NO_RSS_TIMESTAMPS)
     prior_skip = set(original_skip)
     for key, value in reviewed.items():
-        if value.get("timestamp_count") == 0:
-            prior_skip.add(key)
+        # Skip RSS parsing only when both prior reports independently confirm
+        # an exact item match, no structured chapters, and no timestamp lines.
+        if value.get("timestamp_count") == 0 and rss_preview_path is not None:
+            if rss_chapters.get(key) is False:
+                prior_skip.add(key)
     try:
         with tempfile.NamedTemporaryFile(
             mode="w", encoding="utf-8", suffix=".json",
