@@ -164,8 +164,8 @@ def build(engine, args, episodes, output):
             reservation = output.open("xb")
         except FileExistsError:
             raise RuntimeError(f"refusing to overwrite: {output}") from None
+        reservation_stat = os.fstat(reservation.fileno())
         try:
-            reservation_stat = os.fstat(reservation.fileno())
             reservation.close()
             # Replace only our empty reservation with the fully verified file.
             # This is safe against other writers that also refuse existing names;
