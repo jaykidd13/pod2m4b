@@ -327,7 +327,13 @@ def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
             if found:
                 return found
         except Exception as exc:
-            errors.append({"source": "official_episode_page", "error": str(exc)})
+            entry = {"source": "official_episode_page", "error": str(exc)}
+            reason_code = getattr(exc, "reason_code", "")
+            if reason_code:
+                entry["reason_code"] = reason_code
+                entry["recoverable_review"] = True
+                entry["review_details"] = getattr(exc, "details", {})
+            errors.append(entry)
 
     description_item = (public_descriptions or {}).get(show, {}).get(title)
     if description_item is not None:
