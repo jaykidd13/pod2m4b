@@ -160,7 +160,10 @@ def build(engine, args, episodes, output):
             raise RuntimeError("full decode failed: " + decoded.stderr[-800:])
         if output.exists():
             raise RuntimeError(f"refusing to overwrite: {output}")
-        os.rename(final, output)
+        # Atomic same-filesystem publication that fails if output already exists.
+        # Unlike os.rename(), os.link() never replaces an existing destination.
+        os.link(final, output)
+        final.unlink()
 
 
 def main(argv=None, engine=None):
