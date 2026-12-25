@@ -126,8 +126,6 @@ def discover(row: dict, feed_url: str, timeout: int = 15) -> dict | None:
     parser.feed(_get(page_url, timeout, MAX_PAGE).decode("utf-8", "replace"))
     parser.close()
     page_title = " ".join("".join(parser.title_parts).split())
-    if page_title and not _title_matches(title, page_title):
-        raise OfficialPageValidationError("OFFICIAL_PAGE_TITLE_MISMATCH", f"official episode page title mismatch: {page_title!r}", {"page_title": page_title, "episode_title": title, "page_url": page_url})
     chapters = []
     duration = float(row["duration_seconds"])
     for match in TS.finditer("".join(parser.parts)):
@@ -139,8 +137,15 @@ def discover(row: dict, feed_url: str, timeout: int = 15) -> dict | None:
         if start >= duration - 0.25:
             raise OfficialPageValidationError("OFFICIAL_PAGE_TIMESTAMP_OUT_OF_RANGE", "official page timestamp exceeds local audio duration", {"timestamp_seconds": start, "duration_seconds": duration, "page_url": page_url})
         if chapters and start <= chapters[-1]["start_seconds"]:
-            raise OfficialPageValidationError("OFFICIAL_PAGE_TIMESTAMP_ORDER", "official page timestamps are not strictly increasing", {"previous_seconds": chapters[-1]["start_seconds"], "timestamp_seconds": start, "page_url": page_url})
+            raise OfficialPageValidationError("OFFICIAL_PAGE_TIMESTAMP_ORDER", "official page timestamps are not strictly increasing", {"previous_seconds": chapters[-1]["start_seconds"], "timestamp_seconds": start, "page_url": page_url, "candidate_chapters": chapters + [{"start_seconds": float(start), "title": label}]})
         chapters.append({"start_seconds": float(start), "title": label})
+    if page_title and not _title_matches(title, page_title):
+        raise OfficialPageValidationError(
+            "OFFICIAL_PAGE_TITLE_MISMATCH",
+            f"official episode page title mismatch: {page_title!r}",
+            {"page_title": page_title, "episode_title": title,
+             "page_url": page_url, "candidate_chapters": chapters},
+        )
     if len(chapters) < 2 or chapters[0]["start_seconds"] != 0:
         return None
     return {
