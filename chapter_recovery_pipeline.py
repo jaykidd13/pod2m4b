@@ -208,7 +208,8 @@ def run_pipeline(coverage_path: Path, candidates_path: Path | None,
         ) as handle:
             ranked_path = Path(handle.name)
             json.dump(ranked, handle, ensure_ascii=False)
-            handle.write("\n")
+            handle.write("
+")
         runner.KNOWN_NO_RSS_TIMESTAMPS = prior_skip
         report = runner.run(
             ranked_path, {}, candidates, set(), cache_path,
@@ -271,14 +272,16 @@ def run_pipeline(coverage_path: Path, candidates_path: Path | None,
         "rss_content_review": str(rss_review_path) if rss_review_path else None,
         "priority_tiers": dict(tiers),
         "priority_queue": priority_rows,
-        "priority_queue_count": len(priority_rows),\n        "prior_report_reused": len(prior_successes),
+        "priority_queue_count": len(priority_rows),
+        "prior_report_reused": len(prior_successes),
         "cache_written": False,
         "cache_mode": "READ_ONLY",
         "media_modified": False,
         "sidecars_written": False,
         "podcast_media_downloaded": False,
     })
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "
+",
                             encoding="utf-8")
     return report
 
@@ -304,14 +307,17 @@ def summarize(report: dict) -> str:
         "SIDECARS_WRITTEN=NO",
         "PODCAST_MEDIA_DOWNLOADED=NO",
     ])
-    return "\n".join(lines)
+    return "
+".join(lines)
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("coverage_json", type=Path)
     parser.add_argument("--candidates", type=Path)
     parser.add_argument("--rss-preview", type=Path)
-    parser.add_argument("--rss-review", type=Path)\n    parser.add_argument("--prior-report", type=Path,\n                        help="reuse validated CHAPTERS_FOUND results from an earlier report")
+    parser.add_argument("--rss-review", type=Path)
+    parser.add_argument("--prior-report", type=Path,
+                        help="reuse validated CHAPTERS_FOUND results from an earlier report")
     parser.add_argument("--cache", type=Path, required=True,
                         help="existing success cache to read; never written")
     parser.add_argument("--report", type=Path, required=True)
