@@ -60,7 +60,11 @@ def fetch_cache(max_bytes: int = MAX_FEED_BYTES):
     real_open = urllib.request.urlopen
     saved = {}
     failures: dict[str, str] = {}
-    with tempfile.TemporaryDirectory(prefix="pod2m4b.feeds.") as folder:
+    cache_root = Path.home() / ".cache" / "pod2m4b"
+    cache_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix="pod2m4b.feeds.", dir=str(cache_root)
+    ) as folder:
         def cached_open(request, *args, **kwargs):
             url = getattr(request, "full_url", request)
             _opened.append(url)
