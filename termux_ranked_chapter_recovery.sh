@@ -59,6 +59,9 @@ fail() {
   if command -v termux-clipboard-set >/dev/null 2>&1; then
     if termux-clipboard-set < "$OUTPUT"; then CLIPBOARD_STATUS=COPIED; else CLIPBOARD_STATUS=FAILED; fi
   fi
+  sed "s/CLIPBOARD_STATUS=PENDING/CLIPBOARD_STATUS=$CLIPBOARD_STATUS/" "$OUTPUT" > "$OUTPUT.final"
+  mv "$OUTPUT.final" "$OUTPUT"
+  if [ "$CLIPBOARD_STATUS" = COPIED ]; then termux-clipboard-set < "$OUTPUT" >/dev/null 2>&1 || true; fi
   echo "CLIPBOARD_STATUS=$CLIPBOARD_STATUS" | tee -a "$LOG"
   exit "$code"
 }
@@ -101,6 +104,9 @@ CLIPBOARD_STATUS=UNAVAILABLE
 if command -v termux-clipboard-set >/dev/null 2>&1; then
   if termux-clipboard-set < "$OUTPUT"; then CLIPBOARD_STATUS=COPIED; else CLIPBOARD_STATUS=FAILED; fi
 fi
+sed "s/CLIPBOARD_STATUS=PENDING/CLIPBOARD_STATUS=$CLIPBOARD_STATUS/" "$OUTPUT" > "$OUTPUT.final"
+mv "$OUTPUT.final" "$OUTPUT"
+if [ "$CLIPBOARD_STATUS" = COPIED ]; then termux-clipboard-set < "$OUTPUT" >/dev/null 2>&1 || true; fi
 echo "CLIPBOARD_STATUS=$CLIPBOARD_STATUS" | tee -a "$LOG"
 echo "COMMAND_EXIT_CODE=$PIPE_RC" | tee -a "$LOG"
 echo "COMPLETE_OUTPUT=$OUTPUT" | tee -a "$LOG"
