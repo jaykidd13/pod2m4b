@@ -137,6 +137,12 @@ def strict_chapters(payload: bytes, duration: float) -> list[dict]:
 
 def discover_rss(row: dict, feed_url: str, timeout: int) -> dict | None:
     """Use publisher chapter JSON when valid, else timestamped show notes."""
+    key = (
+        discovery.identity(row.get("show")),
+        discovery.identity(row.get("episode_title", row.get("title"))),
+    )
+    if key in KNOWN_NO_RSS_TIMESTAMPS:
+        return None
     engine = _engine()
     title = str(row.get("episode_title") or row.get("title") or "").strip()
     preview = engine._pod2m4b_preview_rss_matches(feed_url, [title], timeout=timeout)
@@ -181,14 +187,6 @@ def discover_rss(row: dict, feed_url: str, timeout: int) -> dict | None:
                 "review_required": True,
                 "sidecar_written": False,
             }
-    key = (
-        discovery.identity(row.get("show")),
-        discovery.identity(row.get("episode_title", row.get("title"))),
-    )
-    if (preview.get("complete") and not preview.get("ambiguous")
-            and len(matched) == 1 and not matched[0].get("has_chapters")
-            and key in KNOWN_NO_RSS_TIMESTAMPS):
-        return None
     return _original_discover_rss(row, feed_url, timeout)
 
 
