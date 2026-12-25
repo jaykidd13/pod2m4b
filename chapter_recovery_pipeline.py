@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""Ranked, read-only chapter recovery across existing public discovery sources.
+
+This orchestrates the existing chapter discovery runner. It prioritizes
+sources with direct evidence of timestamp-bearing content, retains previously
+reviewed episodes for publisher-page checks, and skips re-parsing RSS
+descriptions already proven to contain no timestamps.
+
+It never downloads podcast media, writes sidecars, changes source audio, or
+converts episodes. The success cache is read-only in this pipeline.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import tempfile
+from collections import Counter
+from pathlib import Path
+
+import chapter_discovery_run as runner
+
+def norm(value: object) -> str:
+    return " ".join(str(value or "").split()).casefold()
+
+def episode_id(show: object, title: object) -> tuple[str, str]:
+    return norm(show), norm(title)
+
+def load_json(path: Path | None) -> dict:
+    if path is None:
+        return {}
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError(f"expected a JSON object: {path}")
+    return value
+
+def walk_records(value):
+    if isinstance(value, dict):
+        if value.get("show") and (value.get("episode_title") or value.get("title")):
+            yield value
+        for child in value.values():
+            yield from walk_records(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from walk_records(child)
+
+def timestamp_count(record: dict) -> int | None:
+    for key in ("timestamp_count", "timestamps_count", "timestamp_matches",
+                "chapter_timestamps", "TIMESTAMPS", "timestamps", "chapters"):
+        if key not in record:
+            continue
+        value = record[key]
+        if isinstance(value, list):
+            return len(value)
+        if isinstance(value, int) and not isinstance(value, bool):
+            return max(0, value)
+    return None
+
+def load_review_index(path: Path | None) -> dict[tuple[str, str], dict]:
+    payload = load_json(path)
+    index = {}
+    for record in walk_records(payload):
+        title = record.get("episode_title") or record.get("title")
+        key = episode_id(record.get("show"), title)
+        count = timestamp_count(record)
+        status = str(record.get("status") or "")
+        if count is not None or "CONTENT_EXTRACTED" in status:
+            index[key] = {"timestamp_count": count, "status": status,
+                          "feed_url": record.get("feed_url") or record.get("url") or ""}
+    return index
+
+def load_rss_chapter_index(path: Path | None) -> set[tuple[str, str]]:
+    payload = load_json(path)
+    found = set()
+    for show_row in payload.get("shows", []):
+        show = show_row.get("show", "")
+        for candidate in show_row.get("candidate_previews", []):
+            for item in candidate.get("matched", []):
+                if item.get("has_chapters"):
+                    found.add(episode_id(show, item.get("episode_title") or item.get("title")))
+    return found
+
+def feed_shows(candidates: dict) -> set[str]:
+    return {
+        norm(item.get("show"))
+        for item in candidates.get("shows", [])
+        if item.get("candidates") or item.get("candidate_previews")
+    }
+
+def rank_episode(row: dict, candidate_shows: set[str],
+                 reviewed: dict[tuple[str, str], dict],
+                 rss_chapters: set[tuple[str, str]],
+                 yt_available: bool) -> tuple[int, str, list[str]]:
+    key = episode_id(row.get("show"), row.get("episode_title") or row.get("title"))
+    reasons = []
+    if key in rss_chapters:
+        return 120, "STRUCTURED_RSS_CHAPTERS", ["Exact RSS item advertises Podcasting 2.0 chapters"]
+    prior = reviewed.get(key)
+    if prior and (prior.get("timestamp_count") or 0) > 0:
+        return 115, "TIMESTAMPED_RSS_NOTES", ["Prior exact-item review found timestamp lines"]
+    has_feed = norm(row.get("show")) in candidate_shows
+    if prior and prior.get("timestamp_count") == 0:
+        reasons.append("RSS description already reviewed: zero timestamp lines")
+        if has_feed:
+            reasons.append("Still eligible for linked official episode-page discovery")
+        return 55 if has_feed else (45 if yt_available else 15), "RSS_DESCRIPTION_EXHAUSTED", reasons
+    if has_feed:
+        return 85, "FEED_AND_PUBLISHER_PAGE_AVAILABLE", [
+            "Candidate feed can expose structured chapters and exact publisher episode links"
+        ]
+    if yt_available:
+        return 50, "AUTOMATIC_YOUTUBE_METADATA_SEARCH", [
+            "No candidate RSS feed; bounded metadata-only YouTube search is available"
+        ]
+    return 20, "NO_CONFIGURED_HIGH_YIELD_SOURCE", [
+        "No candidate feed or yt-dlp metadata search; retain for later source discovery"
+    ]
+
+def build_ranked_coverage(coverage_path: Path, candidates: dict,
+                          reviewed: dict, rss_chapters: set,
+                          yt_available: bool) -> tuple[dict, list[dict]]:
+    payload = load_json(coverage_path)
+    rows = payload.get("episodes")
+    if not isinstance(rows, list):
+        raise ValueError("coverage report must contain an episodes array")
+    queue, other = [], []
+    for row in rows:
+        if row.get("status") == "NEEDS_PUBLIC_DISCOVERY":
+            score, tier, reasons = rank_episode(
+                row, feed_shows(candidates), reviewed, rss_chapters, yt_available
+            )
+            item = {"show": row.get("show"),
+                    "episode_title": row.get("episode_title") or row.get("title"),
+                    "priority": score, "tier": tier, "reasons": reasons}
+            queue.append((score, norm(row.get("show")),
+                          norm(row.get("episode_title") or row.get("title")), row, item))
+        else:
+            other.append(row)
+    queue.sort(key=lambda item: (-item[0], item[1], item[2]))
+    ranked_rows = [item[3] for item in queue] + other
+    return {**payload, "episodes": ranked_rows}, [item[4] for item in queue]
+
+def run_pipeline(coverage_path: Path, candidates_path: Path | None,
+                 rss_preview_path: Path | None, rss_review_path: Path | None,
+                 cache_path: Path, report_path: Path, limit: int = 50,
+                 timeout: int = 45) -> dict:
+    candidates = load_json(candidates_path)
+    reviewed = load_review_index(rss_review_path)
+    rss_chapters = load_rss_chapter_index(rss_preview_path)
+    ranked, priority_rows = build_ranked_coverage(
+        coverage_path, candidates, reviewed, rss_chapters,
+        bool(shutil.which("yt-dlp")),
+    )
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    ranked_path = None
+    prior_skip = set(runner.KNOWN_NO_RSS_TIMESTAMPS)
+    for key, value in reviewed.items():
+        if value.get("timestamp_count") == 0:
+            prior_skip.add(key)
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", suffix=".json",
+            prefix="ranked-coverage-", dir=str(cache_path.parent), delete=False
+        ) as handle:
+            ranked_path = Path(handle.name)
+            json.dump(ranked, handle, ensure_ascii=False)
+            handle.write("\n")
+        runner.KNOWN_NO_RSS_TIMESTAMPS = prior_skip
+        report = runner.run(
+            ranked_path, {}, candidates, set(), cache_path,
+            limit, timeout, save_cache=False,
+        )
+    finally:
+        runner.KNOWN_NO_RSS_TIMESTAMPS = set()
+        if ranked_path is not None:
+            ranked_path.unlink(missing_ok=True)
+
+    priorities = {
+        episode_id(item["show"], item["episode_title"]): item
+        for item in priority_rows
+    }
+    for episode in report.get("episodes", []):
+        key = episode_id(episode.get("show"), episode.get("episode_title"))
+        if key in priorities:
+            episode["recovery_priority"] = priorities[key]
+    tiers = Counter(item["tier"] for item in priority_rows)
+    report.update({
+        "pipeline": "RANKED_READ_ONLY_CHAPTER_RECOVERY",
+        "original_coverage_report": str(coverage_path),
+        "rss_exact_preview": str(rss_preview_path) if rss_preview_path else None,
+        "rss_content_review": str(rss_review_path) if rss_review_path else None,
+        "priority_tiers": dict(tiers),
+        "priority_queue": priority_rows,
+        "priority_queue_count": len(priority_rows),
+        "cache_written": False,
+        "cache_mode": "READ_ONLY",
+        "media_modified": False,
+        "sidecars_written": False,
+        "podcast_media_downloaded": False,
+    })
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+                            encoding="utf-8")
+    return report
+
+def summarize(report: dict) -> str:
+    lines = [
+        "POD2M4B — RANKED READ-ONLY CHAPTER RECOVERY",
+        f"QUEUED={report.get('queued_for_discovery', 0)}",
+        f"PROCESSED={report.get('processed', 0)}",
+        f"DEFERRED={report.get('deferred_for_resume', 0)}",
+        f"PRIORITY_TIERS={json.dumps(report.get('priority_tiers', {}), sort_keys=True)}",
+        f"FEEDS_WITHOUT_VERIFICATION={report.get('episodes_without_verified_feed', 0)}",
+    ]
+    lines.extend(f"{key}={value}" for key, value in sorted(report.get("counts", {}).items()))
+    for episode in report.get("episodes", []):
+        priority = episode.get("recovery_priority", {})
+        lines.append(
+            f"{episode.get('status')}: P{priority.get('priority', 0)} "
+            f"{episode.get('show')} / {episode.get('episode_title')}"
+        )
+    lines.extend([
+        "CACHE_WRITTEN=NO",
+        "MEDIA_MODIFIED=NO",
+        "SIDECARS_WRITTEN=NO",
+        "PODCAST_MEDIA_DOWNLOADED=NO",
+    ])
+    return "\n".join(lines)
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("coverage_json", type=Path)
+    parser.add_argument("--candidates", type=Path)
+    parser.add_argument("--rss-preview", type=Path)
+    parser.add_argument("--rss-review", type=Path)
+    parser.add_argument("--cache", type=Path, required=True,
+                        help="existing success cache to read; never written")
+    parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--limit", type=int, default=50)
+    parser.add_argument("--timeout", type=int, default=45)
+    args = parser.parse_args(argv)
+    if args.limit < 1 or args.timeout < 1:
+        parser.error("--limit and --timeout must be positive")
+    if args.report.resolve() in {args.coverage_json.resolve(),
+                                 args.cache.resolve(),
+                                 *(p.resolve() for p in
+                                   (args.candidates, args.rss_preview, args.rss_review) if p)}:
+        parser.error("--report must not overwrite any input or cache file")
+    try:
+        report = run_pipeline(
+            args.coverage_json, args.candidates, args.rss_preview,
+            args.rss_review, args.cache, args.report, args.limit, args.timeout
+        )
+        print(summarize(report))
+        print(f"REPORT={args.report}")
+        return 0
+    except Exception as exc:
+        print(f"ERROR: {type(exc).__name__}: {exc}")
+        return 1
+
+if __name__ == "__main__":
+    raise SystemExit(main())
