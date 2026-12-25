@@ -38,7 +38,7 @@ class RankedRecoveryTests(unittest.TestCase):
         }
         empty = {"show": "Sample", "episode_title": "Empty"}
         good = {"show": "Sample", "episode_title": "Good"}
-        empty_rank = pipeline.rank_episode(empty, pipeline.feed_shows(candidates), reviewed, set(), False)
+        empty_rank = pipeline.rank_episode(empty, pipeline.feed_shows(candidates), reviewed, {}, False)
         good_rank = pipeline.rank_episode(good, pipeline.feed_shows(candidates), reviewed, set(), False)
         self.assertGreater(good_rank[0], empty_rank[0])
         self.assertEqual(empty_rank[1], "RSS_DESCRIPTION_EXHAUSTED")
@@ -48,7 +48,7 @@ class RankedRecoveryTests(unittest.TestCase):
         key = pipeline.episode_id("Sample", "Episode")
         rank = pipeline.rank_episode(
             {"show": "Sample", "episode_title": "Episode"},
-            set(), {}, {key}, False,
+            set(), {}, {key: True}, False,
         )
         self.assertEqual(rank[0], 120)
         self.assertEqual(rank[1], "STRUCTURED_RSS_CHAPTERS")
@@ -68,7 +68,7 @@ class RankedRecoveryTests(unittest.TestCase):
             path = Path(directory) / "coverage.json"
             path.write_text(json.dumps(payload), encoding="utf-8")
             ranked, priorities = pipeline.build_ranked_coverage(
-                path, candidates, reviewed, set(), False
+                path, candidates, reviewed, {}, False
             )
         self.assertEqual([row["episode_title"] for row in ranked["episodes"]],
                          ["Good", "Empty", "Done"])
@@ -95,6 +95,13 @@ class RankedRecoveryTests(unittest.TestCase):
             candidates.write_text(json.dumps({"shows": [{
                 "show": "Sample", "candidates": [{"feed_url": "https://example.com/feed"}]
             }]}), encoding="utf-8")
+            rss_preview = root / "rss-preview.json"
+            rss_preview.write_text(json.dumps({"shows": [{
+                "show": "Sample", "candidate_previews": [{
+                    "feed_url": "https://example.com/feed",
+                    "matched": [{"episode_title": "Empty", "has_chapters": False}]
+                }]
+            }]}), encoding="utf-8")
             cache = root / "cache.jsonl"
             report_path = root / "report.json"
             old = set(runner.KNOWN_NO_RSS_TIMESTAMPS)
@@ -113,7 +120,7 @@ class RankedRecoveryTests(unittest.TestCase):
 
             with patch.object(runner, "run", side_effect=fake_run):
                 report = pipeline.run_pipeline(
-                    coverage, candidates, None, review, cache, report_path, 10, 5
+                    coverage, candidates, rss_preview, review, cache, report_path, 10, 5
                 )
             self.assertIn(pipeline.episode_id("Sample", "Empty"), observed["skip"])
             self.assertEqual(observed["titles"], ["Fresh", "Empty"])
