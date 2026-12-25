@@ -280,8 +280,7 @@ def run_pipeline(coverage_path: Path, candidates_path: Path | None,
         "sidecars_written": False,
         "podcast_media_downloaded": False,
     })
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "
-",
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n",
                             encoding="utf-8")
     return report
 
@@ -307,8 +306,7 @@ def summarize(report: dict) -> str:
         "SIDECARS_WRITTEN=NO",
         "PODCAST_MEDIA_DOWNLOADED=NO",
     ])
-    return "
-".join(lines)
+    return "\\n".join(lines)
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -329,12 +327,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.report.resolve() in {args.coverage_json.resolve(),
                                  args.cache.resolve(),
                                  *(p.resolve() for p in
-                                   (args.candidates, args.rss_preview, args.rss_review) if p)}:
+                                   (args.candidates, args.rss_preview, args.rss_review, args.prior_report) if p)}:
         parser.error("--report must not overwrite any input or cache file")
     try:
         report = run_pipeline(
             args.coverage_json, args.candidates, args.rss_preview,
-            args.rss_review, args.cache, args.report, args.limit, args.timeout
+            args.rss_review, args.cache, args.report, args.limit, args.timeout,
+            args.prior_report
         )
         print(summarize(report))
         print(f"REPORT={args.report}")
