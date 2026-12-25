@@ -128,6 +128,8 @@ class RankedRecoveryTests(unittest.TestCase):
             self.assertFalse(report["cache_written"])
             self.assertFalse(report["media_modified"])
             self.assertTrue(report_path.is_file())
+            self.assertEqual(json.loads(report_path.read_text(encoding="utf-8"))["pipeline"],
+                             "RANKED_READ_ONLY_CHAPTER_RECOVERY")
 
 
 if __name__ == "__main__":

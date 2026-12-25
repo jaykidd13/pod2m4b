@@ -73,6 +73,14 @@ def _title_matches(title: str, page_title: str) -> bool:
     pattern = r"(?<!\w)" + re.escape(title.casefold()) + r"(?!\w)"
     return re.search(pattern, page_title.casefold()) is not None
 
+class OfficialPageValidationError(ValueError):
+    """Typed failure with a stable machine-readable review reason."""
+    def __init__(self, reason_code: str, message: str, details: dict | None = None):
+        super().__init__(message)
+        self.reason_code = reason_code
+        self.details = details or {}
+
+
 def discover(row: dict, feed_url: str, timeout: int = 15) -> dict | None:
     """Find timestamped notes on the exact RSS episode's linked official page."""
     title = " ".join(str(row.get("episode_title") or row.get("title") or "").split())
@@ -118,8 +126,6 @@ def discover(row: dict, feed_url: str, timeout: int = 15) -> dict | None:
     parser.feed(_get(page_url, timeout, MAX_PAGE).decode("utf-8", "replace"))
     parser.close()
     page_title = " ".join("".join(parser.title_parts).split())
-    if page_title and not _title_matches(title, page_title):
-        raise ValueError(f"official episode page title mismatch: {page_title!r}")
     chapters = []
     duration = float(row["duration_seconds"])
     for match in TS.finditer("".join(parser.parts)):
@@ -129,10 +135,17 @@ def discover(row: dict, feed_url: str, timeout: int = 15) -> dict | None:
             continue
         # Never silently drop entries: a partial or mixed list is not trustworthy.
         if start >= duration - 0.25:
-            raise ValueError("official page timestamp exceeds local audio duration")
+            raise OfficialPageValidationError("OFFICIAL_PAGE_TIMESTAMP_OUT_OF_RANGE", "official page timestamp exceeds local audio duration", {"timestamp_seconds": start, "duration_seconds": duration, "page_url": page_url})
         if chapters and start <= chapters[-1]["start_seconds"]:
-            raise ValueError("official page timestamps are not strictly increasing")
+            raise OfficialPageValidationError("OFFICIAL_PAGE_TIMESTAMP_ORDER", "official page timestamps are not strictly increasing", {"previous_seconds": chapters[-1]["start_seconds"], "timestamp_seconds": start, "page_url": page_url, "candidate_chapters": chapters + [{"start_seconds": float(start), "title": label}]})
         chapters.append({"start_seconds": float(start), "title": label})
+    if page_title and not _title_matches(title, page_title):
+        raise OfficialPageValidationError(
+            "OFFICIAL_PAGE_TITLE_MISMATCH",
+            f"official episode page title mismatch: {page_title!r}",
+            {"page_title": page_title, "episode_title": title,
+             "page_url": page_url, "candidate_chapters": chapters},
+        )
     if len(chapters) < 2 or chapters[0]["start_seconds"] != 0:
         return None
     return {

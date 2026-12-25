@@ -19,6 +19,7 @@ from collections import Counter
 from pathlib import Path
 
 import chapter_discovery_run as runner
+import chapter_source_registry
 
 def norm(value: object) -> str:
     return " ".join(str(value or "").split()).casefold()
@@ -149,7 +150,7 @@ def build_ranked_coverage(coverage_path: Path, candidates: dict,
 def run_pipeline(coverage_path: Path, candidates_path: Path | None,
                  rss_preview_path: Path | None, rss_review_path: Path | None,
                  cache_path: Path, report_path: Path, limit: int = 50,
-                 timeout: int = 45) -> dict:
+                 timeout: int = 45, prior_report_path: Path | None = None) -> dict:
     candidates = load_json(candidates_path)
     reviewed = load_review_index(rss_review_path)
     rss_chapters = load_rss_chapter_index(rss_preview_path)
@@ -157,6 +158,38 @@ def run_pipeline(coverage_path: Path, candidates_path: Path | None,
         coverage_path, candidates, reviewed, rss_chapters,
         bool(shutil.which("yt-dlp")),
     )
+    # Reuse previously validated successes by exact show/title identity. Do
+    # not search them again; verify chapter structure and local duration first.
+    prior_successes = {}
+    if prior_report_path:
+        prior_payload = load_json(prior_report_path)
+        coverage_rows = load_json(coverage_path).get("episodes", [])
+        durations = {episode_id(row.get("show"), row.get("episode_title") or row.get("title")):
+                     float(row.get("duration_seconds") or 0) for row in coverage_rows}
+        for result in prior_payload.get("episodes", []):
+            key = episode_id(result.get("show"), result.get("episode_title"))
+            if result.get("status") != "CHAPTERS_FOUND" or key not in durations:
+                continue
+            chapters = result.get("chapters") or []
+            starts = [float(item.get("start_seconds", -1)) for item in chapters]
+            duration = durations[key]
+            if (len(chapters) < 2 or abs(float(result.get("duration_seconds") or 0) - duration) > 1.0
+                    or starts[0] != 0 or any(b <= a for a, b in zip(starts, starts[1:]))
+                    or any(x < 0 or x >= duration for x in starts)):
+                continue
+            reused = dict(result)
+            reused["cache_status"] = "PRIOR_REPORT_HIT"
+            reused["reuse_validation"] = "EXACT_SHOW_TITLE_AND_LOCAL_DURATION_AND_CHAPTER_SEQUENCE"
+            prior_successes[key] = reused
+    if prior_successes:
+        ranked["episodes"] = [
+            row for row in ranked.get("episodes", [])
+            if episode_id(row.get("show"), row.get("episode_title") or row.get("title")) not in prior_successes
+        ]
+        priority_rows = [
+            item for item in priority_rows
+            if episode_id(item.get("show"), item.get("episode_title")) not in prior_successes
+        ]
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.parent.mkdir(parents=True, exist_ok=True)
     ranked_path = None
@@ -186,6 +219,12 @@ def run_pipeline(coverage_path: Path, candidates_path: Path | None,
         if ranked_path is not None:
             ranked_path.unlink(missing_ok=True)
 
+    if prior_successes:
+        report["episodes"] = list(prior_successes.values()) + report.get("episodes", [])
+        counts = Counter(item.get("status", "UNKNOWN") for item in report["episodes"])
+        report["counts"] = dict(counts)
+        report["processed"] = len(report["episodes"])
+        report["prior_report_reused"] = len(prior_successes)
     priorities = {
         episode_id(item["show"], item["episode_title"]): item
         for item in priority_rows
@@ -195,6 +234,35 @@ def run_pipeline(coverage_path: Path, candidates_path: Path | None,
         if key in priorities:
             episode["recovery_priority"] = priorities[key]
     tiers = Counter(item["tier"] for item in priority_rows)
+    registry = chapter_source_registry.build_registry(
+        candidates, load_json(rss_preview_path), load_json(rss_review_path),
+        report.get("episodes", []),
+    )
+    report["source_registry"] = registry
+    # Terminal states distinguish validated success, human review, genuinely
+    # exhausted configured sources, and incomplete source coverage.
+    for episode in report.get("episodes", []):
+        if episode.get("status") == "CHAPTERS_FOUND":
+            episode["final_state"] = "CHAPTERS_FOUND"
+            continue
+        attempted = set(episode.get("attempted_sources", []))
+        unconfigured = set(episode.get("unconfigured_sources", []))
+        complete = (
+            "automatic_youtube_search" in attempted
+            and "rss_show_notes" not in unconfigured
+            and "automatic_youtube_search" not in unconfigured
+            and ("official_episode_page" in attempted or "rss_show_notes" not in attempted)
+        )
+        if episode.get("errors"):
+            episode["final_state"] = "REVIEW_REQUIRED"
+        elif complete:
+            episode["final_state"] = "HIGH_VALUE_SOURCES_EXHAUSTED"
+        else:
+            episode["final_state"] = "SOURCE_DISCOVERY_INCOMPLETE"
+    report["final_state_counts"] = dict(Counter(
+        item.get("final_state", "SOURCE_DISCOVERY_INCOMPLETE")
+        for item in report.get("episodes", [])
+    ))
     report["coverage_report"] = str(coverage_path)
     report.update({
         "pipeline": "RANKED_READ_ONLY_CHAPTER_RECOVERY",
@@ -204,6 +272,7 @@ def run_pipeline(coverage_path: Path, candidates_path: Path | None,
         "priority_tiers": dict(tiers),
         "priority_queue": priority_rows,
         "priority_queue_count": len(priority_rows),
+        "prior_report_reused": len(prior_successes),
         "cache_written": False,
         "cache_mode": "READ_ONLY",
         "media_modified": False,
@@ -244,6 +313,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--candidates", type=Path)
     parser.add_argument("--rss-preview", type=Path)
     parser.add_argument("--rss-review", type=Path)
+    parser.add_argument("--prior-report", type=Path,
+                        help="reuse validated CHAPTERS_FOUND results from an earlier report")
     parser.add_argument("--cache", type=Path, required=True,
                         help="existing success cache to read; never written")
     parser.add_argument("--report", type=Path, required=True)
@@ -255,12 +326,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.report.resolve() in {args.coverage_json.resolve(),
                                  args.cache.resolve(),
                                  *(p.resolve() for p in
-                                   (args.candidates, args.rss_preview, args.rss_review) if p)}:
+                                   (args.candidates, args.rss_preview, args.rss_review, args.prior_report) if p)}:
         parser.error("--report must not overwrite any input or cache file")
     try:
         report = run_pipeline(
             args.coverage_json, args.candidates, args.rss_preview,
-            args.rss_review, args.cache, args.report, args.limit, args.timeout
+            args.rss_review, args.cache, args.report, args.limit, args.timeout,
+            args.prior_report
         )
         print(summarize(report))
         print(f"REPORT={args.report}")
