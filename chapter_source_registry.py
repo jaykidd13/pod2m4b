@@ -41,7 +41,9 @@ def build_registry(candidates, rss_preview=None, rss_review=None, episodes=None)
             if show and title:
                 text = " ".join(str(value.get(field) or "") for field in
                                 ("description", "notes", "content", "text"))
-                timestamp_lines = max(len(TIMESTAMP.findall(text)),\n                                    len(value.get("timestamps", [])) if isinstance(value.get("timestamps"), list) else 0,\n                                    int(value.get("timestamp_count", 0) or 0))
+                timestamp_lines = max(len(TIMESTAMP.findall(text)),
+                                    len(value.get("timestamps", [])) if isinstance(value.get("timestamps"), list) else 0,
+                                    int(value.get("timestamp_count", 0) or 0))
                 review_by_show.setdefault(norm(show), []).append({
                     "feed_url": feed_url,
                     "episode_title": title,
