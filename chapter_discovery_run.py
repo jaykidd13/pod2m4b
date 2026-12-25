@@ -181,7 +181,9 @@ def discover_rss(row: dict, feed_url: str, timeout: int) -> dict | None:
         discovery.identity(row.get("show")),
         discovery.identity(row.get("episode_title", row.get("title"))),
     )
-    if key in KNOWN_NO_RSS_TIMESTAMPS:
+    if (preview.get("complete") and not preview.get("ambiguous")
+            and len(matched) == 1 and not matched[0].get("has_chapters")
+            and key in KNOWN_NO_RSS_TIMESTAMPS):
         return None
     return _original_discover_rss(row, feed_url, timeout)
 
