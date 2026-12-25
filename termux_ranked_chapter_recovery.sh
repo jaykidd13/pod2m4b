@@ -9,7 +9,7 @@ LOG="$CACHE/ranked-chapter-recovery-$STAMP.log"
 REPORT="$CACHE/ranked-chapter-recovery-$STAMP.json"
 OUTPUT="$CACHE/ranked-chapter-recovery-$STAMP.complete.txt"
 DISCOVERY_CACHE="${POD2M4B_DISCOVERY_CACHE:-$CACHE/chapter-discovery-cache.jsonl}"
-BRANCH="feat/ranked-read-only-recovery-pipeline-20261225"
+BRANCH="main"
 REPO_URL="https://github.com/jaykidd13/pod2m4b.git"
 
 mkdir -p "$CACHE" "$WORK"
@@ -23,8 +23,13 @@ latest_file() {
   ls -t "$CACHE"/$pattern 2>/dev/null | head -n 1
 }
 
+AUDIT="${POD2M4B_AUDIT:-$(latest_file 'batch-chapter-audit-*.json')}"
 COVERAGE="${POD2M4B_COVERAGE:-$(latest_file 'batch-chapter-coverage-*.json')}"
-CANDIDATES="${POD2M4B_RSS_CANDIDATES:-$(latest_file 'rss-candidates-*.json')}"
+if [ -n "${POD2M4B_RSS_CANDIDATES:-}" ]; then
+  CANDIDATES="$POD2M4B_RSS_CANDIDATES"
+else
+  CANDIDATES="$CACHE/rss-candidates-ranked-$STAMP.json"
+fi
 RSS_PREVIEW="${POD2M4B_RSS_PREVIEW:-$(latest_file 'rss-exact-preview-*.json')}"
 RSS_REVIEW="${POD2M4B_RSS_REVIEW:-$(latest_file 'rss-notes-content-review-*.json')}"
 
@@ -34,6 +39,7 @@ RSS_REVIEW="${POD2M4B_RSS_REVIEW:-$(latest_file 'rss-notes-content-review-*.json
   echo "============================================================"
   echo "BRANCH=$BRANCH"
   echo "WORK=$WORK"
+  echo "AUDIT=$AUDIT"
   echo "COVERAGE=$COVERAGE"
   echo "CANDIDATES=$CANDIDATES"
   echo "RSS_PREVIEW=$RSS_PREVIEW"
@@ -66,8 +72,8 @@ fail() {
   exit "$code"
 }
 
+[ -s "$AUDIT" ] || fail 2 "Audit JSON not found; run the read-only audit first"
 [ -s "$COVERAGE" ] || fail 2 "Coverage JSON not found; run the read-only coverage inventory first"
-[ -s "$CANDIDATES" ] || fail 2 "RSS candidate JSON not found"
 [ -s "$RSS_PREVIEW" ] || fail 2 "Exact RSS preview JSON not found"
 [ -s "$RSS_REVIEW" ] || fail 2 "RSS content review JSON not found"
 
@@ -77,13 +83,22 @@ GIT_RC=$?
 
 cd "$REPO_DIR" || fail 2 "Unable to enter isolated recovery checkout"
 
+if [ -z "${POD2M4B_RSS_CANDIDATES:-}" ]; then
+  echo "RSS_CANDIDATE_DISCOVERY=START (all missing-note shows; max 200)" | tee -a "$LOG"
+  python pod2m4b --discover-rss-from-audit "$AUDIT" --rss-discovery-limit 200 > "$CANDIDATES" 2>>"$LOG"
+  CANDIDATE_RC=$?
+  [ "$CANDIDATE_RC" -eq 0 ] || fail "$CANDIDATE_RC" "Free Apple RSS candidate discovery failed"
+  python -c 'import json,sys; d=json.load(open(sys.argv[1])); s=d.get("shows",[]); print("SHOWS_CONSIDERED="+str(len(s))); print("SHOWS_WITH_CANDIDATES="+str(sum(bool(x.get("candidates")) for x in s))); print("CANDIDATE_FEEDS="+str(sum(len(x.get("candidates",[])) for x in s)))' "$CANDIDATES" | tee -a "$LOG"
+  echo "RSS_CANDIDATE_DISCOVERY=COMPLETE" | tee -a "$LOG"
+fi
+
 python chapter_recovery_pipeline.py "$COVERAGE" \
   --candidates "$CANDIDATES" \
   --rss-preview "$RSS_PREVIEW" \
   --rss-review "$RSS_REVIEW" \
   --cache "$DISCOVERY_CACHE" \
   --report "$REPORT" \
-  --limit "${POD2M4B_RECOVERY_LIMIT:-50}" \
+  --limit "${POD2M4B_RECOVERY_LIMIT:-264}" \
   --timeout "${POD2M4B_RECOVERY_TIMEOUT:-45}" 2>&1 | tee -a "$LOG"
 PIPE_RC=${PIPESTATUS[0]}
 echo "PIPELINE_EXIT_CODE=$PIPE_RC" | tee -a "$LOG"
