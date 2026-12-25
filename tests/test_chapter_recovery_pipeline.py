@@ -39,7 +39,7 @@ class RankedRecoveryTests(unittest.TestCase):
         empty = {"show": "Sample", "episode_title": "Empty"}
         good = {"show": "Sample", "episode_title": "Good"}
         empty_rank = pipeline.rank_episode(empty, pipeline.feed_shows(candidates), reviewed, {}, False)
-        good_rank = pipeline.rank_episode(good, pipeline.feed_shows(candidates), reviewed, set(), False)
+        good_rank = pipeline.rank_episode(good, pipeline.feed_shows(candidates), reviewed, {}, False)
         self.assertGreater(good_rank[0], empty_rank[0])
         self.assertEqual(empty_rank[1], "RSS_DESCRIPTION_EXHAUSTED")
         self.assertEqual(good_rank[1], "TIMESTAMPED_RSS_NOTES")
