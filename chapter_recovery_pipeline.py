@@ -61,7 +61,7 @@ def timestamp_count(record: dict) -> int | None:
             return max(0, value)
     return None
 
-def load_review_index(path: Path | None) -> dict[tuple[str, str], dict]:
+def load_review_index(path: Path | None, rss_preview_path: Path | None = None) -> dict[tuple[str, str], dict]:
     payload = load_json(path)
     index = {}
     for record in walk_records(payload):
@@ -72,6 +72,33 @@ def load_review_index(path: Path | None) -> dict[tuple[str, str], dict]:
         if count is not None or "CONTENT_EXTRACTED" in status:
             index[key] = {"timestamp_count": count, "status": status,
                           "feed_url": record.get("feed_url") or record.get("url") or ""}
+    # The exact RSS preview is a separate flat episodes[] report. Merge its
+    # per-episode timestamp evidence into the same identity index so ranking
+    # does not depend on the older nested content-review schema.
+    preview = load_json(rss_preview_path)
+    for record in preview.get("episodes", []):
+        show = record.get("show")
+        title = record.get("episode_title") or record.get("title")
+        if not show or not title:
+            continue
+        key = episode_id(show, title)
+        count = timestamp_count(record)
+        if count is None:
+            count = record.get("accepted_timestamp_count")
+        if count is None and record.get("status") == "EXACT_NOTES_FOUND_NO_USABLE_TIMESTAMPS":
+            count = 0
+        if count is None:
+            continue
+        prior = index.get(key, {})
+        # Preserve positive evidence from either report; never let a zero
+        # timestamp preview overwrite a positive exact-item content review.
+        prior_count = prior.get("timestamp_count")
+        if prior_count is None or count > prior_count:
+            index[key] = {
+                "timestamp_count": count,
+                "status": record.get("status") or prior.get("status", ""),
+                "feed_url": record.get("feed_url") or prior.get("feed_url", ""),
+            }
     return index
 
 def load_rss_chapter_index(path: Path | None) -> dict[tuple[str, str], bool]:
@@ -152,7 +179,7 @@ def run_pipeline(coverage_path: Path, candidates_path: Path | None,
                  cache_path: Path, report_path: Path, limit: int = 50,
                  timeout: int = 45, prior_report_path: Path | None = None) -> dict:
     candidates = load_json(candidates_path)
-    reviewed = load_review_index(rss_review_path)
+    reviewed = load_review_index(rss_review_path, rss_preview_path)
     rss_chapters = load_rss_chapter_index(rss_preview_path)
     ranked, priority_rows = build_ranked_coverage(
         coverage_path, candidates, reviewed, rss_chapters,
