@@ -158,12 +158,31 @@ def build(engine, args, episodes, output):
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         if decoded.returncode:
             raise RuntimeError("full decode failed: " + decoded.stderr[-800:])
-        if output.exists():
-            raise RuntimeError(f"refusing to overwrite: {output}")
-        # Atomic same-filesystem publication that fails if output already exists.
-        # Unlike os.rename(), os.link() never replaces an existing destination.
-        os.link(final, output)
-        final.unlink()
+        # Reserve the public name exclusively; this also works on Android
+        # shared storage, where hard links are generally unavailable.
+        try:
+            reservation = output.open("xb")
+        except FileExistsError:
+            raise RuntimeError(f"refusing to overwrite: {output}") from None
+        try:
+            reservation_stat = os.fstat(reservation.fileno())
+            reservation.close()
+            # Replace only our empty reservation with the fully verified file.
+            # This is safe against other writers that also refuse existing names;
+            # a writer deliberately replacing our reservation can still race us.
+            os.replace(final, output)
+        except BaseException:
+            try:
+                current = output.stat()
+                if (current.st_dev, current.st_ino) == (
+                        reservation_stat.st_dev, reservation_stat.st_ino):
+                    output.unlink()
+            except FileNotFoundError:
+                pass
+            raise
+        finally:
+            if not reservation.closed:
+                reservation.close()
 
 
 def main(argv=None, engine=None):
