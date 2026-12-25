@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import bundle_show
@@ -54,6 +55,22 @@ class BundleShowTests(unittest.TestCase):
         self.bundle.write_bytes(b"keep")
         self.assertEqual(self.run_bundle(), 1)
         self.assertEqual(self.bundle.read_bytes(), b"keep")
+
+
+    def test_output_created_during_build_is_never_overwritten(self):
+        self.add("a.mp3", "Only", 2, "2026-01-01")
+        self.output.mkdir()
+        original_encode = bundle_show.encode
+
+        def encode_then_race(episodes, target, bitrate, log_dir):
+            sizes = original_encode(episodes, target, bitrate, log_dir)
+            self.bundle.write_bytes(b"created concurrently")
+            return sizes
+
+        with mock.patch.object(bundle_show, "encode", side_effect=encode_then_race):
+            self.assertEqual(self.run_bundle(), 1)
+        self.assertEqual(self.bundle.read_bytes(), b"created concurrently")
+        self.assertEqual([p.name for p in self.output.iterdir()], [self.bundle.name])
 
     def test_undated_episode_stops_the_run(self):
         self.add("a.mp3", "Dated", 2, "2026-01-01")
