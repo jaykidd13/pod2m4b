@@ -74,6 +74,37 @@ class RankedRecoveryTests(unittest.TestCase):
                          ["Good", "Empty", "Done"])
         self.assertEqual(priorities[0]["tier"], "TIMESTAMPED_RSS_NOTES")
 
+    def test_summary_reports_terminal_states_and_prior_reuse_unambiguously(self):
+        report = {
+            "queued_for_discovery": 259,
+            "processed": 264,
+            "prior_report_reused": 5,
+            "deferred_for_resume": 0,
+            "priority_tiers": {"AUTOMATIC_YOUTUBE_METADATA_SEARCH": 102},
+            "episodes_without_verified_feed": 113,
+            "source_registry": {
+                "show_count": 61, "feed_count": 170,
+                "priority_counts": {"HIGH": 2, "MEDIUM": 59},
+            },
+            "final_state_counts": {"CHAPTERS_FOUND": 5, "REVIEW_REQUIRED": 33,
+                                   "SOURCE_DISCOVERY_INCOMPLETE": 226},
+            "counts": {"CHAPTERS_FOUND": 5, "NEEDS_REVIEW": 33,
+                       "NO_PUBLIC_CHAPTERS_FOUND": 226},
+            "episodes": [{
+                "status": "NEEDS_REVIEW",
+                "final_state": "REVIEW_REQUIRED",
+                "recovery_priority": {"priority": 85},
+                "show": "Sample", "episode_title": "Episode A",
+            }],
+        }
+        output = pipeline.summarize(report)
+        self.assertIn("NEW_QUEUE=259", output)
+        self.assertIn("PRIOR_REPORT_REUSED=5", output)
+        self.assertIn("TOTAL_PROCESSED_INCLUDING_REUSED=264", output)
+        self.assertIn('"REVIEW_REQUIRED": 33', output)
+        self.assertIn("REVIEW_REQUIRED [NEEDS_REVIEW]: P85 Sample / Episode A", output)
+        self.assertIn("SOURCE_REGISTRY_FEEDS=170", output)
+
     def test_pipeline_skips_reparsing_known_empty_rss_but_restores_global_state(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
