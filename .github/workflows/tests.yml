@@ -27,7 +27,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Validate Termux runner and installer shell syntax
-        run: bash -n termux_recovery_preflight.sh termux_download_first.sh termux_install.sh termux_recovery_manifest.sh termux_issue62_acceptance.sh
+        run: bash -n termux_recovery_preflight.sh termux_download_first.sh termux_install.sh termux_recovery_manifest.sh termux_issue62_acceptance.sh termux_ranked_chapter_recovery.sh
       - name: Install FFmpeg for muxer integration tests
         run: |
           sudo apt-get update \
@@ -44,7 +44,7 @@ jobs:
           print("UTC_OFFSET_SAMPLE=", __import__("datetime").datetime(2026, 1, 1, tzinfo=zone).strftime("%z"))
           PY
       - name: Compile source and tests
-        run: python -m compileall -q pod2m4b recovery_runner.py tests
+        run: python -m compileall -q pod2m4b recovery_runner.py chapter_discovery_run.py chapter_recovery_pipeline.py tests
       - name: Run regression tests
         shell: bash
         run: |
