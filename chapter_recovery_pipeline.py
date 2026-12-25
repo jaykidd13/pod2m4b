@@ -254,7 +254,7 @@ def run_pipeline(coverage_path: Path, candidates_path: Path | None,
             and "automatic_youtube_search" not in unconfigured
             and ("official_episode_page" in attempted or "rss_show_notes" not in attempted)
         )
-        if episode.get("errors") or episode.get("review_required"):
+        if episode.get("errors"):
             episode["final_state"] = "REVIEW_REQUIRED"
         elif complete:
             episode["final_state"] = "HIGH_VALUE_SOURCES_EXHAUSTED"
