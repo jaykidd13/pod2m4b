@@ -34,19 +34,23 @@ def load_json(path: Path | None) -> dict:
         raise ValueError(f"expected a JSON object: {path}")
     return value
 
-def walk_records(value):
+def walk_records(value, inherited_show="", inherited_feed=""):
     if isinstance(value, dict):
-        if value.get("show") and (value.get("episode_title") or value.get("title")):
-            yield value
+        show = value.get("show") or inherited_show
+        feed = value.get("feed_url") or value.get("url") or inherited_feed
+        title = value.get("episode_title") or value.get("title")
+        if show and title:
+            yield {**value, "show": show, "feed_url": feed}
         for child in value.values():
-            yield from walk_records(child)
+            yield from walk_records(child, show, feed)
     elif isinstance(value, list):
         for child in value:
-            yield from walk_records(child)
+            yield from walk_records(child, inherited_show, inherited_feed)
 
 def timestamp_count(record: dict) -> int | None:
     for key in ("timestamp_count", "timestamps_count", "timestamp_matches",
-                "chapter_timestamps", "TIMESTAMPS", "timestamps", "chapters"):
+                "timestamp_line_count", "timestamp_lines", "chapter_timestamps",
+                "TIMESTAMPS", "timestamps", "chapters"):
         if key not in record:
             continue
         value = record[key]
@@ -154,7 +158,8 @@ def run_pipeline(coverage_path: Path, candidates_path: Path | None,
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.parent.mkdir(parents=True, exist_ok=True)
     ranked_path = None
-    prior_skip = set(runner.KNOWN_NO_RSS_TIMESTAMPS)
+    original_skip = set(runner.KNOWN_NO_RSS_TIMESTAMPS)
+    prior_skip = set(original_skip)
     for key, value in reviewed.items():
         if value.get("timestamp_count") == 0:
             prior_skip.add(key)
@@ -172,7 +177,7 @@ def run_pipeline(coverage_path: Path, candidates_path: Path | None,
             limit, timeout, save_cache=False,
         )
     finally:
-        runner.KNOWN_NO_RSS_TIMESTAMPS = set()
+        runner.KNOWN_NO_RSS_TIMESTAMPS = original_skip
         if ranked_path is not None:
             ranked_path.unlink(missing_ok=True)
 
