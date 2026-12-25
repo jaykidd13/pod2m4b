@@ -190,6 +190,7 @@ def run_pipeline(coverage_path: Path, candidates_path: Path | None,
         if key in priorities:
             episode["recovery_priority"] = priorities[key]
     tiers = Counter(item["tier"] for item in priority_rows)
+    report["coverage_report"] = str(coverage_path)
     report.update({
         "pipeline": "RANKED_READ_ONLY_CHAPTER_RECOVERY",
         "original_coverage_report": str(coverage_path),
