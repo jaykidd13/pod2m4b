@@ -18,7 +18,8 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-import chapter_discovery_run as runner\nimport chapter_source_registry
+import chapter_discovery_run as runner
+import chapter_source_registry
 
 def norm(value: object) -> str:
     return " ".join(str(value or "").split()).casefold()
