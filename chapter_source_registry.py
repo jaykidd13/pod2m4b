@@ -183,7 +183,7 @@ def main():
                             load(args.rss_review),
                             load(args.episode_report).get("episodes", []))
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n",
+    args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
                            encoding="utf-8")
     print(f"SHOWS={report['show_count']} FEEDS={report['feed_count']}")
     print(f"PRIORITY_COUNTS={json.dumps(report['priority_counts'], sort_keys=True)}")
