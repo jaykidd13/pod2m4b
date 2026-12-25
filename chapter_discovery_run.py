@@ -141,8 +141,6 @@ def discover_rss(row: dict, feed_url: str, timeout: int) -> dict | None:
         discovery.identity(row.get("show")),
         discovery.identity(row.get("episode_title", row.get("title"))),
     )
-    if key in KNOWN_NO_RSS_TIMESTAMPS:
-        return None
     engine = _engine()
     title = str(row.get("episode_title") or row.get("title") or "").strip()
     preview = engine._pod2m4b_preview_rss_matches(feed_url, [title], timeout=timeout)
@@ -187,6 +185,9 @@ def discover_rss(row: dict, feed_url: str, timeout: int) -> dict | None:
                 "review_required": True,
                 "sidecar_written": False,
             }
+    # Skip only the ordinary description parse, never the structured check above.
+    if key in KNOWN_NO_RSS_TIMESTAMPS:
+        return None
     return _original_discover_rss(row, feed_url, timeout)
 
 
