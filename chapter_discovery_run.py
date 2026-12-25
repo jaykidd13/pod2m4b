@@ -35,6 +35,11 @@ MAX_FEED_BYTES = 64 * 1024 * 1024
 JSON_SOURCE = "RSS Podcasting 2.0 chapters JSON"
 _original_discover_rss = discovery.discover_rss
 _opened: list[str] = []
+# Exact episode descriptions already inspected and proven to contain no
+# timestamp lines. Keep checking structured RSS chapters and linked publisher
+# pages, but do not parse the same ordinary RSS description again.
+KNOWN_NO_RSS_TIMESTAMPS: set[tuple[str, str]] = set()
+
 
 
 class FeedTooLarge(RuntimeError):
@@ -55,7 +60,11 @@ def fetch_cache(max_bytes: int = MAX_FEED_BYTES):
     real_open = urllib.request.urlopen
     saved = {}
     failures: dict[str, str] = {}
-    with tempfile.TemporaryDirectory(prefix="pod2m4b.feeds.") as folder:
+    cache_root = Path.home() / ".cache" / "pod2m4b"
+    cache_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix="pod2m4b.feeds.", dir=str(cache_root)
+    ) as folder:
         def cached_open(request, *args, **kwargs):
             url = getattr(request, "full_url", request)
             _opened.append(url)
@@ -172,6 +181,14 @@ def discover_rss(row: dict, feed_url: str, timeout: int) -> dict | None:
                 "review_required": True,
                 "sidecar_written": False,
             }
+    key = (
+        discovery.identity(row.get("show")),
+        discovery.identity(row.get("episode_title", row.get("title"))),
+    )
+    if (preview.get("complete") and not preview.get("ambiguous")
+            and len(matched) == 1 and not matched[0].get("has_chapters")
+            and key in KNOWN_NO_RSS_TIMESTAMPS):
+        return None
     return _original_discover_rss(row, feed_url, timeout)
 
 
