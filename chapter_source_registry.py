@@ -33,9 +33,26 @@ def build_registry(candidates, rss_preview=None, rss_review=None, episodes=None)
         preview_by_show.setdefault(show, []).extend(row.get("candidate_previews", []))
 
     review_by_show = {}
-    for row in review.get("feeds", []):
-        show = norm(row.get("show"))
-        review_by_show.setdefault(show, []).append(row)
+    def walk_review(value, inherited_show="", inherited_feed=""):
+        if isinstance(value, dict):
+            show = value.get("show") or inherited_show
+            feed_url = value.get("feed_url") or value.get("url") or inherited_feed
+            title = value.get("episode_title") or value.get("title")
+            if show and title:
+                text = " ".join(str(value.get(field) or "") for field in
+                                ("description", "notes", "content", "text"))
+                timestamp_lines = len(TIMESTAMP.findall(text))
+                review_by_show.setdefault(norm(show), []).append({
+                    "feed_url": feed_url,
+                    "episode_title": title,
+                    "timestamp_count": timestamp_lines,
+                })
+            for child in value.values():
+                walk_review(child, show, feed_url)
+        elif isinstance(value, list):
+            for child in value:
+                walk_review(child, inherited_show, inherited_feed)
+    walk_review(review)
 
     results_by_show = {}
     for row in episode_results:
@@ -85,10 +102,15 @@ def build_registry(candidates, rss_preview=None, rss_review=None, episodes=None)
 
         for feed in feeds:
             if feed["timestamp_evidence"] == "UNINSPECTED":
-                prior = next((row for row in review_by_show.get(key, [])
-                              if _feed_url(row) == feed["url"]), None)
-                if prior:
-                    feed["timestamp_evidence"] = "CONTENT_REVIEW_AVAILABLE"
+                prior_rows = [row for row in review_by_show.get(key, [])
+                              if row.get("feed_url") == feed["url"]]
+                if any(row.get("timestamp_count", 0) >= 2 for row in prior_rows):
+                    feed["timestamp_evidence"] = "TIMESTAMPED_NOTES_CONFIRMED"
+                    feed["timestamp_bearing_episode_count"] = sum(
+                        row.get("timestamp_count", 0) >= 2 for row in prior_rows
+                    )
+                elif prior_rows:
+                    feed["timestamp_evidence"] = "CONTENT_REVIEWED_NO_TIMESTAMP_EVIDENCE"
 
         if any(f["timestamp_evidence"] in {
             "STRUCTURED_CHAPTERS_CONFIRMED", "TIMESTAMPED_NOTES_CONFIRMED"
