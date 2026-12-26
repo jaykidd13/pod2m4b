@@ -129,6 +129,15 @@ PY
 import json,sys
 from pathlib import Path
 p=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+episodes=p.get("episodes") or []
+holds={"OUTPUT_REVIEW_HOLD","SOURCE_REVIEW_HOLD"}
+first_hold=next((i for i,row in enumerate(episodes) if row.get("tier_name") in holds),len(episodes))
+if any(row.get("tier_name") not in holds for row in episodes[first_hold:]):
+    raise SystemExit("ERROR=Review holds are interleaved ahead of actionable work")
+if any(row.get("tier_name") in holds and row.get("next_action") != "HOLD_FOR_REVIEW" for row in episodes):
+    raise SystemExit("ERROR=Review hold has an unsafe action")
+print("REVIEW_HOLDS_LAST=PASS")
+print("ACTIONABLE_BEFORE_HOLDS="+str(first_hold))
 print("PLANNER_VERSION="+str(p.get("planner_version")))
 print("EPISODES_SCANNED="+str(p.get("episodes_scanned")))
 print("SELECTED="+str(p.get("selected")))
