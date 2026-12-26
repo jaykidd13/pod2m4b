@@ -313,17 +313,23 @@ def run_pipeline(coverage_path: Path, candidates_path: Path | None,
 def summarize(report: dict) -> str:
     lines = [
         "POD2M4B — RANKED READ-ONLY CHAPTER RECOVERY",
-        f"QUEUED={report.get('queued_for_discovery', 0)}",
-        f"PROCESSED={report.get('processed', 0)}",
+        f"NEW_QUEUE={report.get('queued_for_discovery', 0)}",
+        f"PRIOR_REPORT_REUSED={report.get('prior_report_reused', 0)}",
+        f"TOTAL_PROCESSED_INCLUDING_REUSED={report.get('processed', 0)}",
         f"DEFERRED={report.get('deferred_for_resume', 0)}",
         f"PRIORITY_TIERS={json.dumps(report.get('priority_tiers', {}), sort_keys=True)}",
         f"FEEDS_WITHOUT_VERIFICATION={report.get('episodes_without_verified_feed', 0)}",
+        f"SOURCE_REGISTRY_SHOWS={report.get('source_registry', {}).get('show_count', 0)}",
+        f"SOURCE_REGISTRY_FEEDS={report.get('source_registry', {}).get('feed_count', 0)}",
+        f"SOURCE_REGISTRY_PRIORITY={json.dumps(report.get('source_registry', {}).get('priority_counts', {}), sort_keys=True)}",
+        f"FINAL_STATE_COUNTS={json.dumps(report.get('final_state_counts', {}), sort_keys=True)}",
     ]
-    lines.extend(f"{key}={value}" for key, value in sorted(report.get("counts", {}).items()))
+    lines.extend(f"LEGACY_STATUS_{key}={value}" for key, value in sorted(report.get("counts", {}).items()))
     for episode in report.get("episodes", []):
         priority = episode.get("recovery_priority", {})
         lines.append(
-            f"{episode.get('status')}: P{priority.get('priority', 0)} "
+            f"{episode.get('final_state', 'SOURCE_DISCOVERY_INCOMPLETE')} "
+            f"[{episode.get('status', 'UNKNOWN')}]: P{priority.get('priority', 0)} "
             f"{episode.get('show')} / {episode.get('episode_title')}"
         )
     lines.extend([
