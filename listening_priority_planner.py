@@ -196,7 +196,8 @@ def plan(coverage_path: Path, config_path: Path, cache_path: Path | None = None,
         "episodes_scanned": len(rows),
         "limit": limit, "selected": len(selected), "deferred": len(rows) - len(selected),
         "counts": {name: sum(item["tier_name"] == name for item in rows) for name in (
-            "ALREADY_COMPLETE", "PRIORITY_SHOW_TIMESTAMPED", "OTHER_TIMESTAMPED",
+            "ALREADY_COMPLETE", "OUTPUT_REVIEW_HOLD", "SOURCE_REVIEW_HOLD",
+            "PRIORITY_SHOW_TIMESTAMPED", "OTHER_TIMESTAMPED",
             "PRIORITY_SHOW_RECOVERY", "GENERAL_RECOVERY")},
         "episodes": selected,
         "deferred_episodes": [{"show": item["show"], "episode_title": item["episode_title"], "tier": item["tier"]}
