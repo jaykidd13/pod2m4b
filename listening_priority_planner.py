@@ -118,10 +118,10 @@ def plan(coverage_path: Path, config_path: Path, cache_path: Path | None = None,
          limit: int | None = None, now: datetime | None = None) -> dict:
     if limit is not None and limit < 1:
         raise ValueError("limit must be at least 1")
+    config = load_priority_config(config_path)
     payload = json.loads(coverage_path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict) or not isinstance(payload.get("episodes"), list):
         raise ValueError("coverage report must contain an episodes array")
-    config = load_priority_config(config_path)
     cache = load_cache(cache_path)
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None:
@@ -167,7 +167,7 @@ def plan(coverage_path: Path, config_path: Path, cache_path: Path | None = None,
             "cached_chapters": bool(cache_hit),
             "cached_chapter_count": len(cache_hit.get("chapters") or []) if cache_hit else 0,
             "existing_output_status": "ALREADY_CHAPTERED" if already_chaptered else ("EXISTS_NEEDS_REVIEW" if existing else "NO_MATCHED_OUTPUT"),
-            "publication_date": row.get("publication_date") or "",
+            "publication_date": row.get("publication_date"),
             "publication_date_source": row.get("publication_date_source") or "",
             "_sort_download": downloaded_at or 0,
         })
