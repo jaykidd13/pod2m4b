@@ -1,7 +1,8 @@
 import json
+import os
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -70,6 +71,16 @@ class ListeningPriorityPlannerTests(unittest.TestCase):
         self.assertEqual(row["tier"], 2)
         self.assertEqual(row["download_timestamp"], None)
         self.assertEqual(row["download_timestamp_source"], "source_path_unavailable")
+
+
+    def test_old_priority_download_does_not_enter_recent_timestamp_tier(self):
+        now = datetime(2026, 12, 26, tzinfo=timezone.utc)
+        old = now - timedelta(days=45)
+        os.utime(self.source_old, (old.timestamp(), old.timestamp()))
+        self.write_rows([self.row("KSR", "Old but timestamped", self.source_old, notes=2)])
+        row = planner.plan(self.coverage, self.config, now=now)["episodes"][0]
+        self.assertEqual(row["tier"], 2)
+        self.assertEqual(row["tier_name"], "OTHER_TIMESTAMPED")
 
     def test_download_mtime_is_separate_from_publication_date(self):
         self.write_rows([self.row("KSR", "Date", self.source_recent, notes=2)])
