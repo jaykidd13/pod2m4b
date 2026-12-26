@@ -19,7 +19,7 @@ def feed(channel="The Sample Podcast", padding=0, json_notes="No markers"):
     return (
         '<rss xmlns:podcast="https://podcastindex.org/namespace/1.0"><channel>'
         f"<title>{channel}</title>"
-        "<item><title>Notes</title><description>00:00 Start\n02:00 Next</description></item>"
+        "<item><title>Notes</title><description>00:00 Start\\n02:00 Next</description></item>"
         "<item><title>Json</title><pubDate>Tue, 01 Dec 2026 12:00:00 +0000</pubDate>"
         f"<description>{json_notes}</description>"
         f'<podcast:chapters url="{CHAPTERS}" type="application/json+chapters"/></item>'
@@ -51,7 +51,11 @@ class RunnerTests(unittest.TestCase):
                 for title in titles
             ]}), encoding="utf-8")
             cache = Path(directory) / "cache.jsonl"
-            with patch("urllib.request.urlopen", opener):
+            # These tests exercise the configured RSS and publisher-page
+            # paths. Keep optional automatic YouTube search out of the test
+            # environment so an installed yt-dlp cannot change expectations.
+            with patch("urllib.request.urlopen", opener), \\
+                 patch("chapter_batch_discovery.shutil.which", return_value=None):
                 for _ in range(runs):
                     report = runner.run(coverage, explicit, candidates, set(accepted),
                                         cache, 50, 10, save)
@@ -98,7 +102,7 @@ class RunnerTests(unittest.TestCase):
 
     def test_bad_chapter_json_falls_back_to_show_notes(self):
         report, _calls = self.run_with(
-            feed(json_notes="00:00 Start\n02:00 Next"), titles=("Json",), chapters=[])
+            feed(json_notes="00:00 Start\\n02:00 Next"), titles=("Json",), chapters=[])
         self.assertEqual(report["episodes"][0]["source"]["type"], "RSS timestamped show notes")
 
     def test_publication_date_mismatch(self):
@@ -165,19 +169,20 @@ class RunnerTests(unittest.TestCase):
                 raise KeyError("boom")
         self.assertEqual(before, state())
 
-
     def test_no_configured_sources_is_not_reported_as_no_public_chapters(self):
         row = {"show": "Sample", "episode_title": "Unknown", "duration_seconds": 600}
-        result = runner.discovery.discover_one(row, "", {}, "yt-dlp", 5, 90.0, {})
+        with patch("chapter_batch_discovery.shutil.which", return_value=None):
+            result = runner.discovery.discover_one(row, "", {}, "yt-dlp", 5, 90.0, {})
         self.assertEqual(result["status"], "NEEDS_REVIEW")
         self.assertEqual(result["attempted_sources"], [])
         self.assertIn("rss_show_notes", result["unconfigured_sources"])
 
     def test_no_chapters_is_reported_only_after_configured_sources_were_checked(self):
         row = {"show": "Sample", "episode_title": "Unknown", "duration_seconds": 600}
-        with patch.object(runner.discovery, "discover_rss", return_value=None), \
+        with patch.object(runner.discovery, "discover_rss", return_value=None), \\
              patch.object(runner.discovery.official_episode_page_discovery, "discover",
-                          return_value=None):
+                          return_value=None), \\
+             patch("chapter_batch_discovery.shutil.which", return_value=None):
             result = runner.discovery.discover_one(
                 row, FEED, {}, "yt-dlp", 5, 90.0, {}
             )
@@ -206,7 +211,6 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(second, payload)
         self.assertEqual(calls, [FEED])
 
-
     def test_cached_verified_feed_mapping_is_reused_without_catalog_fetch(self):
         with patch.object(runner, "channel_title", side_effect=AssertionError("network fetch")):
             feeds, log = runner.select_feeds(
@@ -215,7 +219,6 @@ class RunnerTests(unittest.TestCase):
             )
         self.assertEqual(feeds, {"Sample": FEED})
         self.assertEqual(log[0]["status"], "CACHED_VERIFIED_MAPPING")
-
 
 
 if __name__ == "__main__":
