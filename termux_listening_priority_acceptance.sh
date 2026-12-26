@@ -52,6 +52,7 @@ run() {
     pod2m4b --source "$SRC" --audit-json > "$AUDIT"
     AUDIT_RC=$?
     echo "AUDIT_EXIT_CODE=$AUDIT_RC"
+    [ "$AUDIT_RC" -eq 0 ] || { echo "ERROR=Source audit returned nonzero; refusing partial inventory"; return 1; }
     [ -s "$AUDIT" ] || { echo "ERROR=Audit JSON missing"; return 1; }
     python - "$AUDIT" <<'PY'
 import json,sys
@@ -69,6 +70,17 @@ PY
     COVERAGE_RC=$?
     echo "COVERAGE_EXIT_CODE=$COVERAGE_RC"
     [ -s "$COVERAGE" ] || { echo "ERROR=Coverage report missing"; return 1; }
+    python - "$COVERAGE" <<'PY'
+import json,sys
+from pathlib import Path
+p=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+errors=p.get("m4b_probe_errors") or []
+print("M4B_PROBE_ERRORS="+str(len(errors)))
+for row in errors: print("M4B_PROBE_ERROR="+str(row.get("path",""))+" | "+str(row.get("error","")))
+if errors:
+    raise SystemExit("ERROR=Existing-output inventory incomplete; planner run blocked")
+PY
+    [ "$?" -eq 0 ] || { echo "ERROR=Cannot safely rank with incomplete existing-M4B inventory"; return 1; }
 
     echo "STEP=Collect unique validated chapter-cache records from project cache"
     python - "$CACHE" "$MERGED_CACHE" <<'PY'
