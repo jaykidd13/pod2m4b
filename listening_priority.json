@@ -1,0 +1,205 @@
+{
+  "version": 1,
+  "description": "User-controlled podcast listening priority. Listening time is cumulative, not download recency.",
+  "shows": [
+    {
+      "name": "KSR",
+      "listening_seconds": 3628800,
+      "aliases": [
+        "KSR"
+      ]
+    },
+    {
+      "name": "Gary Parrish Show",
+      "listening_seconds": 2433600,
+      "aliases": [
+        "Gary Parrish Show",
+        "Gary Parrish"
+      ]
+    },
+    {
+      "name": "John and Lance: John Granato & Lance Zierlein",
+      "listening_seconds": 1614600,
+      "aliases": [
+        "John and Lance",
+        "John and Lance: John Granato & Lance Zierlein",
+        "John Granato & Lance Zierlein"
+      ]
+    },
+    {
+      "name": "The Joe Budden Podcast",
+      "listening_seconds": 1483200,
+      "aliases": [
+        "The Joe Budden Podcast",
+        "Joe Budden"
+      ]
+    },
+    {
+      "name": "The Ringer Fantasy Football Show",
+      "listening_seconds": 1479600,
+      "aliases": [
+        "The Ringer Fantasy Football Show",
+        "Ringer Fantasy Football",
+        "Ringer Fantasy Football Show"
+      ]
+    },
+    {
+      "name": "Small Town Murder",
+      "listening_seconds": 1155600,
+      "aliases": [
+        "Small Town Murder"
+      ]
+    },
+    {
+      "name": "Cover 3 College Football",
+      "listening_seconds": 1117200,
+      "aliases": [
+        "Cover 3 College Football",
+        "Cover 3"
+      ]
+    },
+    {
+      "name": "My Momma Told Me",
+      "listening_seconds": 1015200,
+      "aliases": [
+        "My Momma Told Me"
+      ]
+    },
+    {
+      "name": "The Athletic Football Show",
+      "listening_seconds": 684000,
+      "aliases": [
+        "The Athletic Football Show",
+        "The Athletic Football Show: A show about the NFL"
+      ]
+    },
+    {
+      "name": "Chapo Trap House",
+      "listening_seconds": 633600,
+      "aliases": [
+        "Chapo Trap House"
+      ]
+    },
+    {
+      "name": "Last Podcast on the Left",
+      "listening_seconds": 594000,
+      "aliases": [
+        "Last Podcast on the Left"
+      ]
+    },
+    {
+      "name": "The Dollop with Dave Anthony and Gareth Reynolds",
+      "listening_seconds": 583200,
+      "aliases": [
+        "The Dollop",
+        "The Dollop with Dave Anthony and Gareth Reynolds"
+      ]
+    },
+    {
+      "name": "Ringer Tailgate",
+      "listening_seconds": 565200,
+      "aliases": [
+        "Ringer Tailgate",
+        "Tailgate"
+      ]
+    },
+    {
+      "name": "New Rory & MAL",
+      "listening_seconds": 547200,
+      "aliases": [
+        "New Rory & MAL",
+        "New Rory and Mal"
+      ]
+    },
+    {
+      "name": "Crime in Sports",
+      "listening_seconds": 486000,
+      "aliases": [
+        "Crime in Sports"
+      ]
+    },
+    {
+      "name": "All The Smoke",
+      "listening_seconds": 480600,
+      "aliases": [
+        "All The Smoke",
+        "All the Smoke"
+      ]
+    },
+    {
+      "name": "No Dunks",
+      "listening_seconds": 464400,
+      "aliases": [
+        "No Dunks"
+      ]
+    },
+    {
+      "name": "The Rewatchables",
+      "listening_seconds": 446400,
+      "aliases": [
+        "The Rewatchables"
+      ]
+    },
+    {
+      "name": "The Baller Lifestyle",
+      "listening_seconds": 428400,
+      "aliases": [
+        "The Baller Lifestyle"
+      ]
+    },
+    {
+      "name": "Cinephobe",
+      "listening_seconds": 414000,
+      "aliases": [
+        "Cinephobe"
+      ]
+    },
+    {
+      "name": "The Press Box",
+      "listening_seconds": 394200,
+      "aliases": [
+        "The Press Box"
+      ]
+    },
+    {
+      "name": "The Bill Simmons Podcast",
+      "listening_seconds": 374400,
+      "aliases": [
+        "The Bill Simmons Podcast",
+        "Bill Simmons Podcast"
+      ]
+    },
+    {
+      "name": "The Field of 68: After Dark Podcast",
+      "listening_seconds": 338400,
+      "aliases": [
+        "The Field of 68: After Dark Podcast",
+        "Field of 68 After Dark"
+      ]
+    },
+    {
+      "name": "Higher Learning with Van Lathan and Rachel Lindsay",
+      "listening_seconds": 323400,
+      "aliases": [
+        "Higher Learning",
+        "Higher Learning with Van Lathan and Rachel Lindsay"
+      ]
+    },
+    {
+      "name": "Andy & Ari On3",
+      "listening_seconds": 323400,
+      "aliases": [
+        "Andy & Ari On3",
+        "Andy and Ari On3"
+      ]
+    },
+    {
+      "name": "The Ringer NFL Show",
+      "listening_seconds": 306000,
+      "aliases": [
+        "The Ringer NFL Show",
+        "Ringer NFL"
+      ]
+    }
+  ]
+}
