@@ -143,11 +143,18 @@ def plan(coverage_path: Path, config_path: Path, cache_path: Path | None = None,
         existing = row.get("existing_m4b") or {}
         already_chaptered = (str(row.get("status") or "") == "ALREADY_CHAPTERED"
                              or int(existing.get("chapter_count") or 0) > 1)
-        has_published = note_count >= 2
+        coverage_status = str(row.get("status") or "UNKNOWN")
+        # Timestamp counts alone are not proof: NEEDS_REVIEW rows can contain
+        # timestamp-looking text that failed the source audit's validation.
+        has_published = note_count >= 2 and coverage_status == "SOURCE_CHAPTERS_AVAILABLE"
         has_usable = has_published or cache_hit is not None
         is_recent_download = downloaded_at is not None and downloaded_at >= recent_cutoff
         if already_chaptered:
-            tier, tier_name, reason, action = (0, "ALREADY_COMPLETE", "valid_existing_chaptered_m4b", "SKIP_EXISTING_OUTPUT")
+            tier, tier_name, reason, action = (0, "ALREADY_COMPLETE", "existing_chaptered_m4b", "SKIP_EXISTING_OUTPUT")
+        elif existing:
+            tier, tier_name, reason, action = (0, "OUTPUT_REVIEW_HOLD", "matched_existing_output_requires_validation_before_rebuild", "HOLD_FOR_REVIEW")
+        elif coverage_status in ("NEEDS_REVIEW", "FAILED_OR_BLOCKED"):
+            tier, tier_name, reason, action = (0, "SOURCE_REVIEW_HOLD", "coverage_report_requires_manual_review", "HOLD_FOR_REVIEW")
         elif has_usable and priority and is_recent_download:
             tier, tier_name, reason, action = (1, "PRIORITY_SHOW_TIMESTAMPED", "priority_show_with_usable_chapters_and_recent_verified_download_mtime", "BUILD_OR_IMPORT_CHAPTERS")
         elif has_usable:
