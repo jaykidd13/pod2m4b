@@ -54,8 +54,7 @@ class RunnerTests(unittest.TestCase):
             # These tests exercise the configured RSS and publisher-page
             # paths. Keep optional automatic YouTube search out of the test
             # environment so an installed yt-dlp cannot change expectations.
-            with patch("urllib.request.urlopen", opener), \\
-                 patch("chapter_batch_discovery.shutil.which", return_value=None):
+            with patch("urllib.request.urlopen", opener), patch("chapter_batch_discovery.shutil.which", return_value=None):
                 for _ in range(runs):
                     report = runner.run(coverage, explicit, candidates, set(accepted),
                                         cache, 50, 10, save)
@@ -179,9 +178,7 @@ class RunnerTests(unittest.TestCase):
 
     def test_no_chapters_is_reported_only_after_configured_sources_were_checked(self):
         row = {"show": "Sample", "episode_title": "Unknown", "duration_seconds": 600}
-        with patch.object(runner.discovery, "discover_rss", return_value=None), \\
-             patch.object(runner.discovery.official_episode_page_discovery, "discover",
-                          return_value=None), \\
+        with patch.object(runner.discovery, "discover_rss", return_value=None), patch.object(runner.discovery.official_episode_page_discovery, "discover", return_value=None), patch("chapter_batch_discovery.shutil.which", return_value=None):
              patch("chapter_batch_discovery.shutil.which", return_value=None):
             result = runner.discovery.discover_one(
                 row, FEED, {}, "yt-dlp", 5, 90.0, {}
