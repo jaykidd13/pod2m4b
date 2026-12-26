@@ -56,6 +56,12 @@ class ListeningPriorityPlannerTests(unittest.TestCase):
         self.assertFalse(report["media_modified"])
         self.assertFalse(report["sidecars_written"])
 
+    def test_production_config_includes_kentucky_sports_radio_alias(self):
+        production_config = Path(__file__).resolve().parents[1] / "listening_priority.json"
+        loaded = planner.load_priority_config(production_config)
+        self.assertEqual(loaded["aliases"][planner.normalize_show("Kentucky Sports Radio")]["name"], "KSR")
+        self.assertEqual(loaded["aliases"][planner.normalize_show("Kentucky Sports Radio")]["listening_seconds"], 3628800)
+
     def test_priority_alias_and_kSR_listening_rank(self):
         self.write_rows([
             self.row("Kentucky Sports Radio", "KSR Ep", self.source_recent),
