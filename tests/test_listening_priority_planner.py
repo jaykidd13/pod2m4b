@@ -78,6 +78,7 @@ class ListeningPriorityPlannerTests(unittest.TestCase):
         row = planner.plan(self.coverage, self.config)["episodes"][0]
         self.assertEqual(row["tier_name"], "OUTPUT_REVIEW_HOLD")
         self.assertEqual(row["next_action"], "HOLD_FOR_REVIEW")
+        self.assertEqual(planner.plan(self.coverage, self.config)["counts"]["OUTPUT_REVIEW_HOLD"], 1)
 
     def test_priority_alias_and_kSR_listening_rank(self):
         self.write_rows([
