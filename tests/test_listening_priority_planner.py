@@ -30,6 +30,8 @@ class ListeningPriorityPlannerTests(unittest.TestCase):
         self.temp.cleanup()
 
     def row(self, show, title, source, notes=0, status="NEEDS_PUBLIC_DISCOVERY", existing=None):
+        if status == "NEEDS_PUBLIC_DISCOVERY" and notes >= 2:
+            status = "SOURCE_CHAPTERS_AVAILABLE"
         return {"show": show, "episode_title": title, "source": str(source),
                 "duration_seconds": 600, "note_timestamp_count": notes,
                 "source_chapter_count": 0, "status": status,
@@ -61,6 +63,21 @@ class ListeningPriorityPlannerTests(unittest.TestCase):
         loaded = planner.load_priority_config(production_config)
         self.assertEqual(loaded["aliases"][planner.normalize_show("Kentucky Sports Radio")]["name"], "KSR")
         self.assertEqual(loaded["aliases"][planner.normalize_show("Kentucky Sports Radio")]["listening_seconds"], 3628800)
+
+    def test_review_status_blocks_unverified_timestamp_counts(self):
+        self.write_rows([self.row("KSR", "Rejected notes", self.source_recent,
+                                  notes=8, status="NEEDS_REVIEW")])
+        row = planner.plan(self.coverage, self.config)["episodes"][0]
+        self.assertEqual(row["tier_name"], "SOURCE_REVIEW_HOLD")
+        self.assertEqual(row["next_action"], "HOLD_FOR_REVIEW")
+        self.assertFalse(row["cached_chapters"])
+
+    def test_existing_unchaptered_output_is_held_not_rebuilt(self):
+        self.write_rows([self.row("KSR", "Existing incomplete", self.source_recent,
+                                  notes=4, existing={"chapter_count": 1})])
+        row = planner.plan(self.coverage, self.config)["episodes"][0]
+        self.assertEqual(row["tier_name"], "OUTPUT_REVIEW_HOLD")
+        self.assertEqual(row["next_action"], "HOLD_FOR_REVIEW")
 
     def test_priority_alias_and_kSR_listening_rank(self):
         self.write_rows([
