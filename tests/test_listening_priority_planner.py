@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
+import chapter_batch_coverage as coverage
 import listening_priority_planner as planner
 
 
@@ -57,6 +58,27 @@ class ListeningPriorityPlannerTests(unittest.TestCase):
         self.assertTrue(report["read_only"])
         self.assertFalse(report["media_modified"])
         self.assertFalse(report["sidecars_written"])
+
+    def test_actual_coverage_classifier_output_flows_into_planner(self):
+        audit_row = {
+            "show": "Kentucky Sports Radio",
+            "title": "Real-shape episode",
+            "source": str(self.source_recent),
+            "duration_seconds": 600,
+            "date": "2026-12-25",
+            "date_source": "verified_feed",
+            "status": "READY",
+            "chapter_timestamps": 3,
+            "source_chapters": [],
+            "issues": [],
+        }
+        coverage_row = coverage.classify(audit_row, [], 5.0)
+        self.assertEqual(coverage_row["status"], "SOURCE_CHAPTERS_AVAILABLE")
+        self.write_rows([coverage_row])
+        row = planner.plan(self.coverage, self.config)["episodes"][0]
+        self.assertEqual(row["tier_name"], "PRIORITY_SHOW_TIMESTAMPED")
+        self.assertEqual(row["publication_date"], "2026-12-25")
+        self.assertEqual(row["publication_date_source"], "verified_feed")
 
     def test_production_config_includes_kentucky_sports_radio_alias(self):
         production_config = Path(__file__).resolve().parents[1] / "listening_priority.json"
