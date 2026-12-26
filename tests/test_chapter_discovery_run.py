@@ -19,7 +19,7 @@ def feed(channel="The Sample Podcast", padding=0, json_notes="No markers"):
     return (
         '<rss xmlns:podcast="https://podcastindex.org/namespace/1.0"><channel>'
         f"<title>{channel}</title>"
-        "<item><title>Notes</title><description>00:00 Start\\n02:00 Next</description></item>"
+        "<item><title>Notes</title><description>00:00 Start\n02:00 Next</description></item>"
         "<item><title>Json</title><pubDate>Tue, 01 Dec 2026 12:00:00 +0000</pubDate>"
         f"<description>{json_notes}</description>"
         f'<podcast:chapters url="{CHAPTERS}" type="application/json+chapters"/></item>'
@@ -101,7 +101,7 @@ class RunnerTests(unittest.TestCase):
 
     def test_bad_chapter_json_falls_back_to_show_notes(self):
         report, _calls = self.run_with(
-            feed(json_notes="00:00 Start\\n02:00 Next"), titles=("Json",), chapters=[])
+            feed(json_notes="00:00 Start\n02:00 Next"), titles=("Json",), chapters=[])
         self.assertEqual(report["episodes"][0]["source"]["type"], "RSS timestamped show notes")
 
     def test_publication_date_mismatch(self):
