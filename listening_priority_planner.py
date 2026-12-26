@@ -39,7 +39,11 @@ def load_priority_config(path: Path) -> dict:
             if key in aliases and aliases[key]["name"] != name:
                 raise ValueError(f"ambiguous priority alias {alias!r}")
             aliases[key] = {"name": name, "listening_seconds": seconds}
-    return {"aliases": aliases, "show_count": len(data["shows"])}
+    recent_days = data.get("recent_download_days", 30)
+    if not isinstance(recent_days, int) or isinstance(recent_days, bool) or recent_days < 1:
+        raise ValueError("recent_download_days must be a positive integer")
+    return {"aliases": aliases, "show_count": len(data["shows"]),
+            "recent_download_days": recent_days}
 
 
 def load_cache(path: Path | None) -> list[dict]:
@@ -120,6 +124,9 @@ def plan(coverage_path: Path, config_path: Path, cache_path: Path | None = None,
     config = load_priority_config(config_path)
     cache = load_cache(cache_path)
     now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    recent_cutoff = now.timestamp() - config["recent_download_days"] * 86400
     rows = []
     for index, row in enumerate(payload["episodes"]):
         if not isinstance(row, dict):
@@ -138,10 +145,11 @@ def plan(coverage_path: Path, config_path: Path, cache_path: Path | None = None,
                              or int(existing.get("chapter_count") or 0) > 1)
         has_published = note_count >= 2
         has_usable = has_published or cache_hit is not None
+        is_recent_download = downloaded_at is not None and downloaded_at >= recent_cutoff
         if already_chaptered:
             tier, tier_name, reason, action = (0, "ALREADY_COMPLETE", "valid_existing_chaptered_m4b", "SKIP_EXISTING_OUTPUT")
-        elif has_usable and priority and downloaded_at is not None:
-            tier, tier_name, reason, action = (1, "PRIORITY_SHOW_TIMESTAMPED", "priority_show_with_usable_chapters_and_verified_download_mtime", "BUILD_OR_IMPORT_CHAPTERS")
+        elif has_usable and priority and is_recent_download:
+            tier, tier_name, reason, action = (1, "PRIORITY_SHOW_TIMESTAMPED", "priority_show_with_usable_chapters_and_recent_verified_download_mtime", "BUILD_OR_IMPORT_CHAPTERS")
         elif has_usable:
             tier, tier_name, reason, action = (2, "OTHER_TIMESTAMPED", "usable_chapters_available_outside_recent_priority_evidence", "BUILD_OR_IMPORT_CHAPTERS")
         elif priority:
@@ -177,7 +185,8 @@ def plan(coverage_path: Path, config_path: Path, cache_path: Path | None = None,
         "planner_version": 1, "read_only": True, "media_modified": False,
         "sidecars_written": False, "cache_written": False,
         "coverage_source": str(coverage_path), "priority_config": str(config_path),
-        "priority_shows": config["show_count"], "episodes_scanned": len(rows),
+        "priority_shows": config["show_count"], "recent_download_days": config["recent_download_days"],
+        "episodes_scanned": len(rows),
         "limit": limit, "selected": len(selected), "deferred": len(rows) - len(selected),
         "counts": {name: sum(item["tier_name"] == name for item in rows) for name in (
             "ALREADY_COMPLETE", "PRIORITY_SHOW_TIMESTAMPED", "OTHER_TIMESTAMPED",
