@@ -102,6 +102,32 @@ class ListeningPriorityPlannerTests(unittest.TestCase):
         self.assertEqual(row["next_action"], "HOLD_FOR_REVIEW")
         self.assertEqual(planner.plan(self.coverage, self.config)["counts"]["OUTPUT_REVIEW_HOLD"], 1)
 
+    def test_review_holds_are_ranked_after_all_actionable_work(self):
+        rows = [
+            self.row("KSR", "Output hold", self.source_recent,
+                     existing={"chapter_count": 1}),
+            self.row("Other", "Source hold", self.source_old,
+                     status="NEEDS_REVIEW"),
+            self.row("Other", "General recovery", self.source_old),
+            self.row("Other", "Timestamped", self.source_old, notes=3),
+            self.row("KSR", "Priority recovery", self.source_recent),
+            self.row("KSR", "Priority timestamped", self.source_recent, notes=3),
+        ]
+        self.write_rows(rows)
+        planned = planner.plan(self.coverage, self.config)["episodes"]
+        names = [row["tier_name"] for row in planned]
+        self.assertEqual(names, [
+            "PRIORITY_SHOW_TIMESTAMPED",
+            "OTHER_TIMESTAMPED",
+            "PRIORITY_SHOW_RECOVERY",
+            "GENERAL_RECOVERY",
+            "OUTPUT_REVIEW_HOLD",
+            "SOURCE_REVIEW_HOLD",
+        ])
+        self.assertEqual([row["tier"] for row in planned], [1, 2, 3, 4, 5, 6])
+        self.assertTrue(all(row["next_action"] == "HOLD_FOR_REVIEW"
+                            for row in planned[-2:]))
+
     def test_priority_alias_and_kSR_listening_rank(self):
         self.write_rows([
             self.row("Kentucky Sports Radio", "KSR Ep", self.source_recent),
