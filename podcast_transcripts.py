@@ -226,11 +226,11 @@ def parse_transcript(
                           "text": plain, "speaker": "", "timecode_available": False}] if plain else [])
     else:
         # Some publishers label valid SRT/VTT payloads as text/plain.
-        if raw.lstrip("\\ufeff").startswith("WEBVTT") or re.search(
-            r"(?m)^\\s*(?:\\d{1,3}:)?\\d{1,2}:\\d{2}[.,]\\d{1,3}\\s*-->",
+        if raw.lstrip("\ufeff").startswith("WEBVTT") or re.search(
+            r"(?m)^\s*(?:\d{1,3}:)?\d{1,2}:\d{2}[.,]\d{1,3}\s*-->",
             raw,
         ):
-            kind = "WEBVTT" if raw.lstrip("\\ufeff").startswith("WEBVTT") else "SRT"
+            kind = "WEBVTT" if raw.lstrip("\ufeff").startswith("WEBVTT") else "SRT"
             segments = _parse_caption_blocks(raw)
         else:
             kind = "TEXT"
