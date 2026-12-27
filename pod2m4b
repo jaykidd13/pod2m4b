@@ -1223,8 +1223,8 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
         chapter_marker_count = max(chapter_marker_count, len(recovery_override["chapter_items"]))
         source_url = str(recovery_override.get("source_url") or "").strip()
         if source_url:
-            note_blob += "\\n\\n[RECOVERED TIMESTAMPED TRANSCRIPT]\\nSource: " + source_url
-            note_blob += "\\nChapter labels are transcript-derived and marked with *."
+            note_blob += "\n\n[RECOVERED TIMESTAMPED TRANSCRIPT]\nSource: " + source_url
+            note_blob += "\nChapter labels are transcript-derived and marked with *."
     if sidecar.is_file():
         parsed = _pod2m4b_read_sidecar(sidecar, episode["duration_ms"])
         for start, _end, title in parsed:
