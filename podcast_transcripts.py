@@ -81,6 +81,7 @@ def _validate_segments(segments: list[dict], duration_seconds: float | None) -> 
             "end_seconds": end,
             "text": text,
             "speaker": str(item.get("speaker") or "").strip(),
+            "timecode_available": bool(item.get("timecode_available", True)),
         })
         previous_start = start
     return cleaned
@@ -154,6 +155,7 @@ class _TranscriptHTML(HTMLParser):
                     "end_seconds": None,
                     "text": value,
                     "speaker": self.pending_speaker,
+                    "timecode_available": True,
                 })
             self.pending_time = None
             self.pending_speaker = ""
@@ -221,7 +223,7 @@ def parse_transcript(
             # Retain a useful text-only transcript result, but do not invent times.
             plain = _clean_text(" ".join(parser.all_text))
             segments = ([{"start_seconds": 0.0, "end_seconds": None,
-                          "text": plain, "speaker": ""}] if plain else [])
+                          "text": plain, "speaker": "", "timecode_available": False}] if plain else [])
     else:
         kind = "TEXT"
         segments = []
@@ -241,13 +243,13 @@ def parse_transcript(
                              "text": plain, "speaker": ""}]
     segments = _validate_segments(segments, duration_seconds)
     transcript_text = "\n".join(item["text"] for item in segments)
-    timed = [item for item in segments if item["end_seconds"] is not None]
+    timed = [item for item in segments if item["timecode_available"]]
     return {
         "format": kind,
         "segment_count": len(segments),
         "timecoded_segment_count": len(timed),
         "word_count": len(transcript_text.split()),
-        "first_start_seconds": segments[0]["start_seconds"] if segments else None,
+        "first_start_seconds": timed[0]["start_seconds"] if timed else None,
         "last_end_seconds": max((item["end_seconds"] for item in timed), default=None),
         "text_sha256": hashlib.sha256(transcript_text.encode("utf-8")).hexdigest(),
         "segments": segments,
