@@ -62,7 +62,7 @@ Next topic.
         <cite>Alban:</cite><time>0:09</time><p>Second monologue.</p>"""
         result = transcripts.parse_transcript(body, "text/html", duration_seconds=20)
         self.assertEqual(result["format"], "HTML")
-        self.assertEqual(result["timecoded_segment_count"], 0)
+        self.assertEqual(result["timecoded_segment_count"], 2)
         self.assertEqual(result["segment_count"], 2)
         self.assertEqual(result["segments"][1]["speaker"], "Alban")
         self.assertEqual(result["segments"][1]["start_seconds"], 9.0)
