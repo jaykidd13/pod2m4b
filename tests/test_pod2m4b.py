@@ -61,7 +61,7 @@ class SourceLifecycleIntegrationTests(unittest.TestCase):
             pod2m4b._pod2m4b_reconcile_source_lifecycle(args)
             self.assertTrue(output.exists())
 
-    def test_full_conversion_run_prunes_only_identity_verified_orphans(self):
+    def test_full_conversion_run_previews_orphans_without_deleting(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             sources = root / "sources"
@@ -85,8 +85,8 @@ class SourceLifecycleIntegrationTests(unittest.TestCase):
                 source=sources, output=outputs,
             )
             pod2m4b._pod2m4b_reconcile_source_lifecycle(args)
-            self.assertFalse(output.exists())
-            self.assertFalse((outputs / "episode.source.json").exists())
+            self.assertTrue(output.exists())
+            self.assertTrue((outputs / "episode.source.json").exists())
 
     def test_vanished_show_folder_is_skipped(self):
         with tempfile.TemporaryDirectory() as directory:
