@@ -1124,6 +1124,14 @@ class MuxedChapterTimingTests(unittest.TestCase):
                 source, source_info, work
             )
             self.assertIsNotNone(extracted_cover)
+            extracted_info = pod2m4b.probe(extracted_cover)
+            extracted_stream = next(
+                stream for stream in extracted_info.get("streams", [])
+                if stream.get("codec_type") == "video"
+            )
+            self.assertEqual(extracted_stream.get("codec_name"), "mjpeg")
+            self.assertLessEqual(extracted_stream.get("width", 10**9), 500)
+            self.assertLessEqual(extracted_stream.get("height", 10**9), 500)
             subprocess.run(
                 ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                  "-i", str(source), "-f", "ffmetadata", "-i", str(metadata),
