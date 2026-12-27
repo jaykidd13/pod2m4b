@@ -240,7 +240,7 @@ def parse_transcript(
             plain = _clean_text(raw)
             if plain:
                 segments = [{"start_seconds": 0.0, "end_seconds": None,
-                             "text": plain, "speaker": ""}]
+                             "text": plain, "speaker": "", "timecode_available": False}]
     segments = _validate_segments(segments, duration_seconds)
     transcript_text = "\n".join(item["text"] for item in segments)
     timed = [item for item in segments if item["timecode_available"]]
