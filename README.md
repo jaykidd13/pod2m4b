@@ -9,10 +9,16 @@ The current `main` branch includes bounded streaming RSS show-notes lookup,
 read-only source-library audit and feed discovery, exact-title RSS matching,
 duration-checked chapter preview, and a resumable batch RSS-to-M4B recovery
 workflow, including Podcasting 2.0 chapter JSON recovery for an explicitly
-selected episode with a unique exact RSS title match. The merged regression
-suite has passed on Python 3.11, 3.12, 3.13, and 3.14.
-The Termux executable has **not** yet been updated to the latest source; do not
-treat a GitHub merge as a device install.
+selected episode with a unique exact RSS title match. It also includes
+dependency-free parsers for Podlove Simple Chapters and publisher-posted
+Podcasting 2.0 transcripts (SRT, WebVTT, JSON, and HTML). These parsers are
+validated foundations; automatic transcript-to-chapter generation and
+publisher-only batch integration are not yet enabled in the production runner.
+The merged parser regression suite has passed on Python 3.11, 3.12, 3.13, and
+3.14.
+The Termux executable may still be on an earlier release; run the safe installer
+below to stage and verify the current main branch. A GitHub merge alone is not
+a device install.
 
 ### Read-only chapter recovery preview
 
