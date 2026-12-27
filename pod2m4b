@@ -205,7 +205,8 @@ def _pod2m4b_extract_attached_cover(source, source_info, work):
     run([
         "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
         "-i", source, "-map", f"0:{stream_index}",
-        "-frames:v", "1", "-q:v", "3", cover,
+        "-frames:v", "1", "-vf", "scale='min(500,iw)':-2",
+        "-pix_fmt", "yuvj420p", "-q:v", "4", cover,
     ])
     if not cover.is_file() or cover.stat().st_size == 0:
         raise RuntimeError("could not extract attached Podcast Addict cover art")
