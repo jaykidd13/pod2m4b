@@ -1863,13 +1863,11 @@ def _pod2m4b_reconcile_source_lifecycle(args):
     if args.show or args.episode_source:
         print("ORPHAN_CLEANUP_MODE=SKIPPED_TARGETED_RUN")
         return 0
-    apply = not args.dry_run
-    print(
-        "ORPHAN_CLEANUP_MODE=" +
-        ("APPLY_IDENTITY_VERIFIED" if apply else "PREVIEW_ONLY")
-    )
+    # A normal conversion must never delete existing outputs implicitly.
+    # Pruning remains available only through the explicit --confirm-prune CLI path.
+    print("ORPHAN_CLEANUP_MODE=PREVIEW_ONLY")
     return orphan_cleanup.prune_deleted_sources(
-        args.source, args.output, apply=apply
+        args.source, args.output, apply=False
     )
 
 
@@ -1991,8 +1989,8 @@ def main():
             key=lambda folder: folder.name.casefold(),
         )
     try:
-        # Preserve the established full-library orphan cleanup behavior.
-        # Targeted runs skip cleanup; dry-runs preview without deleting.
+        # Preview lifecycle candidates only. Deletion requires the separate,
+        # explicit --prune-deleted-sources --confirm-prune command.
         _pod2m4b_reconcile_source_lifecycle(args)
         # Publication dates are not known until each downloaded episode is
         # probed and its metadata/date sources are resolved. Inspect every
