@@ -1334,6 +1334,7 @@ def _pod2m4b_build_episode(
             if write_txt and not notes_out.exists():
                 _pod2m4b_write_notes_if_missing(notes_out, note_blob)
             print(f"SKIP_VALIDATED: {output}")
+            return "skipped"
         else:
             recovery_override = _pod2m4b_recovery_override(
                 show, episode["title"], episode["duration_ms"] / 1000
