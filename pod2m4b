@@ -1138,6 +1138,42 @@ def _pod2m4b_fetch_podcastaddict_notes(episode_url, timeout=20, max_bytes=5 * 10
 
 
 
+def _pod2m4b_recovery_override(show, title, duration_seconds):
+    """Load exact-identity, timestamped public transcript chapter overrides."""
+    path = Path(__file__).with_name("chapter_recovery_overrides.json")
+    if not path.is_file():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    norm = lambda value: " ".join(str(value or "").split()).casefold()
+    for item in payload.get("episodes", []):
+        if (norm(item.get("show")) != norm(show)
+                or norm(item.get("episode_title")) != norm(title)):
+            continue
+        chapters = item.get("chapters")
+        if not isinstance(chapters, list) or len(chapters) < 4:
+            return None
+        checked = []
+        previous = -1.0
+        for chapter in chapters:
+            try:
+                start = float(chapter["start_seconds"])
+                label = str(chapter["title"]).strip()
+            except (KeyError, TypeError, ValueError):
+                return None
+            if (not label or not math.isfinite(start) or start < 0
+                    or start <= previous or start >= duration_seconds - 0.25):
+                return None
+            checked.append((round(start * 1000), label))
+            previous = start
+        if not checked or checked[0][0] != 0:
+            return None
+        return {**item, "chapter_items": checked}
+    return None
+
+
 def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     """Build episode-local chapters; HTML and embedded timestamps share one timeline."""
     note_blob = episode["notes"]
@@ -1177,6 +1213,18 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     for start, title in note_items:
         by_start.setdefault(start, title)
     chapter_marker_count = len(note_items)
+    recovery_override = _pod2m4b_recovery_override(
+        episode.get("show", ""), episode.get("title", ""),
+        episode["duration_ms"] / 1000,
+    )
+    if recovery_override:
+        for start, title in recovery_override["chapter_items"]:
+            by_start[start] = title
+        chapter_marker_count = max(chapter_marker_count, len(recovery_override["chapter_items"]))
+        source_url = str(recovery_override.get("source_url") or "").strip()
+        if source_url:
+            note_blob += "\\n\\n[RECOVERED TIMESTAMPED TRANSCRIPT]\\nSource: " + source_url
+            note_blob += "\\nChapter labels are transcript-derived and marked with *."
     if sidecar.is_file():
         parsed = _pod2m4b_read_sidecar(sidecar, episode["duration_ms"])
         for start, _end, title in parsed:
@@ -1287,8 +1335,24 @@ def _pod2m4b_build_episode(
                 _pod2m4b_write_notes_if_missing(notes_out, note_blob)
             print(f"SKIP_VALIDATED: {output}")
         else:
-            print(f"SKIP_UNVERIFIED_EXISTING: {output} (preserved; replacement is disabled)")
-        return "skipped"
+            recovery_override = _pod2m4b_recovery_override(
+                show, episode["title"], episode["duration_ms"] / 1000
+            )
+            if recovery_override:
+                original_output = output
+                output = show_dir / (stem + ".chapters-recovered.m4b")
+                notes_out = show_dir / (stem + ".chapters-recovered.txt")
+                print(f"PRESERVED_UNVERIFIED_ORIGINAL: {original_output}")
+                if output.exists():
+                    if _pod2m4b_existing_output_valid(output, chapters, total_ms):
+                        print(f"SKIP_VALIDATED_RECOVERY: {output}")
+                    else:
+                        print(f"SKIP_UNVERIFIED_RECOVERY: {output} (preserved)")
+                    return "skipped"
+                print(f"RECOVERY_OUTPUT: {output}")
+            else:
+                print(f"SKIP_UNVERIFIED_EXISTING: {output} (preserved; replacement is disabled)")
+                return "skipped"
     should_write_txt = write_txt and not notes_out.exists()
 
     print(
