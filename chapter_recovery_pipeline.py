@@ -376,7 +376,7 @@ def main(argv: list[str] | None = None) -> int:
         report = run_pipeline(
             args.coverage_json, args.candidates, args.rss_preview,
             args.rss_review, args.cache, args.report, args.limit, args.timeout,
-            args.prior_report
+            args.prior_report, args.priority_config
         )
         print(summarize(report))
         print(f"REPORT={args.report}")
