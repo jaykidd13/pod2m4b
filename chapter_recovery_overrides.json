@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "episodes": [
+    {
+      "show": "The Rewatchables",
+      "episode_title": "‘Scarface’ With Bill Simmons, Chris Ryan, Sean Fennessey, and Van Lathan",
+      "source_url": "https://www.audioscrape.com/podcast/the-rewatchables/episode/scarface-with-bill-simmons-chris-ryan-sean-fennessey-and-van-lathan-83200",
+      "source_type": "public_timestamped_transcript_chapter_index",
+      "source_note": "Eight public transcript topic sections; chapter titles are transcript-derived.",
+      "chapters": [
+        {"start_seconds": 0, "title": "Opening discussion and Scarface’s hip-hop legacy*"},
+        {"start_seconds": 1204, "title": "Al Pacino’s Tony Montana*"},
+        {"start_seconds": 2691, "title": "Michelle Pfeiffer and the supporting cast*"},
+        {"start_seconds": 3753, "title": "Brian De Palma and Oliver Stone*"},
+        {"start_seconds": 4902, "title": "Rewatchable scenes and quotes*"},
+        {"start_seconds": 6240, "title": "Tony’s downfall and the final shootout*"},
+        {"start_seconds": 7650, "title": "Behind-the-scenes stories and production*"},
+        {"start_seconds": 9376, "title": "Pacino’s career peak and the film’s legacy*"}
+      ]
+    }
+  ]
+}

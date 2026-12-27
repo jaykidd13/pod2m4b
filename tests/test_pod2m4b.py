@@ -774,6 +774,30 @@ class SingleModeExecutionTests(unittest.TestCase):
         self.assertFalse((self.state / "lock").exists())
 
 
+class RecoveryOverrideTests(unittest.TestCase):
+    def test_scarface_exact_identity_override_has_eight_chronological_chapters(self):
+        override = pod2m4b._pod2m4b_recovery_override(
+            "The Rewatchables",
+            "‘Scarface’ With Bill Simmons, Chris Ryan, Sean Fennessey, and Van Lathan",
+            10817.0,
+        )
+        self.assertIsNotNone(override)
+        self.assertEqual(len(override["chapter_items"]), 8)
+        self.assertEqual(override["chapter_items"][0], (0, override["chapter_items"][0][1]))
+        self.assertEqual(override["chapter_items"][1][0], 20 * 60 * 1000 + 4 * 1000)
+        self.assertTrue(all(title.endswith("*") for _start, title in override["chapter_items"]))
+
+    def test_recovery_override_rejects_wrong_identity_and_short_duration(self):
+        self.assertIsNone(pod2m4b._pod2m4b_recovery_override(
+            "The Rewatchables", "Different episode", 10817.0
+        ))
+        self.assertIsNone(pod2m4b._pod2m4b_recovery_override(
+            "The Rewatchables",
+            "‘Scarface’ With Bill Simmons, Chris Ryan, Sean Fennessey, and Van Lathan",
+            7000.0,
+        ))
+
+
 class EpisodeFirstChapterTests(unittest.TestCase):
     def test_html_show_notes_timestamps_become_episode_local_chapters(self):
         with tempfile.TemporaryDirectory() as directory:
