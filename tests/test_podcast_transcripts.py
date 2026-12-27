@@ -48,7 +48,7 @@ Next topic.
         self.assertEqual(result["last_end_seconds"], 10.0)
 
     def test_plain_text_mime_with_srt_payload_is_auto_detected(self):
-        body = "1\\n00:00:00,000 --> 00:00:02,000\\nPublisher caption"
+        body = """1\n00:00:00,000 --> 00:00:02,000\nPublisher caption"""
         result = transcripts.parse_transcript(
             body, "text/plain", duration_seconds=5
         )
