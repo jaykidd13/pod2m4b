@@ -225,22 +225,30 @@ def parse_transcript(
             segments = ([{"start_seconds": 0.0, "end_seconds": None,
                           "text": plain, "speaker": "", "timecode_available": False}] if plain else [])
     else:
-        kind = "TEXT"
-        segments = []
-        for line in raw.splitlines():
-            match = _INLINE_TIME.match(line)
-            if match:
-                segments.append({
-                    "start_seconds": parse_timestamp(match.group(1)),
-                    "end_seconds": None,
-                    "text": match.group(2),
-                    "speaker": "",
-                })
-        if not segments:
-            plain = _clean_text(raw)
-            if plain:
-                segments = [{"start_seconds": 0.0, "end_seconds": None,
-                             "text": plain, "speaker": "", "timecode_available": False}]
+        # Some publishers label valid SRT/VTT payloads as text/plain.
+        if raw.lstrip("\\ufeff").startswith("WEBVTT") or re.search(
+            r"(?m)^\\s*(?:\\d{1,3}:)?\\d{1,2}:\\d{2}[.,]\\d{1,3}\\s*-->",
+            raw,
+        ):
+            kind = "WEBVTT" if raw.lstrip("\\ufeff").startswith("WEBVTT") else "SRT"
+            segments = _parse_caption_blocks(raw)
+        else:
+            kind = "TEXT"
+            segments = []
+            for line in raw.splitlines():
+                match = _INLINE_TIME.match(line)
+                if match:
+                    segments.append({
+                        "start_seconds": parse_timestamp(match.group(1)),
+                        "end_seconds": None,
+                        "text": match.group(2),
+                        "speaker": "",
+                    })
+            if not segments:
+                plain = _clean_text(raw)
+                if plain:
+                    segments = [{"start_seconds": 0.0, "end_seconds": None,
+                                 "text": plain, "speaker": "", "timecode_available": False}]
     segments = _validate_segments(segments, duration_seconds)
     transcript_text = "\n".join(item["text"] for item in segments)
     timed = [item for item in segments if item["timecode_available"]]
