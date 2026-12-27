@@ -205,7 +205,7 @@ def _pod2m4b_extract_attached_cover(source, source_info, work):
     run([
         "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
         "-i", source, "-map", f"0:{stream_index}",
-        "-frames:v", "1", "-vf", "scale='min(500,iw)':-2",
+        "-frames:v", "1", "-vf", "scale=w='min(500,iw)':h='min(500,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
         "-pix_fmt", "yuvj420p", "-q:v", "4", cover,
     ])
     if not cover.is_file() or cover.stat().st_size == 0:
