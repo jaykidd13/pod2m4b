@@ -74,7 +74,7 @@ def _validate_segments(segments: list[dict], duration_seconds: float | None) -> 
         if duration_seconds is not None:
             if (not math.isfinite(float(duration_seconds)) or duration_seconds <= 0
                     or start >= duration_seconds + 0.25
-                    or (end is not None and end > duration_seconds + 5.0)):
+                    or (end is not None and end > duration_seconds + 0.25)):
                 raise ValueError(f"transcript segment {index} exceeds local audio duration")
         cleaned.append({
             "start_seconds": start,
@@ -258,7 +258,7 @@ def parse_transcript(
         "timecoded_segment_count": len(timed),
         "word_count": len(transcript_text.split()),
         "first_start_seconds": timed[0]["start_seconds"] if timed else None,
-        "last_end_seconds": max((item["end_seconds"] for item in timed), default=None),
+        "last_end_seconds": max((item["end_seconds"] for item in timed\n                                 if item["end_seconds"] is not None), default=None),
         "text_sha256": hashlib.sha256(transcript_text.encode("utf-8")).hexdigest(),
         "segments": segments,
     }
