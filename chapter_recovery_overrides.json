@@ -8,38 +8,14 @@
       "source_type": "public_timestamped_transcript_chapter_index",
       "source_note": "Eight public transcript topic sections; chapter titles are transcript-derived.",
       "chapters": [
-        {
-          "start_seconds": 0,
-          "title": "How did Scarface become a hip-hop icon and an enduring rise-and-fall story?*"
-        },
-        {
-          "start_seconds": 1204,
-          "title": "How did Al Pacino create the larger-than-life Tony Montana?*"
-        },
-        {
-          "start_seconds": 2691,
-          "title": "Why are Michelle Pfeiffer and Scarface’s supporting cast so memorable?*"
-        },
-        {
-          "start_seconds": 3753,
-          "title": "How did Brian De Palma and Oliver Stone shape Scarface’s style?*"
-        },
-        {
-          "start_seconds": 4902,
-          "title": "Which Scarface scenes and quotes are the most rewatchable?*"
-        },
-        {
-          "start_seconds": 6240,
-          "title": "How do Tony Montana’s downfall and final shootout define the movie?*"
-        },
-        {
-          "start_seconds": 7650,
-          "title": "What behind-the-scenes stories and production choices shaped Scarface?*"
-        },
-        {
-          "start_seconds": 9376,
-          "title": "Was Scarface Al Pacino’s career peak, and how has its legacy endured?*"
-        }
+        {"start_seconds": 0, "title": "Opening discussion and Scarface’s hip-hop legacy*"},
+        {"start_seconds": 1204, "title": "Al Pacino’s Tony Montana*"},
+        {"start_seconds": 2691, "title": "Michelle Pfeiffer and the supporting cast*"},
+        {"start_seconds": 3753, "title": "Brian De Palma and Oliver Stone*"},
+        {"start_seconds": 4902, "title": "Rewatchable scenes and quotes*"},
+        {"start_seconds": 6240, "title": "Tony’s downfall and the final shootout*"},
+        {"start_seconds": 7650, "title": "Behind-the-scenes stories and production*"},
+        {"start_seconds": 9376, "title": "Pacino’s career peak and the film’s legacy*"}
       ]
     }
   ]
