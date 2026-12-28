@@ -691,7 +691,7 @@ def _pod2m4b_single(args):
                 "-metadata", f"description={note_text}",
                 "-metadata", f"comment={note_text}",
             ]),
-            "-movflags", "+faststart", "-f", "ipod", tmpout
+            "-movie_timescale", "1000", "-movflags", "+faststart", "-f", "ipod", tmpout
         ]
         run(cmd)
 
@@ -1415,7 +1415,7 @@ def _pod2m4b_build_episode(
             ]
         if cover is not None:
             cmd += ["-c:v", "copy", "-disposition:v:0", "attached_pic"]
-        cmd += ["-movflags", "+faststart", "-f", "ipod", tmpout]
+        cmd += ["-movie_timescale", "1000", "-movflags", "+faststart", "-f", "ipod", tmpout]
         run(cmd)
 
         check = probe(tmpout)
