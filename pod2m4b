@@ -1340,7 +1340,7 @@ def _pod2m4b_build_episode(
     source_identity_path = episode['path'].expanduser().resolve()
     source_identity_sha256 = orphan_cleanup.sha256_file(source_identity_path)
     ledger_record = completion_ledger.get_record(
-        source_identity_sha256, show, episode["title"]
+        source_identity_sha256, show, episode["title"], str(source_identity_path)
     )
     if ledger_record and not getattr(args, "rebuild_completed", False):
         if ledger_record.get("status") == "consumed":
