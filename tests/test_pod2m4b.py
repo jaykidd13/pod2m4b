@@ -692,6 +692,7 @@ class SingleModeExecutionTests(unittest.TestCase):
         self.assertEqual(len(commands), 1)
         self.assertIn("-map_chapters", commands[0])
         self.assertIn("1", commands[0])
+        self.assertEqual(commands[0][commands[0].index("-movie_timescale") + 1], "1000")
         self.assertTrue(any(part.endswith(".partial.m4b") for part in commands[0]))
         self.assertEqual(decode.call_count, 1)
         self.assertFalse((self.state / "lock").exists())
@@ -1359,6 +1360,7 @@ class LockAndOptionalNotesTests(unittest.TestCase):
             self.assertEqual(result, "built")
             self.assertTrue((show_dir / "Episode.m4b").is_file())
             command_text = " ".join(map(str, encoded_commands[0]))
+            self.assertEqual(encoded_commands[0][encoded_commands[0].index("-movie_timescale") + 1], "1000")
             for value in (
                 "[PUBLICATION DATE PROVENANCE]",
                 "Publication date: 2026-12-21",
