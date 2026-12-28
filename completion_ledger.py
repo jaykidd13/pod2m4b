@@ -20,15 +20,19 @@ def ledger_path() -> Path:
     return Path.home() / ".cache" / "pod2m4b" / "completion-ledger.json"
 
 
-def _identity_key(source_sha256: str, show: str, title: str) -> str:
+def _identity_key(source_sha256: str, show: str, title: str, source_path: str) -> str:
     digest = str(source_sha256 or "").lower()
     if not _SHA256.fullmatch(digest):
         raise ValueError("source_sha256 must be a lowercase or uppercase SHA-256")
     if not str(show or "").strip() or not str(title or "").strip():
         raise ValueError("show and title are required for completion record metadata")
-    # The source bytes are the durable identity. Titles, folder names, and
-    # output paths can change without making the same downloaded episode new.
-    return digest
+    resolved_source = str(Path(source_path).expanduser().resolve())
+    if not resolved_source:
+        raise ValueError("source_path is required for a stable completion identity")
+    # Source bytes plus the stable Podcast Addict source path distinguish
+    # byte-identical episodes without depending on mutable output names.
+    material = digest + "\0" + resolved_source
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
 def load(path: Path | None = None) -> dict:
@@ -50,15 +54,20 @@ def load(path: Path | None = None) -> dict:
                 or record.get("status") not in {"completed", "consumed"}
                 or not _SHA256.fullmatch(str(record.get("source_sha256") or "").lower())
                 or not str(record.get("show") or "").strip()
-                or not str(record.get("title") or "").strip()):
+                or not str(record.get("title") or "").strip()
+                or not str(record.get("source_path") or "").strip()
+                or key != _identity_key(
+                    record.get("source_sha256"), record.get("show"),
+                    record.get("title"), record.get("source_path")
+                )):
             raise RuntimeError(f"completion ledger contains an invalid record: {key!r}")
     return payload
 
 
-def get_record(source_sha256: str, show: str, title: str,
+def get_record(source_sha256: str, show: str, title: str, source_path: str,
                path: Path | None = None) -> dict | None:
     payload = load(path)
-    key = _identity_key(source_sha256, show, title)
+    key = _identity_key(source_sha256, show, title, source_path)
     record = payload["records"].get(key)
     return dict(record) if record else None
 
@@ -100,7 +109,7 @@ def record_completed(
     path: Path | None = None,
 ) -> dict:
     """Record only a validated published output; never downgrade consumed state."""
-    key = _identity_key(source_sha256, show, title)
+    key = _identity_key(source_sha256, show, title, source_path)
     if not _SHA256.fullmatch(str(output_sha256 or "").lower()):
         raise ValueError("output_sha256 must be a valid SHA-256")
     if not isinstance(chapter_count, int) or isinstance(chapter_count, bool) or chapter_count < 1:
@@ -130,7 +139,7 @@ def mark_consumed(
     source_path: str, path: Path | None = None,
 ) -> dict:
     """Persist the user's explicit instruction that an episode was consumed."""
-    key = _identity_key(source_sha256, show, title)
+    key = _identity_key(source_sha256, show, title, source_path)
     payload = load(path)
     previous = payload["records"].get(key, {})
     record = {
