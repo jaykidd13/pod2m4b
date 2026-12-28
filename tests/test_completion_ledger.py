@@ -38,10 +38,10 @@ class CompletionLedgerTests(unittest.TestCase):
         # no longer exists; the converter can report moved/deleted ambiguity.
         self.assertFalse(Path(found["output_path"]).exists())
 
-    def test_identity_uses_source_hash_show_and_title(self):
+    def test_identity_survives_show_and_title_renames_but_not_source_changes(self):
         self.record()
-        self.assertIsNone(ledger.get_record(self.digest, "Other Show", "Episode One", self.path))
-        self.assertIsNone(ledger.get_record(self.digest, "Example Show", "Different Episode", self.path))
+        found = ledger.get_record(self.digest, "Renamed Show", "Renamed Episode", self.path)
+        self.assertEqual(found["status"], "completed")
         self.assertIsNone(ledger.get_record("c" * 64, "Example Show", "Episode One", self.path))
 
     def test_explicit_consumed_state_cannot_be_downgraded(self):
