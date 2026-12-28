@@ -105,6 +105,31 @@ does not filter downloads. Publication date—not download time, OPML order, or
 show-folder order—determines processing priority. RSS discovery and exact
 episode matching can provide publication-date evidence and show-notes recovery.
 
+
+## Persistent completion ledger
+
+The production converter keeps a versioned ledger at
+`~/.cache/pod2m4b/completion-ledger.json`, keyed by the SHA-256 of the exact
+source audio bytes. This survives output renames and moves because completion
+is no longer inferred only from the expected output filename. If a completed
+M4B is no longer at its recorded path, the default converter reports the
+missing/relocated output and skips rebuilding it. It never assumes that a
+missing output was listened to; it only preserves the completion fact.
+
+When an episode has been listened to and its M4B intentionally deleted, mark
+that exact source as consumed so it is not recreated:
+
+```sh
+pod2m4b --mark-consumed --episode-source "/sdcard/Android/media/com.bambuna/podcast/SHOW/EPISODE.mp3"
+```
+
+To intentionally rebuild an episode recorded as completed or consumed, use
+`--rebuild-completed`. This does not overwrite an existing M4B; the normal
+no-overwrite validation still applies. Ledger writes are atomic, keep a prior
+`.bak` copy, and fail closed on malformed or unsupported ledger data. The
+ledger records only validated published outputs; it does not alter or delete
+source media or audiobooks.
+
 ## Runtime
 
 - Python 3
