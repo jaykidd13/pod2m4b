@@ -43,6 +43,31 @@ class AudioStreamEndpointValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "positive container or audio-stream"):
             pod2m4b.duration_ms({"format": {"duration": "0"}, "streams": []})
 
+    def test_zero_container_duration_cannot_exempt_long_episode_from_chapter_gate(self):
+        info = {
+            "format": {"duration": "0"},
+            "streams": [{"codec_type": "audio", "duration": "3600.0"}],
+        }
+        resolved_duration = pod2m4b.duration_ms(info)
+        self.assertEqual(resolved_duration, 3_600_000)
+        self.assertTrue(
+            pod2m4b._pod2m4b_chapter_review_required(
+                [(0, resolved_duration, "Episode")], 0, resolved_duration
+            )
+        )
+
+    def test_short_container_duration_conflicting_with_long_audio_fails_closed(self):
+        info = {
+            "format": {"duration": "90.0"},
+            "streams": [{"codec_type": "audio", "duration": "3600.0"}],
+        }
+        with self.assertRaisesRegex(
+            RuntimeError, "source audio stream endpoint mismatch"
+        ):
+            pod2m4b._pod2m4b_validate_source_audio_duration(
+                info, pod2m4b.duration_ms(info)
+            )
+
     def test_reads_audio_stream_duration(self):
         info = {"streams": [{"codec_type": "audio", "duration": "3600.0"}]}
         self.assertEqual(pod2m4b._pod2m4b_audio_stream_duration_ms(info), 3_600_000)
