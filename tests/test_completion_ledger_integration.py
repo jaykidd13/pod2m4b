@@ -146,7 +146,8 @@ class CompletionLedgerIntegrationTests(unittest.TestCase):
             self.assertEqual(pod2m4b.main(), 0)
         digest = pod2m4b.orphan_cleanup.sha256_file(source)
         record = completion_ledger.get_record(
-            digest, "Example Show", "Episode One", self.ledger_path
+            digest, "Example Show", "Episode One",
+            str(source), self.ledger_path
         )
         self.assertEqual(record["status"], "consumed")
         self.assertFalse((state / "lock").exists())
