@@ -756,11 +756,20 @@ def _pod2m4b_single(args):
         n_audio = sum(x.get("codec_type") == "audio" for x in check.get("streams", []))
         n_chapters = len(check.get("chapters", []))
         actual_ms = duration_ms(check)
+        audio_duration_ms = _pod2m4b_audio_stream_duration_ms(check)
         if n_audio != 1 or n_chapters != len(chapters) or abs(actual_ms - duration) > 5000:
             raise RuntimeError(
                 f"structure validation failed: audio={n_audio}, "
                 f"chapters={n_chapters}/{len(chapters)}, "
                 f"duration={actual_ms}ms expected={duration}ms"
+            )
+        if (
+            audio_duration_ms is not None
+            and abs(audio_duration_ms - duration) > 5000
+        ):
+            raise RuntimeError(
+                f"audio stream endpoint validation failed: "
+                f"audio_duration={audio_duration_ms}ms expected={duration}ms"
             )
         _pod2m4b_validate_chapters(check.get("chapters", []), chapters)
         _pod2m4b_validate_embedded_notes(check, note_text)
@@ -1535,12 +1544,21 @@ def _pod2m4b_build_episode(
                       for s in check.get("streams", []))
         n_chapters = len(check.get("chapters", []))
         actual_ms = duration_ms(check)
+        audio_duration_ms = _pod2m4b_audio_stream_duration_ms(check)
         if (n_audio != 1 or n_chapters != len(chapters)
                 or abs(actual_ms - total_ms) > 5000):
             raise RuntimeError(
                 f"validation failed: audio={n_audio}, "
                 f"chapters={n_chapters}/{len(chapters)}, "
                 f"duration={actual_ms}ms expected={total_ms}ms"
+            )
+        if (
+            audio_duration_ms is not None
+            and abs(audio_duration_ms - total_ms) > 5000
+        ):
+            raise RuntimeError(
+                f"audio stream endpoint validation failed: "
+                f"audio_duration={audio_duration_ms}ms expected={total_ms}ms"
             )
         _pod2m4b_validate_chapters(check.get("chapters", []), chapters)
         _pod2m4b_validate_embedded_notes(check, embedded_note_text)
