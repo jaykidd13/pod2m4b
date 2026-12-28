@@ -54,5 +54,51 @@ class ProductionChapterReviewGateTests(unittest.TestCase):
             self.assertFalse(list((root / "outputs").rglob("*.m4b")))
 
 
+    def test_source_audio_ending_75_seconds_early_is_rejected_before_conversion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "episode.mp3"
+            source.write_bytes(b"source-fixture")
+            duration_ms = 3_600_000
+            one_chapter = [(0, duration_ms, "Episode")]
+            args = SimpleNamespace(
+                output=root / "outputs",
+                dry_run=False,
+                no_txt=True,
+                rebuild_completed=False,
+            )
+            episode = {
+                "path": source,
+                "title": "Truncated source audio",
+                "duration_ms": duration_ms,
+                "publication_date": "2026-12-28",
+                "publication_date_source": "test",
+                "tags": {},
+                "info": {
+                    "format": {"duration": "3600.0"},
+                    "streams": [{
+                        "codec_type": "audio",
+                        "duration": "3525.0",
+                    }],
+                },
+            }
+            with patch.object(
+                pod2m4b, "_pod2m4b_episode_meta",
+                return_value=(";FFMETADATA1", one_chapter, duration_ms, "", 0),
+            ), patch.object(
+                pod2m4b.orphan_cleanup, "sha256_file", return_value="source-hash"
+            ), patch.object(
+                pod2m4b.completion_ledger, "get_record", return_value=None
+            ), patch.object(pod2m4b.subprocess, "run") as ffmpeg:
+                with self.assertRaisesRegex(
+                    RuntimeError, "source audio stream endpoint mismatch"
+                ):
+                    pod2m4b._pod2m4b_build_episode(
+                        args, "Test Show", episode, root / "Podcast-Notes"
+                    )
+            ffmpeg.assert_not_called()
+            self.assertFalse(list((root / "outputs").rglob("*.m4b")))
+
+
 if __name__ == "__main__":
     unittest.main()
