@@ -330,7 +330,41 @@ def _pod2m4b_record_completion(args, show, episode, output, source_sha256, chapt
 
 
 def duration_ms(info):
-    return round(float(info['format']['duration'])*1000)
+    """Return a positive media duration, preferring container then audio stream."""
+    raw = info.get("format", {}).get("duration")
+    try:
+        value = float(raw)
+        if math.isfinite(value) and value > 0:
+            return round(value * 1000)
+    except (TypeError, ValueError, OverflowError):
+        pass
+
+    for stream in info.get("streams", []):
+        if stream.get("codec_type") != "audio":
+            continue
+        raw_duration = stream.get("duration")
+        try:
+            value = float(raw_duration)
+            if math.isfinite(value) and value > 0:
+                return round(value * 1000)
+        except (TypeError, ValueError, OverflowError):
+            pass
+        duration_ts = stream.get("duration_ts")
+        time_base = stream.get("time_base")
+        if duration_ts not in (None, "", "N/A") and time_base:
+            try:
+                parts = str(time_base).split("/", 1)
+                base = (
+                    float(parts[0]) / float(parts[1])
+                    if len(parts) == 2 else float(parts[0])
+                )
+                value = float(duration_ts) * base
+                if math.isfinite(value) and value > 0:
+                    return round(value * 1000)
+            except (TypeError, ValueError, OverflowError, ZeroDivisionError):
+                pass
+        break
+    raise ValueError("ffprobe did not provide a positive container or audio-stream duration")
 
 
 def _pod2m4b_validate_embedded_notes(info, note_text):
