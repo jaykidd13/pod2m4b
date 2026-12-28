@@ -1273,6 +1273,11 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     return meta, chapters, total_ms, note_blob, chapter_marker_count
 
 
+def _pod2m4b_chapter_review_required(chapters, publisher_timestamp_count):
+    """Require review when publisher timestamps are absent and fewer than four chapters exist."""
+    return int(publisher_timestamp_count or 0) == 0 and len(chapters) < 4
+
+
 def _pod2m4b_build_episode(
     args, show, episode, notes_root, include_show_html=False, output_show=None
 ):
@@ -1317,6 +1322,15 @@ def _pod2m4b_build_episode(
     meta, chapters, total_ms, note_blob, sub_count = _pod2m4b_episode_meta(
         episode, html_paths, sidecar
     )
+    if _pod2m4b_chapter_review_required(chapters, sub_count):
+        print(
+            f"REVIEW_REQUIRED_INSUFFICIENT_PUBLISHER_CHAPTERS: {show} / "
+            f"{episode['title']} | chapters={len(chapters)} | "
+            "no timestamped publisher show notes; topic-based generation "
+            "is not yet enabled for production"
+        )
+        return "review"
+
     provenance_block = "\n".join((
         "[PUBLICATION DATE PROVENANCE]",
         f"Publication date: {publication_date}",
