@@ -23,15 +23,20 @@ import re
 import sys
 import tempfile
 import traceback
+import hashlib
 import urllib.request
 import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urljoin, urlparse
 
 import chapter_batch_discovery as discovery
+import podcast_transcripts
+import transcript_chapter_candidates
 
 MAX_FEED_BYTES = 64 * 1024 * 1024
+MAX_TRANSCRIPT_BYTES = podcast_transcripts.MAX_TRANSCRIPT_BYTES
 JSON_SOURCE = "RSS Podcasting 2.0 chapters JSON"
 _original_discover_rss = discovery.discover_rss
 _opened: list[str] = []
@@ -185,10 +190,173 @@ def discover_rss(row: dict, feed_url: str, timeout: int) -> dict | None:
                 "review_required": True,
                 "sidecar_written": False,
             }
-    # Skip only the ordinary description parse, never the structured check above.
-    if key in KNOWN_NO_RSS_TIMESTAMPS:
+    # A cached "no timestamps in description" result must not suppress
+    # publisher transcript discovery. Structured RSS chapters and transcript
+    # links are independent evidence sources.
+    notes_error = None
+    if key not in KNOWN_NO_RSS_TIMESTAMPS:
+        try:
+            found = _original_discover_rss(row, feed_url, timeout)
+        except Exception as exc:
+            notes_error = exc
+        else:
+            if found:
+                return found
+    try:
+        return discover_transcript(row, feed_url, timeout)
+    except Exception as transcript_error:
+        if notes_error is not None:
+            raise RuntimeError(
+                f"RSS notes fallback failed ({notes_error}); "
+                f"publisher transcript fallback failed ({transcript_error})"
+            ) from transcript_error
+        raise
+
+
+def _rss_item_title(item: ET.Element) -> str:
+    return " ".join("".join(child.itertext()).split()
+                    for child in item
+                    if child.tag.rsplit("}", 1)[-1].casefold() == "title").strip()
+
+
+def fetch_rss_transcript(feed_url: str, exact_title: str, timeout: int):
+    """Fetch one supported Podcasting 2.0 transcript from a unique exact RSS item."""
+    request = urllib.request.Request(feed_url, headers={
+        "User-Agent": "pod2m4b/1.0",
+        "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml",
+    })
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        feed_payload = response.read(MAX_FEED_BYTES + 1)
+    if len(feed_payload) > MAX_FEED_BYTES:
+        raise FeedTooLarge(f"RSS feed exceeds {MAX_FEED_BYTES} bytes")
+    root = ET.fromstring(feed_payload)
+    wanted = " ".join(str(exact_title or "").split()).casefold()
+    matches = []
+    for item in root.iter():
+        local = item.tag.rsplit("}", 1)[-1].casefold()
+        if local not in {"item", "entry"}:
+            continue
+        title = _rss_item_title(item).casefold()
+        if title == wanted:
+            matches.append(item)
+    if len(matches) > 1:
+        raise RuntimeError("RSS transcript match is ambiguous: duplicate exact episode titles")
+    if not matches:
         return None
-    return _original_discover_rss(row, feed_url, timeout)
+    supported = {
+        "text/vtt": 0, "application/vtt": 0,
+        "application/x-subrip": 1, "application/srt": 1, "text/srt": 1,
+        "application/json": 2, "text/html": 3, "application/xhtml+xml": 3,
+        "text/plain": 4,
+    }
+    links = []
+    for element in matches[0].iter():
+        if element.tag.rsplit("}", 1)[-1].casefold() != "transcript":
+            continue
+        raw_url = str(element.attrib.get("url") or "").strip()
+        mime = str(element.attrib.get("type") or "text/plain").split(";", 1)[0].strip().casefold()
+        if raw_url and mime in supported:
+            links.append((urljoin(feed_url, raw_url), mime, supported[mime]))
+    # Preserve distinct URLs. A duplicate link to the same resource is harmless.
+    links = list(dict.fromkeys(links))
+    if not links:
+        return None
+    best_rank = min(item[2] for item in links)
+    best = [item for item in links if item[2] == best_rank]
+    if len(best) != 1:
+        raise RuntimeError("RSS item has multiple equally preferred transcript links")
+    transcript_url, declared_type, _rank = best[0]
+    parsed_url = urlparse(transcript_url)
+    if parsed_url.scheme != "https" or not parsed_url.netloc:
+        raise RuntimeError("publisher transcript URL must be HTTPS")
+    request = urllib.request.Request(transcript_url, headers={
+        "User-Agent": "pod2m4b/1.0",
+        "Accept": declared_type,
+    })
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        payload = response.read(MAX_TRANSCRIPT_BYTES + 1)
+        response_type = response.headers.get_content_type()
+    if len(payload) > MAX_TRANSCRIPT_BYTES:
+        raise ValueError(f"publisher transcript exceeds {MAX_TRANSCRIPT_BYTES} bytes")
+    mime = response_type if response_type in supported else declared_type
+    return payload, mime, transcript_url
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def discover_transcript(row: dict, feed_url: str, timeout: int) -> dict | None:
+    """Generate review-only topic chapters from a timed publisher transcript."""
+    title = str(row.get("episode_title") or row.get("title") or "").strip()
+    show = str(row.get("show") or "").strip()
+    duration = float(row.get("duration_seconds") or 0)
+    source_path = Path(str(row.get("source") or "")).expanduser()
+    if not title or not show or duration <= 0:
+        raise ValueError("transcript discovery needs exact show/title and local duration")
+    if not source_path.is_file():
+        raise ValueError("coverage row does not identify an accessible local source audio file")
+    fetched = fetch_rss_transcript(feed_url, title, timeout)
+    if fetched is None:
+        return None
+    payload, mime, transcript_url = fetched
+    transcript = podcast_transcripts.parse_transcript(
+        payload, mime, duration_seconds=duration
+    )
+    audio_hash = _sha256_file(source_path)
+    evidence = {
+        "status": "PUBLISHER_TIMECODED",
+        "audio_sha256": audio_hash,
+        "transcript_sha256": transcript["text_sha256"],
+        "method": (
+            "unique exact-title Podcasting 2.0 RSS transcript; publisher timecodes "
+            "validated for local duration and transcript coverage; human review required"
+        ),
+        "match_method": "unique_exact_rss_episode_title",
+        "duration_basis": "verified_local_audio_duration",
+        "source_url": transcript_url,
+    }
+    candidates = transcript_chapter_candidates.generate_candidates(
+        transcript, duration, evidence
+    )
+    if candidates["status"] == "INSUFFICIENT_TOPIC_BOUNDARIES":
+        raise RuntimeError(
+            "publisher transcript has fewer than four defensible topic segments; "
+            "no generated chapters were padded"
+        )
+    chapters = [
+        {"start_seconds": item["start_seconds"], "title": item["title"]}
+        for item in candidates["chapters"]
+    ]
+    return {
+        "status": "CHAPTERS_FOUND",
+        "show": show,
+        "episode_title": title,
+        "duration_seconds": duration,
+        "local_duration_seconds": duration,
+        "source": {
+            "type": "RSS publisher timed transcript topic chapters",
+            "url": transcript_url,
+            "feed_url": feed_url,
+            "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "match_method": "unique_exact_rss_episode_title",
+            "duration_basis": "publisher timecodes checked against verified local audio duration",
+            "audio_sha256": audio_hash,
+            "transcript_sha256": transcript["text_sha256"],
+            "transcript_format": transcript["format"],
+            "timecoded_segments": transcript["timecoded_segment_count"],
+            "topic_analysis": "timed transcript lexical topic shifts",
+            "waveform_alignment": "not independently verified",
+        },
+        "chapters": chapters,
+        "chapter_count": len(chapters),
+        "review_required": True,
+        "sidecar_written": False,
+    }
 
 
 def show_key(name: object) -> str:
