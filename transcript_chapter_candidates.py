@@ -146,19 +146,47 @@ def _boundary_score(rows: list[dict], at: float, duration: float,
     return 1.0 - _cosine(left, right, idf)
 
 
+def _window_phrases(rows: list[dict], start: float, end: float) -> Counter:
+    """Count contiguous distinctive two- and three-word transcript phrases."""
+    counts: Counter = Counter()
+    for row in rows:
+        row_end = row["end"] if row["end"] is not None else row["start"] + 1.0
+        if row_end < start or row["start"] >= end:
+            continue
+        tokens = _tokens(row["text"])
+        for size in (3, 2):
+            for index in range(max(0, len(tokens) - size + 1)):
+                phrase = tuple(tokens[index:index + size])
+                if len(set(phrase)) == size:
+                    counts[phrase] += 1
+    return counts
+
+
 def _chapter_title(rows: list[dict], start: float, end: float,
                    idf: dict[str, float], opening: bool) -> str:
-    counts = _window_tokens(rows, start, min(end, start + 240.0))
-    ranked = sorted(
-        counts,
-        key=lambda token: (-(counts[token] * idf.get(token, 1.0)), token),
-    )
-    terms = ranked[:3]
+    title_end = min(end, start + 240.0)
+    phrases = _window_phrases(rows, start, title_end)
+    if phrases:
+        ranked_phrases = sorted(
+            phrases,
+            key=lambda phrase: (
+                -(phrases[phrase] * sum(idf.get(token, 1.0) for token in phrase)),
+                -len(phrase),
+                phrase,
+            ),
+        )
+        terms = list(ranked_phrases[0])
+    else:
+        counts = _window_tokens(rows, start, title_end)
+        ranked = sorted(
+            counts,
+            key=lambda token: (-(counts[token] * idf.get(token, 1.0)), token),
+        )
+        terms = ranked[:3]
     if len(terms) < 2:
         raise ValueError("a chapter segment has too little distinctive transcript text")
     prefix = "Opening" if opening else "Topic"
-    return f"{prefix}: {', '.join(term.title() for term in terms)}*"
-
+    return f"{prefix}: {' '.join(term.title() for term in terms)}*"
 
 def generate_candidates(
     transcript: dict,
