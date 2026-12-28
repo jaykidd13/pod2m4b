@@ -64,6 +64,21 @@ class TranscriptChapterCandidatesTests(unittest.TestCase):
         self.assertEqual(result["status"], "REVIEW_REQUIRED")
         self.assertTrue(result["review_required"])
 
+    def test_titles_use_contiguous_distinctive_transcript_phrases(self):
+        rows = [
+            {"start": 0.0, "end": 60.0,
+             "text": "Mike Tyson documentary boxing history Mike Tyson documentary boxing history"},
+            {"start": 60.0, "end": 120.0,
+             "text": "Mike Tyson documentary boxing history Mike Tyson documentary boxing history"},
+        ]
+        title = __import__("transcript_chapter_candidates")._chapter_title(
+            rows, 0.0, 120.0, {"mike": 2.0, "tyson": 2.0, "documentary": 2.0,
+                               "boxing": 1.0, "history": 1.0},
+            opening=True,
+        )
+        self.assertIn("Mike Tyson Documentary", title)
+        self.assertTrue(title.endswith("*"))
+
     def test_rejects_unverified_alignment(self):
         transcript = fixture_transcript()
         proof = evidence(transcript)
