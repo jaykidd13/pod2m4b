@@ -1273,9 +1273,13 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     return meta, chapters, total_ms, note_blob, chapter_marker_count
 
 
-def _pod2m4b_chapter_review_required(chapters, publisher_timestamp_count):
-    """Require review when publisher timestamps are absent and fewer than four chapters exist."""
-    return int(publisher_timestamp_count or 0) == 0 and len(chapters) < 4
+def _pod2m4b_chapter_review_required(chapters, publisher_timestamp_count, duration_ms):
+    """Require review when publisher timestamps are absent and duration targets are unmet."""
+    if int(publisher_timestamp_count or 0) > 0:
+        return False
+    duration_ms = max(0, int(duration_ms or 0))
+    target = 10 if duration_ms >= 3_600_000 else 5 if duration_ms >= 1_800_000 else 4
+    return len(chapters) < target
 
 
 def _pod2m4b_build_episode(
@@ -1322,10 +1326,11 @@ def _pod2m4b_build_episode(
     meta, chapters, total_ms, note_blob, sub_count = _pod2m4b_episode_meta(
         episode, html_paths, sidecar
     )
-    if _pod2m4b_chapter_review_required(chapters, sub_count):
+    if _pod2m4b_chapter_review_required(chapters, sub_count, episode["duration_ms"]):
         print(
             f"REVIEW_REQUIRED_INSUFFICIENT_PUBLISHER_CHAPTERS: {show} / "
             f"{episode['title']} | chapters={len(chapters)} | "
+            f"duration_seconds={episode['duration_ms'] / 1000:.1f} | "
             "no timestamped publisher show notes; topic-based generation "
             "is not yet enabled for production"
         )
