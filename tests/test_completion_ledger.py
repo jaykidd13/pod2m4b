@@ -66,6 +66,23 @@ class CompletionLedgerTests(unittest.TestCase):
         self.assertEqual(result["status"], "consumed")
         self.assertIsNone(result.get("output_sha256"))
 
+    def test_explicit_rebuild_can_reset_consumed_state(self):
+        ledger.mark_consumed(
+            self.digest, "Example Show", "Episode One",
+            source_path="/sources/episode.mp3", path=self.path,
+        )
+        result = ledger.record_completed(
+            self.digest, "Example Show", "Episode One",
+            source_path="/sources/episode.mp3",
+            output_path="/outputs/episode.m4b",
+            output_sha256="b" * 64,
+            chapter_count=5,
+            allow_consumed_reset=True,
+            path=self.path,
+        )
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["output_sha256"], "b" * 64)
+
     def test_existing_ledger_is_backed_up_before_update(self):
         self.record()
         first = self.path.read_bytes()
