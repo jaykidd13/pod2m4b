@@ -1430,7 +1430,18 @@ def _pod2m4b_build_episode(
             else:
                 print(f"SKIP_UNVERIFIED_EXISTING: {output} (preserved; replacement is disabled)")
                 return "skipped"
-    if _pod2m4b_chapter_review_required(chapters, sub_count, episode["duration_ms"]):
+    review_required = _pod2m4b_chapter_review_required(
+        chapters, sub_count, episode["duration_ms"]
+    )
+    print(
+        f"CHAPTER_REVIEW_GATE_INPUTS: {show} / {episode['title']} | "
+        f"duration_ms={int(episode.get('duration_ms') or 0)} | "
+        f"duration_seconds={int(episode.get('duration_ms') or 0) / 1000:.3f} | "
+        f"publisher_timestamp_count={int(sub_count or 0)} | "
+        f"embedded_chapter_count={len(_pod2m4b_embedded_chapter_items(episode.get('info'), int(episode.get('duration_ms') or 0) / 1000))} | "
+        f"final_chapter_count={len(chapters)} | required_review={review_required}"
+    )
+    if review_required:
         print(
             f"REVIEW_REQUIRED_INSUFFICIENT_PUBLISHER_CHAPTERS: {show} / "
             f"{episode['title']} | chapters={len(chapters)} | "
