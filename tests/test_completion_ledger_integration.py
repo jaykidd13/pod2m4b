@@ -68,7 +68,7 @@ class CompletionLedgerIntegrationTests(unittest.TestCase):
         with patch.object(completion_ledger, "ledger_path", return_value=self.ledger_path), \
              patch.object(pod2m4b, "_pod2m4b_episode_meta",
                           return_value=("meta", [(0, 1800000, "Episode One")],
-                                        1800000, "", 0)):
+                                        1800000, "", 1)):
             return pod2m4b._pod2m4b_build_episode(
                 self.args, "Example Show", self.episode, self.root / "notes"
             )
