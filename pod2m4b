@@ -235,6 +235,32 @@ def _pod2m4b_write_notes_if_missing(path, content):
             temporary.unlink()
 
 
+def _pod2m4b_audio_stream_duration_ms(info):
+    """Return the first audio stream duration in ms when ffprobe exposes it."""
+    for stream in info.get("streams", []):
+        if stream.get("codec_type") != "audio":
+            continue
+        raw_duration = stream.get("duration")
+        if raw_duration not in (None, "", "N/A"):
+            try:
+                value = float(raw_duration)
+                if value > 0:
+                    return round(value * 1000)
+            except (TypeError, ValueError, OverflowError):
+                pass
+        duration_ts = stream.get("duration_ts")
+        time_base = stream.get("time_base")
+        if duration_ts not in (None, "", "N/A") and time_base:
+            try:
+                value = float(duration_ts) * float(time_base)
+                if value > 0:
+                    return round(value * 1000)
+            except (TypeError, ValueError, OverflowError):
+                pass
+        return None
+    return None
+
+
 def _pod2m4b_existing_output_valid(path, expected_chapters, expected_duration_ms):
     """Check a completed M4B before treating it as an idempotent skip."""
     try:
@@ -246,6 +272,12 @@ def _pod2m4b_existing_output_valid(path, expected_chapters, expected_duration_ms
         if audio_count != 1:
             return False
         if abs(duration_ms(info) - expected_duration_ms) > 5000:
+            return False
+        audio_duration_ms = _pod2m4b_audio_stream_duration_ms(info)
+        if (
+            audio_duration_ms is not None
+            and abs(audio_duration_ms - expected_duration_ms) > 5000
+        ):
             return False
         _pod2m4b_validate_chapters(info.get("chapters", []), expected_chapters)
         decoded = subprocess.run(
