@@ -31,7 +31,10 @@ class CompletionLedgerTests(unittest.TestCase):
 
     def test_completed_record_survives_missing_or_moved_output(self):
         self.record()
-        found = ledger.get_record(self.digest, "Example Show", "Episode One", self.path)
+        found = ledger.get_record(
+            self.digest, "Example Show", "Episode One",
+            "/sources/episode.mp3", self.path
+        )
         self.assertEqual(found["status"], "completed")
         self.assertEqual(found["output_path"], "/outputs/episode.m4b")
         # The ledger deliberately preserves the completion even if that path
@@ -40,9 +43,19 @@ class CompletionLedgerTests(unittest.TestCase):
 
     def test_identity_survives_show_and_title_renames_but_not_source_changes(self):
         self.record()
-        found = ledger.get_record(self.digest, "Renamed Show", "Renamed Episode", self.path)
+        found = ledger.get_record(
+            self.digest, "Renamed Show", "Renamed Episode",
+            "/sources/episode.mp3", self.path
+        )
         self.assertEqual(found["status"], "completed")
-        self.assertIsNone(ledger.get_record("c" * 64, "Example Show", "Episode One", self.path))
+        self.assertIsNone(ledger.get_record(
+            self.digest, "Example Show", "Episode One",
+            "/sources/other-copy.mp3", self.path
+        ))
+        self.assertIsNone(ledger.get_record(
+            "c" * 64, "Example Show", "Episode One",
+            "/sources/episode.mp3", self.path
+        ))
 
     def test_explicit_consumed_state_cannot_be_downgraded(self):
         ledger.mark_consumed(
