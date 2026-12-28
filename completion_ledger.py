@@ -24,12 +24,11 @@ def _identity_key(source_sha256: str, show: str, title: str) -> str:
     digest = str(source_sha256 or "").lower()
     if not _SHA256.fullmatch(digest):
         raise ValueError("source_sha256 must be a lowercase or uppercase SHA-256")
-    normalized_show = " ".join(str(show or "").split()).casefold()
-    normalized_title = " ".join(str(title or "").split()).casefold()
-    if not normalized_show or not normalized_title:
-        raise ValueError("show and title are required for a stable completion identity")
-    material = "\0".join((digest, normalized_show, normalized_title))
-    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+    if not str(show or "").strip() or not str(title or "").strip():
+        raise ValueError("show and title are required for completion record metadata")
+    # The source bytes are the durable identity. Titles, folder names, and
+    # output paths can change without making the same downloaded episode new.
+    return digest
 
 
 def load(path: Path | None = None) -> dict:
