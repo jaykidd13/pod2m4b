@@ -90,7 +90,7 @@ class CompletionLedgerIntegrationTests(unittest.TestCase):
         completion_ledger.record_completed(
             digest, "Example Show", "Episode One",
             source_path=str(self.source), output_path=str(moved),
-            output_sha256="c" * 64, chapter_count=5, path=self.ledger_path,
+            output_sha256=pod2m4b.orphan_cleanup.sha256_file(moved), chapter_count=5, path=self.ledger_path,
         )
         log = io.StringIO()
         with redirect_stdout(log):
@@ -110,6 +110,20 @@ class CompletionLedgerIntegrationTests(unittest.TestCase):
             result = self._build()
         self.assertEqual(result, "skipped")
         self.assertIn("SKIP_LEDGER_CONSUMED", log.getvalue())
+
+    def test_consumed_state_wins_even_if_expected_output_still_exists(self):
+        output = self.output_root / "Example Show" / (
+            "2026-12-01 - Example Show - Episode One.m4b"
+        )
+        output.parent.mkdir(parents=True)
+        output.write_bytes(b"existing consumed output")
+        self._record(status="consumed")
+        log = io.StringIO()
+        with redirect_stdout(log):
+            result = self._build()
+        self.assertEqual(result, "skipped")
+        self.assertIn("SKIP_LEDGER_CONSUMED", log.getvalue())
+        self.assertEqual(output.read_bytes(), b"existing consumed output")
 
     def test_mark_consumed_cli_persists_explicit_user_state_under_lock(self):
         source_root = self.root / "sources"
