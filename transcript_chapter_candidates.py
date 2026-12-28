@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only, review-required chapter candidates from aligned timed transcripts.
+"""Read-only, review-required chapter candidates from publisher-timed transcripts.
 
 This module never fetches transcripts, changes media, writes sidecars, or
 publishes chapters. It accepts already-parsed timed publisher transcript
@@ -11,6 +11,7 @@ import math
 import re
 from collections import Counter
 from typing import Any
+from urllib.parse import urlparse
 
 _TOKEN = re.compile(r"[a-z][a-z0-9']{2,}", re.IGNORECASE)
 _STOP = set("""
@@ -41,8 +42,9 @@ def _tokens(value: str) -> list[str]:
 def _alignment_check(transcript: dict, evidence: dict) -> None:
     if not isinstance(transcript, dict) or not isinstance(evidence, dict):
         raise ValueError("parsed transcript and alignment evidence are required")
-    if evidence.get("status") != "VERIFIED":
-        raise ValueError("transcript/audio alignment is not verified")
+    status = evidence.get("status")
+    if status not in {"VERIFIED", "PUBLISHER_TIMECODED"}:
+        raise ValueError("transcript/audio alignment provenance is not accepted")
     audio_hash = str(evidence.get("audio_sha256") or "").lower()
     transcript_hash = str(transcript.get("text_sha256") or "").lower()
     attested_hash = str(evidence.get("transcript_sha256") or "").lower()
@@ -54,11 +56,23 @@ def _alignment_check(transcript: dict, evidence: dict) -> None:
         raise ValueError("alignment evidence does not identify this exact transcript")
     if len(str(evidence.get("method") or "").strip()) < 8:
         raise ValueError("alignment evidence needs a descriptive verification method")
-    error = evidence.get("max_alignment_error_seconds")
-    if (isinstance(error, bool) or not isinstance(error, (int, float))
-            or not math.isfinite(float(error)) or float(error) < 0
-            or float(error) > 2.0):
-        raise ValueError("transcript alignment error must be verified at 2 seconds or less")
+    if status == "VERIFIED":
+        error = evidence.get("max_alignment_error_seconds")
+        if (isinstance(error, bool) or not isinstance(error, (int, float))
+                or not math.isfinite(float(error)) or float(error) < 0
+                or float(error) > 2.0):
+            raise ValueError("transcript alignment error must be verified at 2 seconds or less")
+        return
+    # Publisher timecodes are provenance, not waveform-level alignment.
+    # Keep these candidates review-required and require exact RSS item identity,
+    # the local-audio duration basis, and an HTTPS transcript source.
+    source_url = urlparse(str(evidence.get("source_url") or ""))
+    if evidence.get("match_method") != "unique_exact_rss_episode_title":
+        raise ValueError("publisher transcript must come from a unique exact-title RSS item")
+    if evidence.get("duration_basis") != "verified_local_audio_duration":
+        raise ValueError("publisher transcript must be checked against local audio duration")
+    if source_url.scheme != "https" or not source_url.netloc:
+        raise ValueError("publisher transcript source must be HTTPS")
 
 
 def _timed_segments(transcript: dict, duration: float) -> list[dict]:
