@@ -5,6 +5,7 @@ import argparse, hashlib, datetime as dt, json, math, os, re, shutil, subprocess
 import clock
 import publication_dates
 import orphan_cleanup
+import completion_ledger
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -255,6 +256,25 @@ def _pod2m4b_existing_output_valid(path, expected_chapters, expected_duration_ms
         return decoded.returncode == 0
     except Exception:
         return False
+
+
+def _pod2m4b_record_completion(args, show, episode, output, source_sha256, chapters):
+    """Persist completion only after the output has passed full validation."""
+    if getattr(args, "dry_run", False):
+        return
+    try:
+        completion_ledger.record_completed(
+            source_sha256, show, episode["title"],
+            source_path=str(episode["path"].expanduser().resolve()),
+            output_path=str(Path(output).expanduser().resolve()),
+            output_sha256=orphan_cleanup.sha256_file(output),
+            chapter_count=len(chapters),
+            allow_consumed_reset=getattr(args, "rebuild_completed", False),
+        )
+        print(f"COMPLETION_LEDGER_UPDATED: {show} / {episode['title']}")
+    except Exception as exc:
+        # The already-validated M4B and adjacent identity record remain intact.
+        print(f"COMPLETION_LEDGER_WARNING: {type(exc).__name__}: {exc}")
 
 
 def duration_ms(info):
@@ -1319,6 +1339,36 @@ def _pod2m4b_build_episode(
     write_txt = not no_txt and bool(note_blob.strip())
     source_identity_path = episode['path'].expanduser().resolve()
     source_identity_sha256 = orphan_cleanup.sha256_file(source_identity_path)
+    ledger_record = completion_ledger.get_record(
+        source_identity_sha256, show, episode["title"], str(source_identity_path)
+    )
+    if ledger_record and not getattr(args, "rebuild_completed", False):
+        if ledger_record.get("status") == "consumed":
+            print(f"SKIP_LEDGER_CONSUMED: {show} / {episode['title']}")
+            return "skipped"
+        if not output.exists():
+            recorded_path = Path(str(ledger_record.get("output_path") or ""))
+            if recorded_path.is_file():
+                try:
+                    recorded_hash = orphan_cleanup.sha256_file(recorded_path)
+                except OSError:
+                    recorded_hash = ""
+                if recorded_hash == ledger_record.get("output_sha256"):
+                    print(
+                        f"SKIP_LEDGER_OUTPUT_RELOCATED: {show} / {episode['title']} "
+                        f"| recorded={recorded_path}"
+                    )
+                else:
+                    print(
+                        f"SKIP_LEDGER_OUTPUT_PATH_CHANGED: {show} / {episode['title']} "
+                        f"| recorded={recorded_path} (hash differs; preserved)"
+                    )
+            else:
+                print(
+                    f"SKIP_LEDGER_COMPLETED_OUTPUT_NOT_AT_RECORDED_PATH: "
+                    f"{show} / {episode['title']} | recorded={recorded_path}"
+                )
+            return "skipped"
     note_blob = (
         f"{show}\n{episode['title']}\n"
         f"Source: {episode['path'].name}\n"
@@ -1333,6 +1383,9 @@ def _pod2m4b_build_episode(
         if _pod2m4b_existing_output_valid(output, chapters, total_ms):
             if write_txt and not notes_out.exists():
                 _pod2m4b_write_notes_if_missing(notes_out, note_blob)
+            _pod2m4b_record_completion(
+                args, show, episode, output, source_identity_sha256, chapters
+            )
             print(f"SKIP_VALIDATED: {output}")
             return "skipped"
         else:
@@ -1482,6 +1535,9 @@ def _pod2m4b_build_episode(
             'schema_version': 1,
         }, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         os.replace(identity_tmp, identity_path)
+        _pod2m4b_record_completion(
+            args, show, episode, output, source_identity_sha256, chapters
+        )
         print(f"SUCCESS: {output}")
         print(
             f"VALIDATED: one audio stream, {n_chapters} chapters, "
@@ -1967,6 +2023,10 @@ def main():
     ap.add_argument('--rss-preview-shows', type=int, default=2, help='number of highest-priority shows to preview (1-10; default 2)')
     ap.add_argument('--rss-preview-candidates', type=int, default=2, help='candidate feeds per show (1-5; default 2)')
     ap.add_argument('--no-txt', action='store_true', help='do not write companion episode TXT files')
+    ap.add_argument('--mark-consumed', action='store_true',
+                    help='record an explicitly listened-to episode so it is not rebuilt')
+    ap.add_argument('--rebuild-completed', action='store_true',
+                    help='explicitly allow rebuilding an episode recorded as completed or consumed')
     ap.add_argument('--show',help='process only this exact show-folder name')
     ap.add_argument('--rss-feed-url', help='RSS feed URL used only when source audio has no show notes')
     ap.add_argument('--rss-item-title', help='exact RSS episode title to match; required with --rss-feed-url')
@@ -1989,6 +2049,10 @@ def main():
         ap.error('--limit must be at least 1')
     if args.confirm_prune and not args.prune_deleted_sources:
         ap.error('--confirm-prune requires --prune-deleted-sources')
+    if args.mark_consumed and not args.episode_source:
+        ap.error('--mark-consumed requires --episode-source')
+    if args.mark_consumed and args.rebuild_completed:
+        ap.error('--mark-consumed cannot be combined with --rebuild-completed')
     if args.prune_deleted_sources:
         return orphan_cleanup.prune_deleted_sources(args.source, args.output, args.confirm_prune)
     if args.system_status:
@@ -2024,11 +2088,44 @@ def main():
                 raise RuntimeError(f'missing required tool: {tool}')
         return _pod2m4b_single(args)
 
-    for tool in ('ffmpeg','ffprobe'):
+    required_tools = ('ffprobe',) if args.mark_consumed else ('ffmpeg', 'ffprobe')
+    for tool in required_tools:
         if not shutil.which(tool):
             raise RuntimeError(f'missing required tool: {tool}')
     if not args.source.is_dir():
         raise RuntimeError(f'source folder not found: {args.source}')
+    if args.mark_consumed:
+        target = args.episode_source.expanduser().resolve()
+        source_root = args.source.expanduser().resolve()
+        if (not target.is_file() or target.suffix.lower() not in EXTS
+                or source_root not in target.parents):
+            raise RuntimeError(
+                f'--episode-source must be an existing supported file under {source_root}: {target}'
+            )
+        STATE.mkdir(parents=True, exist_ok=True)
+        mark_lock = STATE / 'lock'
+        _pod2m4b_acquire_lock(mark_lock)
+        try:
+            info = probe(target)
+            tags = tagmap(info)
+            title = _pod2m4b_episode_title(tags, target)
+            digest = orphan_cleanup.sha256_file(target)
+            completion_ledger.mark_consumed(
+                digest, target.parent.name, title, source_path=str(target)
+            )
+            print(f'MARKED_CONSUMED: {target.parent.name} / {title}')
+            print(f'SOURCE_SHA256: {digest}')
+            print(f'COMPLETION_LEDGER: {completion_ledger.ledger_path()}')
+            return 0
+        finally:
+            try:
+                (mark_lock / 'pid').unlink()
+            except FileNotFoundError:
+                pass
+            try:
+                mark_lock.rmdir()
+            except OSError:
+                pass
 
     lock=None
     if not args.dry_run:
