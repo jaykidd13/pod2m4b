@@ -123,7 +123,7 @@ def record_completed(
         "source_sha256": str(source_sha256).lower(),
         "show": str(show).strip(),
         "title": str(title).strip(),
-        "source_path": str(source_path),
+        "source_path": str(Path(source_path).expanduser().resolve()),
         "output_path": str(output_path),
         "output_sha256": str(output_sha256).lower(),
         "chapter_count": chapter_count,
@@ -148,7 +148,7 @@ def mark_consumed(
         "source_sha256": str(source_sha256).lower(),
         "show": str(show).strip(),
         "title": str(title).strip(),
-        "source_path": str(source_path),
+        "source_path": str(Path(source_path).expanduser().resolve()),
         "consumed_at": datetime.now(timezone.utc).isoformat(),
     }
     payload["records"][key] = record
