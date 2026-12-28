@@ -235,6 +235,52 @@ def _pod2m4b_write_notes_if_missing(path, content):
             temporary.unlink()
 
 
+def _pod2m4b_audio_stream_duration_ms(info):
+    """Return the first audio stream duration in ms when ffprobe exposes it."""
+    for stream in info.get("streams", []):
+        if stream.get("codec_type") != "audio":
+            continue
+        raw_duration = stream.get("duration")
+        if raw_duration not in (None, "", "N/A"):
+            try:
+                value = float(raw_duration)
+                if value > 0:
+                    return round(value * 1000)
+            except (TypeError, ValueError, OverflowError):
+                pass
+        duration_ts = stream.get("duration_ts")
+        time_base = stream.get("time_base")
+        if duration_ts not in (None, "", "N/A") and time_base:
+            try:
+                parts = str(time_base).split("/", 1)
+                base = (
+                    float(parts[0]) / float(parts[1])
+                    if len(parts) == 2 else float(parts[0])
+                )
+                value = float(duration_ts) * base
+                if value > 0:
+                    return round(value * 1000)
+            except (TypeError, ValueError, OverflowError, ZeroDivisionError):
+                pass
+        return None
+    return None
+
+
+def _pod2m4b_validate_source_audio_duration(info, expected_duration_ms):
+    """Reject source files whose audio stream ends materially before its container."""
+    audio_duration_ms = _pod2m4b_audio_stream_duration_ms(info)
+    if (
+        audio_duration_ms is not None
+        and abs(audio_duration_ms - int(expected_duration_ms)) > 5000
+    ):
+        raise RuntimeError(
+            "source audio stream endpoint mismatch: "
+            f"audio_duration={audio_duration_ms}ms "
+            f"container_duration={int(expected_duration_ms)}ms"
+        )
+    return audio_duration_ms
+
+
 def _pod2m4b_existing_output_valid(path, expected_chapters, expected_duration_ms):
     """Check a completed M4B before treating it as an idempotent skip."""
     try:
@@ -246,6 +292,12 @@ def _pod2m4b_existing_output_valid(path, expected_chapters, expected_duration_ms
         if audio_count != 1:
             return False
         if abs(duration_ms(info) - expected_duration_ms) > 5000:
+            return False
+        audio_duration_ms = _pod2m4b_audio_stream_duration_ms(info)
+        if (
+            audio_duration_ms is not None
+            and abs(audio_duration_ms - expected_duration_ms) > 5000
+        ):
             return False
         _pod2m4b_validate_chapters(info.get("chapters", []), expected_chapters)
         decoded = subprocess.run(
@@ -278,7 +330,41 @@ def _pod2m4b_record_completion(args, show, episode, output, source_sha256, chapt
 
 
 def duration_ms(info):
-    return round(float(info['format']['duration'])*1000)
+    """Return a positive media duration, preferring container then audio stream."""
+    raw = info.get("format", {}).get("duration")
+    try:
+        value = float(raw)
+        if math.isfinite(value) and value > 0:
+            return round(value * 1000)
+    except (TypeError, ValueError, OverflowError):
+        pass
+
+    for stream in info.get("streams", []):
+        if stream.get("codec_type") != "audio":
+            continue
+        raw_duration = stream.get("duration")
+        try:
+            value = float(raw_duration)
+            if math.isfinite(value) and value > 0:
+                return round(value * 1000)
+        except (TypeError, ValueError, OverflowError):
+            pass
+        duration_ts = stream.get("duration_ts")
+        time_base = stream.get("time_base")
+        if duration_ts not in (None, "", "N/A") and time_base:
+            try:
+                parts = str(time_base).split("/", 1)
+                base = (
+                    float(parts[0]) / float(parts[1])
+                    if len(parts) == 2 else float(parts[0])
+                )
+                value = float(duration_ts) * base
+                if math.isfinite(value) and value > 0:
+                    return round(value * 1000)
+            except (TypeError, ValueError, OverflowError, ZeroDivisionError):
+                pass
+        break
+    raise ValueError("ffprobe did not provide a positive container or audio-stream duration")
 
 
 def _pod2m4b_validate_embedded_notes(info, note_text):
@@ -649,6 +735,7 @@ def _pod2m4b_single(args):
 
         tags = tagmap(info)
         duration = duration_ms(info)
+        _pod2m4b_validate_source_audio_duration(info, duration)
         notes, links = extract_notes(tags)
         note_text = "\n\n".join(f"[{k.upper()}]\n{v}" for k, v in notes)
         if links:
@@ -730,11 +817,20 @@ def _pod2m4b_single(args):
         n_audio = sum(x.get("codec_type") == "audio" for x in check.get("streams", []))
         n_chapters = len(check.get("chapters", []))
         actual_ms = duration_ms(check)
+        audio_duration_ms = _pod2m4b_audio_stream_duration_ms(check)
         if n_audio != 1 or n_chapters != len(chapters) or abs(actual_ms - duration) > 5000:
             raise RuntimeError(
                 f"structure validation failed: audio={n_audio}, "
                 f"chapters={n_chapters}/{len(chapters)}, "
                 f"duration={actual_ms}ms expected={duration}ms"
+            )
+        if (
+            audio_duration_ms is not None
+            and abs(audio_duration_ms - duration) > 5000
+        ):
+            raise RuntimeError(
+                f"audio stream endpoint validation failed: "
+                f"audio_duration={audio_duration_ms}ms expected={duration}ms"
             )
         _pod2m4b_validate_chapters(check.get("chapters", []), chapters)
         _pod2m4b_validate_embedded_notes(check, note_text)
@@ -1340,6 +1436,10 @@ def _pod2m4b_build_episode(
     meta, chapters, total_ms, note_blob, sub_count = _pod2m4b_episode_meta(
         episode, html_paths, sidecar
     )
+    if episode.get("info"):
+        _pod2m4b_validate_source_audio_duration(
+            episode["info"], episode["duration_ms"]
+        )
     provenance_block = "\n".join((
         "[PUBLICATION DATE PROVENANCE]",
         f"Publication date: {publication_date}",
@@ -1509,12 +1609,21 @@ def _pod2m4b_build_episode(
                       for s in check.get("streams", []))
         n_chapters = len(check.get("chapters", []))
         actual_ms = duration_ms(check)
+        audio_duration_ms = _pod2m4b_audio_stream_duration_ms(check)
         if (n_audio != 1 or n_chapters != len(chapters)
                 or abs(actual_ms - total_ms) > 5000):
             raise RuntimeError(
                 f"validation failed: audio={n_audio}, "
                 f"chapters={n_chapters}/{len(chapters)}, "
                 f"duration={actual_ms}ms expected={total_ms}ms"
+            )
+        if (
+            audio_duration_ms is not None
+            and abs(audio_duration_ms - total_ms) > 5000
+        ):
+            raise RuntimeError(
+                f"audio stream endpoint validation failed: "
+                f"audio_duration={audio_duration_ms}ms expected={total_ms}ms"
             )
         _pod2m4b_validate_chapters(check.get("chapters", []), chapters)
         _pod2m4b_validate_embedded_notes(check, embedded_note_text)
