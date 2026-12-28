@@ -1743,7 +1743,7 @@ class DownloadOrderTests(unittest.TestCase):
                 result = pod2m4b.main()
 
             self.assertEqual(result, 0)
-            self.assertIn("PUBLICATION_DATE_ORDER: newest-first | verified=3 | selected=3", output_log.getvalue())
+            self.assertIn("PUBLICATION_DATE_ORDER: newest-first | verified=3 | candidates=3 | build_target=6", output_log.getvalue())
             self.assertIn("SCANNING_SHOW [", output_log.getvalue())
             self.assertIn("PROBING [1/1]: new-download-old-publication.mp3", output_log.getvalue())
             self.assertEqual(
@@ -1755,6 +1755,65 @@ class DownloadOrderTests(unittest.TestCase):
                 ],
             )
 
+
+    def test_main_limit_counts_new_outputs_not_existing_output_skips(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_root = root / "source"
+            output_root = root / "output"
+            state_root = root / "state"
+            state_root.mkdir()
+            dates = {}
+            for index in range(8):
+                folder = source_root / f"Show {index}"
+                folder.mkdir(parents=True)
+                path = folder / f"episode-{index}.mp3"
+                path.write_bytes(b"fixture")
+                dates[path.name] = (
+                    dt.date(2026, 12, 20) + dt.timedelta(days=index)
+                ).isoformat()
+
+            def fake_probe(path):
+                return {
+                    "format": {"duration": "10.0",
+                               "tags": {"date": dates[Path(path).name]}},
+                    "streams": [{"codec_type": "audio", "tags": {}}],
+                    "chapters": [],
+                }
+
+            processed = []
+            def fake_build(_args, show, episode, *_pos, **_kwargs):
+                processed.append(episode["path"].name)
+                # Six newest episodes already exist. They must not consume
+                # the target; the next two are eligible for creation.
+                if episode["path"].name in {
+                    f"episode-{index}.mp3" for index in range(2, 8)
+                }:
+                    return "skipped"
+                return "dry-run"
+
+            output_log = io.StringIO()
+            args = [
+                "pod2m4b", "--dry-run", "--limit", "2",
+                "--source", str(source_root), "--output", str(output_root),
+            ]
+            with (
+                patch.object(pod2m4b, "probe", side_effect=fake_probe),
+                patch.object(pod2m4b, "_pod2m4b_build_episode",
+                             side_effect=fake_build),
+                patch.object(pod2m4b, "STATE", state_root),
+                patch.object(sys, "argv", args),
+                redirect_stdout(output_log),
+            ):
+                result = pod2m4b.main()
+
+            self.assertEqual(result, 0)
+            self.assertEqual(
+                processed,
+                [f"episode-{index}.mp3" for index in range(7, -1, -1)],
+            )
+            self.assertIn("built=0 would_build=2 skipped=6", output_log.getvalue())
+            self.assertIn("deferred_by_build_target=0", output_log.getvalue())
 
     def test_probe_failure_is_reported_and_returns_nonzero(self):
         with tempfile.TemporaryDirectory() as directory:
