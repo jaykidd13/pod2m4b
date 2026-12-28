@@ -1,0 +1,51 @@
+"""Regression tests for independent audio-stream endpoint validation."""
+import importlib.machinery
+import importlib.util
+import unittest
+from unittest.mock import patch
+
+ROOT = __import__("pathlib").Path(__file__).resolve().parents[1]
+LOADER = importlib.machinery.SourceFileLoader(
+    "pod2m4b_audio_endpoint_test", str(ROOT / "pod2m4b")
+)
+SPEC = importlib.util.spec_from_loader(LOADER.name, LOADER)
+pod2m4b = importlib.util.module_from_spec(SPEC)
+LOADER.exec_module(pod2m4b)
+
+
+class AudioStreamEndpointValidationTests(unittest.TestCase):
+    def test_reads_audio_stream_duration(self):
+        info = {"streams": [{"codec_type": "audio", "duration": "3600.0"}]}
+        self.assertEqual(pod2m4b._pod2m4b_audio_stream_duration_ms(info), 3_600_000)
+
+    def test_falls_back_to_duration_ts_and_time_base(self):
+        info = {
+            "streams": [{
+                "codec_type": "audio",
+                "duration_ts": 158760000,
+                "time_base": "1/44100",
+            }]
+        }
+        self.assertEqual(pod2m4b._pod2m4b_audio_stream_duration_ms(info), 3_600_000)
+
+    def test_rejects_container_whose_audio_stream_ends_75_seconds_early(self):
+        info = {
+            "format": {"duration": "3600.0"},
+            "streams": [{
+                "codec_type": "audio",
+                "duration": "3525.0",
+            }],
+            "chapters": [],
+        }
+        with patch.object(pod2m4b, "probe", return_value=info), patch.object(
+            pod2m4b, "_pod2m4b_validate_chapters"
+        ), patch.object(pod2m4b.subprocess, "run") as decode:
+            valid = pod2m4b._pod2m4b_existing_output_valid(
+                "episode.m4b", [], 3_600_000
+            )
+        self.assertFalse(valid)
+        decode.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
