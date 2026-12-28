@@ -214,9 +214,11 @@ def discover_rss(row: dict, feed_url: str, timeout: int) -> dict | None:
 
 
 def _rss_item_title(item: ET.Element) -> str:
-    return " ".join("".join(child.itertext()).split()
-                    for child in item
-                    if child.tag.rsplit("}", 1)[-1].casefold() == "title").strip()
+    return next(
+        (" ".join("".join(child.itertext()).split()) for child in item
+         if child.tag.rsplit("}", 1)[-1].casefold() == "title"),
+        "",
+    )
 
 
 def fetch_rss_transcript(feed_url: str, exact_title: str, timeout: int):
@@ -298,11 +300,11 @@ def discover_transcript(row: dict, feed_url: str, timeout: int) -> dict | None:
     source_path = Path(str(row.get("source") or "")).expanduser()
     if not title or not show or duration <= 0:
         raise ValueError("transcript discovery needs exact show/title and local duration")
-    if not source_path.is_file():
-        raise ValueError("coverage row does not identify an accessible local source audio file")
     fetched = fetch_rss_transcript(feed_url, title, timeout)
     if fetched is None:
         return None
+    if not source_path.is_file():
+        raise ValueError("coverage row does not identify an accessible local source audio file")
     payload, mime, transcript_url = fetched
     transcript = podcast_transcripts.parse_transcript(
         payload, mime, duration_seconds=duration
