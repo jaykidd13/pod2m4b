@@ -2156,7 +2156,7 @@ def main():
         lock=STATE/'lock'
         _pod2m4b_acquire_lock(lock)
 
-    built=skipped=failed=shows=processed=total=probe_failed=0
+    built=skipped=failed=shows=processed=total=probe_failed=review_required=0
     if args.episode_source:
         target = args.episode_source.expanduser().resolve()
         source_root = args.source.expanduser().resolve()
@@ -2430,6 +2430,8 @@ def main():
                     would_build += 1
                 elif result == "skipped":
                     skipped += 1
+                elif result == "review":
+                    review_required += 1
                 processed += 1
             except Exception as ex:
                 print(
@@ -2443,7 +2445,8 @@ def main():
             f'skipped={skipped} failed={failed + probe_failed} '
             f'processed={processed} probe_failed={probe_failed} '
             f'remaining={probe_failed} deferred_by_build_target={deferred_candidates} '
-            f'held_publication_date={len(held)}'
+            f'held_publication_date={len(held)} '
+            f'review_required_chapters={review_required}'
         )
         return 1 if failed or probe_failed else 0
 
