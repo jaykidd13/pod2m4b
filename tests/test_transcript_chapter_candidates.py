@@ -101,6 +101,49 @@ class TranscriptChapterCandidatesTests(unittest.TestCase):
         self.assertEqual(result["chapters"], [])
         self.assertIn("no padding", result["reason"])
 
+    def test_accepts_exact_item_publisher_timecodes_as_review_only(self):
+        transcript = fixture_transcript()
+        proof = {
+            "status": "PUBLISHER_TIMECODED",
+            "audio_sha256": "a" * 64,
+            "transcript_sha256": transcript["text_sha256"],
+            "method": "unique exact RSS item transcript with local duration validation",
+            "match_method": "unique_exact_rss_episode_title",
+            "duration_basis": "verified_local_audio_duration",
+            "source_url": "https://publisher.example/transcript.vtt",
+        }
+        result = generate_candidates(transcript, 1800, proof)
+        self.assertEqual(result["chapter_count"], 5)
+        self.assertTrue(result["review_required"])
+
+    def test_rejects_ambiguous_publisher_transcript_identity(self):
+        transcript = fixture_transcript()
+        proof = {
+            "status": "PUBLISHER_TIMECODED",
+            "audio_sha256": "a" * 64,
+            "transcript_sha256": transcript["text_sha256"],
+            "method": "publisher timecodes checked against local duration",
+            "match_method": "ambiguous_title",
+            "duration_basis": "verified_local_audio_duration",
+            "source_url": "https://publisher.example/transcript.vtt",
+        }
+        with self.assertRaisesRegex(ValueError, "unique exact-title RSS item"):
+            generate_candidates(transcript, 1800, proof)
+
+    def test_rejects_non_https_publisher_transcript(self):
+        transcript = fixture_transcript()
+        proof = {
+            "status": "PUBLISHER_TIMECODED",
+            "audio_sha256": "a" * 64,
+            "transcript_sha256": transcript["text_sha256"],
+            "method": "publisher timecodes checked against local duration",
+            "match_method": "unique_exact_rss_episode_title",
+            "duration_basis": "verified_local_audio_duration",
+            "source_url": "http://publisher.example/transcript.vtt",
+        }
+        with self.assertRaisesRegex(ValueError, "must be HTTPS"):
+            generate_candidates(transcript, 1800, proof)
+
     def test_rejects_alignment_error_over_two_seconds(self):
         transcript = fixture_transcript()
         proof = evidence(transcript)
