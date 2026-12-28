@@ -252,7 +252,12 @@ def _pod2m4b_audio_stream_duration_ms(info):
         time_base = stream.get("time_base")
         if duration_ts not in (None, "", "N/A") and time_base:
             try:
-                value = float(duration_ts) * float(time_base)
+                base_parts = str(time_base).split("/", 1)
+                base_value = (
+                    float(base_parts[0]) / float(base_parts[1])
+                    if len(base_parts) == 2 else float(base_parts[0])
+                )
+                value = float(duration_ts) * base_value
                 if value > 0:
                     return round(value * 1000)
             except (TypeError, ValueError, OverflowError):
