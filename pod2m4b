@@ -1342,21 +1342,33 @@ def _pod2m4b_build_episode(
     ledger_record = completion_ledger.get_record(
         source_identity_sha256, show, episode["title"]
     )
-    if ledger_record and not getattr(args, "rebuild_completed", False) and not output.exists():
-        recorded_path = Path(str(ledger_record.get("output_path") or ""))
+    if ledger_record and not getattr(args, "rebuild_completed", False):
         if ledger_record.get("status") == "consumed":
             print(f"SKIP_LEDGER_CONSUMED: {show} / {episode['title']}")
-        elif recorded_path.is_file():
-            print(
-                f"SKIP_LEDGER_OUTPUT_RELOCATED: {show} / {episode['title']} "
-                f"| recorded={recorded_path}"
-            )
-        else:
-            print(
-                f"SKIP_LEDGER_COMPLETED_OUTPUT_NOT_AT_RECORDED_PATH: "
-                f"{show} / {episode['title']} | recorded={recorded_path}"
-            )
-        return "skipped"
+            return "skipped"
+        if not output.exists():
+            recorded_path = Path(str(ledger_record.get("output_path") or ""))
+            if recorded_path.is_file():
+                try:
+                    recorded_hash = orphan_cleanup.sha256_file(recorded_path)
+                except OSError:
+                    recorded_hash = ""
+                if recorded_hash == ledger_record.get("output_sha256"):
+                    print(
+                        f"SKIP_LEDGER_OUTPUT_RELOCATED: {show} / {episode['title']} "
+                        f"| recorded={recorded_path}"
+                    )
+                else:
+                    print(
+                        f"SKIP_LEDGER_OUTPUT_PATH_CHANGED: {show} / {episode['title']} "
+                        f"| recorded={recorded_path} (hash differs; preserved)"
+                    )
+            else:
+                print(
+                    f"SKIP_LEDGER_COMPLETED_OUTPUT_NOT_AT_RECORDED_PATH: "
+                    f"{show} / {episode['title']} | recorded={recorded_path}"
+                )
+            return "skipped"
     note_blob = (
         f"{show}\n{episode['title']}\n"
         f"Source: {episode['path'].name}\n"
