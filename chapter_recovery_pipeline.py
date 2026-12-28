@@ -20,6 +20,7 @@ from pathlib import Path
 
 import chapter_discovery_run as runner
 import chapter_source_registry
+import listening_priority_planner
 
 def norm(value: object) -> str:
     return " ".join(str(value or "").split()).casefold()
@@ -152,38 +153,50 @@ def rank_episode(row: dict, candidate_shows: set[str],
 
 def build_ranked_coverage(coverage_path: Path, candidates: dict,
                           reviewed: dict, rss_chapters: set,
-                          yt_available: bool) -> tuple[dict, list[dict]]:
+                          yt_available: bool,
+                          priority_config_path: Path | None = None) -> tuple[dict, list[dict]]:
     payload = load_json(coverage_path)
     rows = payload.get("episodes")
     if not isinstance(rows, list):
         raise ValueError("coverage report must contain an episodes array")
     queue, other = [], []
+    config_path = priority_config_path or Path(__file__).with_name("listening_priority.json")
+    priority_config = listening_priority_planner.load_priority_config(config_path)
     for row in rows:
         if row.get("status") == "NEEDS_PUBLIC_DISCOVERY":
             score, tier, reasons = rank_episode(
                 row, feed_shows(candidates), reviewed, rss_chapters, yt_available
             )
+            show_priority = priority_config["aliases"].get(
+                listening_priority_planner.normalize_show(row.get("show"))
+            )
+            listening_seconds = show_priority["listening_seconds"] if show_priority else 0
             item = {"show": row.get("show"),
                     "episode_title": row.get("episode_title") or row.get("title"),
-                    "priority": score, "tier": tier, "reasons": reasons}
-            queue.append((score, norm(row.get("show")),
+                    "priority": score, "tier": tier, "reasons": reasons,
+                    "listening_priority_seconds": listening_seconds,
+                    "priority_show": bool(show_priority)}
+            queue.append((score, listening_seconds, norm(row.get("show")),
                           norm(row.get("episode_title") or row.get("title")), row, item))
         else:
             other.append(row)
-    queue.sort(key=lambda item: (-item[0], item[1], item[2]))
-    ranked_rows = [item[3] for item in queue] + other
-    return {**payload, "episodes": ranked_rows}, [item[4] for item in queue]
+    # Source evidence remains the primary ordering; user listening history
+    # breaks ties within the same evidence tier before deterministic names.
+    queue.sort(key=lambda item: (-item[0], -item[1], item[2], item[3]))
+    ranked_rows = [item[4] for item in queue] + other
+    return {**payload, "episodes": ranked_rows}, [item[5] for item in queue]
 
 def run_pipeline(coverage_path: Path, candidates_path: Path | None,
                  rss_preview_path: Path | None, rss_review_path: Path | None,
                  cache_path: Path, report_path: Path, limit: int = 50,
-                 timeout: int = 45, prior_report_path: Path | None = None) -> dict:
+                 timeout: int = 45, prior_report_path: Path | None = None,
+                 priority_config_path: Path | None = None) -> dict:
     candidates = load_json(candidates_path)
     reviewed = load_review_index(rss_review_path, rss_preview_path)
     rss_chapters = load_rss_chapter_index(rss_preview_path)
     ranked, priority_rows = build_ranked_coverage(
         coverage_path, candidates, reviewed, rss_chapters,
-        bool(shutil.which("yt-dlp")),
+        bool(shutil.which("yt-dlp")), priority_config_path,
     )
     # Reuse previously validated successes by exact show/title identity. Do
     # not search them again; verify chapter structure and local duration first.
@@ -342,6 +355,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rss-review", type=Path)
     parser.add_argument("--prior-report", type=Path,
                         help="reuse validated CHAPTERS_FOUND results from an earlier report")
+    parser.add_argument("--priority-config", type=Path,
+                        default=Path(__file__).with_name("listening_priority.json"),
+                        help="user listening-priority configuration (default: bundled file)")
     parser.add_argument("--cache", type=Path, required=True,
                         help="existing success cache to read; never written")
     parser.add_argument("--report", type=Path, required=True)
@@ -352,6 +368,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--limit and --timeout must be positive")
     if args.report.resolve() in {args.coverage_json.resolve(),
                                  args.cache.resolve(),
+                                 args.priority_config.resolve(),
                                  *(p.resolve() for p in
                                    (args.candidates, args.rss_preview, args.rss_review, args.prior_report) if p)}:
         parser.error("--report must not overwrite any input or cache file")
@@ -359,7 +376,7 @@ def main(argv: list[str] | None = None) -> int:
         report = run_pipeline(
             args.coverage_json, args.candidates, args.rss_preview,
             args.rss_review, args.cache, args.report, args.limit, args.timeout,
-            args.prior_report
+            args.prior_report, args.priority_config
         )
         print(summarize(report))
         print(f"REPORT={args.report}")
