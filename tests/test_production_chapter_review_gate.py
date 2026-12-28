@@ -1,3 +1,21 @@
+"""Production-path regression coverage for chapter review decisions."""
+import importlib.machinery
+import importlib.util
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+LOADER = importlib.machinery.SourceFileLoader(
+    "pod2m4b_production_gate_test", str(ROOT / "pod2m4b")
+)
+SPEC = importlib.util.spec_from_loader(LOADER.name, LOADER)
+pod2m4b = importlib.util.module_from_spec(SPEC)
+LOADER.exec_module(pod2m4b)
+
+
 class ProductionChapterReviewGateTests(unittest.TestCase):
     def test_full_length_episode_with_one_chapter_and_no_publisher_timestamps_is_held(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -27,12 +45,14 @@ class ProductionChapterReviewGateTests(unittest.TestCase):
                 pod2m4b.orphan_cleanup, "sha256_file", return_value="source-hash"
             ), patch.object(
                 pod2m4b.completion_ledger, "get_record", return_value=None
-            ), patch.object(
-                pod2m4b.subprocess, "run"
-            ) as ffmpeg:
+            ), patch.object(pod2m4b.subprocess, "run") as ffmpeg:
                 result = pod2m4b._pod2m4b_build_episode(
                     args, "Test Show", episode, root / "Podcast-Notes"
                 )
             self.assertEqual(result, "review")
             ffmpeg.assert_not_called()
             self.assertFalse(list((root / "outputs").rglob("*.m4b")))
+
+
+if __name__ == "__main__":
+    unittest.main()
