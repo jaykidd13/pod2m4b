@@ -103,6 +103,27 @@ class RankedRecoveryTests(unittest.TestCase):
                          ["Good", "Empty", "Done"])
         self.assertEqual(priorities[0]["tier"], "TIMESTAMPED_RSS_NOTES")
 
+    def test_listening_priority_breaks_ties_after_source_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            coverage = root / "coverage.json"
+            coverage.write_text(json.dumps({"episodes": [
+                {"show": "Other Show", "episode_title": "Same evidence B",
+                 "status": "NEEDS_PUBLIC_DISCOVERY"},
+                {"show": "KSR", "episode_title": "Same evidence A",
+                 "status": "NEEDS_PUBLIC_DISCOVERY"},
+            ]}), encoding="utf-8")
+            config = root / "priority.json"
+            config.write_text(json.dumps({"version": 1, "shows": [
+                {"name": "KSR", "listening_seconds": 3600, "aliases": ["KSR"]}
+            ]}), encoding="utf-8")
+            ranked, priorities = pipeline.build_ranked_coverage(
+                coverage, {}, {}, {}, False, config
+            )
+        self.assertEqual(ranked["episodes"][0]["show"], "KSR")
+        self.assertEqual(priorities[0]["listening_priority_seconds"], 3600)
+        self.assertTrue(priorities[0]["priority_show"])
+
     def test_pipeline_skips_reparsing_known_empty_rss_but_restores_global_state(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
