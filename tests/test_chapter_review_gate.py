@@ -28,6 +28,9 @@ class ChapterReviewGateTests(unittest.TestCase):
     def test_empty_chapter_list_without_publisher_timestamps_requires_review(self):
         self.assertTrue(pod2m4b._pod2m4b_chapter_review_required([], 0, 900000))
 
+    def test_very_short_audio_insert_is_not_treated_as_a_podcast_episode(self):
+        self.assertFalse(pod2m4b._pod2m4b_chapter_review_required([(0, 10000, "Clip")], 0, 10000))
+
     def test_thirty_minute_episode_targets_five_chapters(self):
         chapters = [(i * 360000, (i + 1) * 360000, f"Topic {i}") for i in range(5)]
         self.assertFalse(pod2m4b._pod2m4b_chapter_review_required(chapters, 0, 1800000))
