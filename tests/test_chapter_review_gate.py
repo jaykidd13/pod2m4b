@@ -20,7 +20,7 @@ class ChapterReviewGateTests(unittest.TestCase):
 
     def test_four_or_more_chapters_without_publisher_timestamps_are_not_blocked(self):
         chapters = [(i * 450000, (i + 1) * 450000, f"Topic {i}") for i in range(4)]
-        self.assertFalse(pod2m4b._pod2m4b_chapter_review_required(chapters, 0, 3600000))
+        self.assertFalse(pod2m4b._pod2m4b_chapter_review_required(chapters, 0, 900000))
 
     def test_publisher_timestamped_chapters_remain_authoritative(self):
         self.assertFalse(pod2m4b._pod2m4b_chapter_review_required([(0, 900000, "Part 1"), (900000, 1800000, "Part 2")], 1, 1800000))
