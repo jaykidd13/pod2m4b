@@ -97,7 +97,8 @@ def _write(payload: dict, path: Path | None = None) -> None:
 def record_completed(
     source_sha256: str, show: str, title: str, *,
     source_path: str, output_path: str, output_sha256: str,
-    chapter_count: int, path: Path | None = None,
+    chapter_count: int, allow_consumed_reset: bool = False,
+    path: Path | None = None,
 ) -> dict:
     """Record only a validated published output; never downgrade consumed state."""
     key = _identity_key(source_sha256, show, title)
@@ -107,7 +108,7 @@ def record_completed(
         raise ValueError("chapter_count must be a positive integer")
     payload = load(path)
     previous = payload["records"].get(key, {})
-    if previous.get("status") == "consumed":
+    if previous.get("status") == "consumed" and not allow_consumed_reset:
         return dict(previous)
     record = {
         "status": "completed",
