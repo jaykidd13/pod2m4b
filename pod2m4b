@@ -266,6 +266,21 @@ def _pod2m4b_audio_stream_duration_ms(info):
     return None
 
 
+def _pod2m4b_validate_source_audio_duration(info, expected_duration_ms):
+    """Reject source files whose audio stream ends materially before its container."""
+    audio_duration_ms = _pod2m4b_audio_stream_duration_ms(info)
+    if (
+        audio_duration_ms is not None
+        and abs(audio_duration_ms - int(expected_duration_ms)) > 5000
+    ):
+        raise RuntimeError(
+            "source audio stream endpoint mismatch: "
+            f"audio_duration={audio_duration_ms}ms "
+            f"container_duration={int(expected_duration_ms)}ms"
+        )
+    return audio_duration_ms
+
+
 def _pod2m4b_existing_output_valid(path, expected_chapters, expected_duration_ms):
     """Check a completed M4B before treating it as an idempotent skip."""
     try:
@@ -686,6 +701,7 @@ def _pod2m4b_single(args):
 
         tags = tagmap(info)
         duration = duration_ms(info)
+        _pod2m4b_validate_source_audio_duration(info, duration)
         notes, links = extract_notes(tags)
         note_text = "\n\n".join(f"[{k.upper()}]\n{v}" for k, v in notes)
         if links:
@@ -1375,6 +1391,10 @@ def _pod2m4b_build_episode(
     meta, chapters, total_ms, note_blob, sub_count = _pod2m4b_episode_meta(
         episode, html_paths, sidecar
     )
+    if episode.get("info"):
+        _pod2m4b_validate_source_audio_duration(
+            episode["info"], episode["duration_ms"]
+        )
     provenance_block = "\n".join((
         "[PUBLICATION DATE PROVENANCE]",
         f"Publication date: {publication_date}",
