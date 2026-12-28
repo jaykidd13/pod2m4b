@@ -28,6 +28,10 @@ class AudioStreamEndpointValidationTests(unittest.TestCase):
         }
         self.assertEqual(pod2m4b._pod2m4b_audio_stream_duration_ms(info), 3_600_000)
 
+    def test_missing_stream_duration_is_reported_as_unavailable(self):
+        info = {"streams": [{"codec_type": "audio", "duration": "N/A"}]}
+        self.assertIsNone(pod2m4b._pod2m4b_audio_stream_duration_ms(info))
+
     def test_rejects_container_whose_audio_stream_ends_75_seconds_early(self):
         info = {
             "format": {"duration": "3600.0"},
