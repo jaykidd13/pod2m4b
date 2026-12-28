@@ -32,6 +32,20 @@ class AudioStreamEndpointValidationTests(unittest.TestCase):
         info = {"streams": [{"codec_type": "audio", "duration": "N/A"}]}
         self.assertIsNone(pod2m4b._pod2m4b_audio_stream_duration_ms(info))
 
+    def test_source_validation_accepts_matching_audio_endpoint(self):
+        info = {"streams": [{"codec_type": "audio", "duration": "3600.0"}]}
+        self.assertEqual(
+            pod2m4b._pod2m4b_validate_source_audio_duration(info, 3_600_000),
+            3_600_000,
+        )
+
+    def test_source_validation_rejects_audio_ending_75_seconds_early(self):
+        info = {"streams": [{"codec_type": "audio", "duration": "3525.0"}]}
+        with self.assertRaisesRegex(
+            RuntimeError, "source audio stream endpoint mismatch"
+        ):
+            pod2m4b._pod2m4b_validate_source_audio_duration(info, 3_600_000)
+
     def test_rejects_container_whose_audio_stream_ends_75_seconds_early(self):
         info = {
             "format": {"duration": "3600.0"},
