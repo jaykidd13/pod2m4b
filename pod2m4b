@@ -2241,25 +2241,15 @@ def main():
                 f"| raw={episode.get('publication_date_raw', '')!r}"
             )
         eligible = [episode for episode in queue if episode not in held]
-        if args.episode_source:
-            selected_queue = sorted(
-                eligible, key=_pod2m4b_publication_sort_key
-            )
-            deferred_queue = []
-        else:
-            selected_queue, deferred_queue = _pod2m4b_select_publication_queue(
-                eligible, limit=args.limit
-            )
-        deferred_candidates = len(deferred_queue)
-        for episode in deferred_queue:
-            print(
-                f"DEFERRED_PUBLICATION_CAP: {episode['publication_date']} "
-                f"| {episode['show']} / {episode['title']}"
-            )
-        queue = selected_queue
+        # The limit is a target for new outputs, not a cap on candidates.
+        # Existing outputs are detected inside _pod2m4b_build_episode; they
+        # must not consume the batch target or starve newer unconverted files.
+        queue = sorted(eligible, key=_pod2m4b_publication_sort_key)
+        deferred_candidates = 0
         print(
             f"PUBLICATION_DATE_ORDER: newest-first | verified={len(eligible)} "
-            f"| selected={len(queue)} | deferred={deferred_candidates} "
+            f"| candidates={len(queue)} | build_target="
+            f"{'unlimited' if args.episode_source else args.limit} "
             f"| held={len(held)}"
         )
         total = len(queue)
@@ -2278,7 +2268,12 @@ def main():
             f'shows={shows} | probe_failed={probe_failed} '
             f'scanned={available_candidates} deferred={deferred_candidates}'
         )
+        would_build = 0
         for index, episode in enumerate(queue, 1):
+            if (not args.episode_source
+                    and built + would_build >= args.limit):
+                deferred_candidates = total - index + 1
+                break
             show = episode['show']
             duplicate_key = (
                 show,
@@ -2312,6 +2307,8 @@ def main():
                 )
                 if result == "built":
                     built += 1
+                elif result == "dry-run":
+                    would_build += 1
                 elif result == "skipped":
                     skipped += 1
                 processed += 1
@@ -2323,10 +2320,10 @@ def main():
                 failed += 1
                 processed += 1
         print(
-            f'SUMMARY: shows={shows} built={built} skipped={skipped} '
-            f'failed={failed + probe_failed} processed={processed} '
-            f'probe_failed={probe_failed} remaining={probe_failed} '
-            f'deferred_by_cap={deferred_candidates} '
+            f'SUMMARY: shows={shows} built={built} would_build={would_build} '
+            f'skipped={skipped} failed={failed + probe_failed} '
+            f'processed={processed} probe_failed={probe_failed} '
+            f'remaining={probe_failed} deferred_by_build_target={deferred_candidates} '
             f'held_publication_date={len(held)}'
         )
         return 1 if failed or probe_failed else 0
