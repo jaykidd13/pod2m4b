@@ -1032,7 +1032,7 @@ class MultiShowPipelineTests(unittest.TestCase):
 
             self.assertEqual(result, 0)
             self.assertIn(
-                "SUMMARY: shows=2 built=4 skipped=0 failed=0",
+                "SUMMARY: shows=2 built=4 would_build=0 skipped=0 failed=0",
                 stdout.getvalue(),
             )
             for show in ("Show Alpha", "Show Beta"):
