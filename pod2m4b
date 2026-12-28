@@ -2090,17 +2090,30 @@ def main():
             raise RuntimeError(
                 f'--episode-source must be an existing supported file under {source_root}: {target}'
             )
-        info = probe(target)
-        tags = tagmap(info)
-        title = _pod2m4b_episode_title(tags, target)
-        digest = orphan_cleanup.sha256_file(target)
-        completion_ledger.mark_consumed(
-            digest, target.parent.name, title, source_path=str(target)
-        )
-        print(f'MARKED_CONSUMED: {target.parent.name} / {title}')
-        print(f'SOURCE_SHA256: {digest}')
-        print(f'COMPLETION_LEDGER: {completion_ledger.ledger_path()}')
-        return 0
+        STATE.mkdir(parents=True, exist_ok=True)
+        mark_lock = STATE / 'lock'
+        _pod2m4b_acquire_lock(mark_lock)
+        try:
+            info = probe(target)
+            tags = tagmap(info)
+            title = _pod2m4b_episode_title(tags, target)
+            digest = orphan_cleanup.sha256_file(target)
+            completion_ledger.mark_consumed(
+                digest, target.parent.name, title, source_path=str(target)
+            )
+            print(f'MARKED_CONSUMED: {target.parent.name} / {title}')
+            print(f'SOURCE_SHA256: {digest}')
+            print(f'COMPLETION_LEDGER: {completion_ledger.ledger_path()}')
+            return 0
+        finally:
+            try:
+                (mark_lock / 'pid').unlink()
+            except FileNotFoundError:
+                pass
+            try:
+                mark_lock.rmdir()
+            except OSError:
+                pass
 
     lock=None
     if not args.dry_run:
