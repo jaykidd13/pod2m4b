@@ -14,6 +14,35 @@ LOADER.exec_module(pod2m4b)
 
 
 class AudioStreamEndpointValidationTests(unittest.TestCase):
+    def test_duration_uses_positive_container_duration_first(self):
+        info = {
+            "format": {"duration": "3599.0"},
+            "streams": [{"codec_type": "audio", "duration": "3600.0"}],
+        }
+        self.assertEqual(pod2m4b.duration_ms(info), 3_599_000)
+
+    def test_duration_falls_back_when_container_duration_is_zero(self):
+        info = {
+            "format": {"duration": "0"},
+            "streams": [{"codec_type": "audio", "duration": "3600.0"}],
+        }
+        self.assertEqual(pod2m4b.duration_ms(info), 3_600_000)
+
+    def test_duration_falls_back_to_audio_duration_ts(self):
+        info = {
+            "format": {},
+            "streams": [{
+                "codec_type": "audio",
+                "duration_ts": 158760000,
+                "time_base": "1/44100",
+            }],
+        }
+        self.assertEqual(pod2m4b.duration_ms(info), 3_600_000)
+
+    def test_duration_fails_closed_when_no_positive_duration_exists(self):
+        with self.assertRaisesRegex(ValueError, "positive container or audio-stream"):
+            pod2m4b.duration_ms({"format": {"duration": "0"}, "streams": []})
+
     def test_reads_audio_stream_duration(self):
         info = {"streams": [{"codec_type": "audio", "duration": "3600.0"}]}
         self.assertEqual(pod2m4b._pod2m4b_audio_stream_duration_ms(info), 3_600_000)
