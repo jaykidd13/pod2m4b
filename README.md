@@ -120,7 +120,7 @@ When an episode has been listened to and its M4B intentionally deleted, mark
 that exact source as consumed so it is not recreated:
 
 ```sh
-pod2m4b --mark-consumed --episode-source "/sdcard/Android/media/com.bambuna/podcast/SHOW/EPISODE.mp3"
+pod2m4b --mark-consumed --episode-source "/sdcard/Android/media/com.bambuna.podcastaddict/podcast/SHOW/EPISODE.mp3"
 ```
 
 To intentionally rebuild an episode recorded as completed or consumed, use
