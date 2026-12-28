@@ -1278,6 +1278,9 @@ def _pod2m4b_chapter_review_required(chapters, publisher_timestamp_count, durati
     if int(publisher_timestamp_count or 0) > 0:
         return False
     duration_ms = max(0, int(duration_ms or 0))
+    # Tiny synthetic clips and short inserts are not podcast episodes.
+    if duration_ms < 120_000:
+        return False
     target = 10 if duration_ms >= 3_600_000 else 5 if duration_ms >= 1_800_000 else 4
     return len(chapters) < target
 
@@ -1326,16 +1329,6 @@ def _pod2m4b_build_episode(
     meta, chapters, total_ms, note_blob, sub_count = _pod2m4b_episode_meta(
         episode, html_paths, sidecar
     )
-    if _pod2m4b_chapter_review_required(chapters, sub_count, episode["duration_ms"]):
-        print(
-            f"REVIEW_REQUIRED_INSUFFICIENT_PUBLISHER_CHAPTERS: {show} / "
-            f"{episode['title']} | chapters={len(chapters)} | "
-            f"duration_seconds={episode['duration_ms'] / 1000:.1f} | "
-            "no timestamped publisher show notes; topic-based generation "
-            "is not yet enabled for production"
-        )
-        return "review"
-
     provenance_block = "\n".join((
         "[PUBLICATION DATE PROVENANCE]",
         f"Publication date: {publication_date}",
@@ -1426,6 +1419,16 @@ def _pod2m4b_build_episode(
             else:
                 print(f"SKIP_UNVERIFIED_EXISTING: {output} (preserved; replacement is disabled)")
                 return "skipped"
+    if _pod2m4b_chapter_review_required(chapters, sub_count, episode["duration_ms"]):
+        print(
+            f"REVIEW_REQUIRED_INSUFFICIENT_PUBLISHER_CHAPTERS: {show} / "
+            f"{episode['title']} | chapters={len(chapters)} | "
+            f"duration_seconds={episode['duration_ms'] / 1000:.1f} | "
+            "no timestamped publisher show notes; topic-based generation "
+            "is not yet enabled for production"
+        )
+        return "review"
+
     should_write_txt = write_txt and not notes_out.exists()
 
     print(
