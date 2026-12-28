@@ -1,4 +1,5 @@
 import io
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -109,6 +110,32 @@ class CompletionLedgerIntegrationTests(unittest.TestCase):
             result = self._build()
         self.assertEqual(result, "skipped")
         self.assertIn("SKIP_LEDGER_CONSUMED", log.getvalue())
+
+    def test_mark_consumed_cli_persists_explicit_user_state_under_lock(self):
+        source_root = self.root / "sources"
+        show_dir = source_root / "Example Show"
+        show_dir.mkdir(parents=True)
+        source = show_dir / "episode.mp3"
+        source.write_bytes(b"listened source")
+        state = self.root / "termux-state"
+        argv = [
+            "pod2m4b", "--mark-consumed", "--source", str(source_root),
+            "--episode-source", str(source),
+        ]
+        with patch.object(sys, "argv", argv), \
+             patch.object(pod2m4b, "STATE", state), \
+             patch.object(pod2m4b.shutil, "which", return_value="/usr/bin/ffprobe"), \
+             patch.object(pod2m4b, "probe", return_value={"streams": []}), \
+             patch.object(pod2m4b, "tagmap", return_value={}), \
+             patch.object(pod2m4b, "_pod2m4b_episode_title", return_value="Episode One"), \
+             patch.object(completion_ledger, "ledger_path", return_value=self.ledger_path):
+            self.assertEqual(pod2m4b.main(), 0)
+        digest = pod2m4b.orphan_cleanup.sha256_file(source)
+        record = completion_ledger.get_record(
+            digest, "Example Show", "Episode One", self.ledger_path
+        )
+        self.assertEqual(record["status"], "consumed")
+        self.assertFalse((state / "lock").exists())
 
 
 if __name__ == "__main__":
