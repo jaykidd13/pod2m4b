@@ -111,20 +111,22 @@ class ReplacementTransactionRecoveryTests(unittest.TestCase):
         self.assertTrue(journal.is_file())
 
     def test_symlinked_partial_target_is_not_removed(self):
+        new_output = self.root / "new.m4b"
+        new_identity = self.root / "new.json"
+        new_output.write_bytes(b"new audio")
+        new_identity.write_bytes(b"new identity")
+        journal = pod2m4b._pod2m4b_write_transaction_journal(
+            self.output, "c" * 64, [],
+            {
+                self.output: pod2m4b.orphan_cleanup.sha256_file(new_output),
+                self.identity: pod2m4b.orphan_cleanup.sha256_file(new_identity),
+            },
+        )
         self.output.unlink()
         target = self.root / "keep.bin"
         target.write_bytes(b"keep")
         self.output.symlink_to(target)
-        new_identity = self.root / "new.json"
-        new_identity.write_bytes(b"new identity")
-        expected = {
-            self.output: "a" * 64,
-            self.identity: pod2m4b.orphan_cleanup.sha256_file(new_identity),
-        }
-        journal = pod2m4b._pod2m4b_write_transaction_journal(
-            self.output, "c" * 64, [], expected
-        )
-        with self.assertRaisesRegex(RuntimeError, "non-regular published artifact"):
+        with self.assertRaisesRegex(RuntimeError, "transaction output is a symlink"):
             pod2m4b._pod2m4b_recover_transaction(self.output)
         self.assertTrue(self.output.is_symlink())
         self.assertEqual(target.read_bytes(), b"keep")
