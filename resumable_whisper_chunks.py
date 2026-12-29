@@ -94,10 +94,14 @@ def _valid_cached_chunk(directory: Path, expected: dict) -> dict | None:
         for key, value in expected.items():
             if manifest.get(key) != value:
                 return None
-        if any(p.is_symlink() or not p.is_file() for p in (wav, srt, txt)):
+        if any(p.is_symlink() or not p.is_file() for p in (srt, txt)):
             return None
-        if (manifest.get("wav_sha256") != sha256_file(wav)
-                or manifest.get("srt_sha256") != sha256_file(srt)
+        if wav.exists() or wav.is_symlink():
+            if wav.is_symlink() or not wav.is_file() or manifest.get("wav_sha256") != sha256_file(wav):
+                return None
+        elif manifest.get("wav_retained") is not False:
+            return None
+        if (manifest.get("srt_sha256") != sha256_file(srt)
                 or manifest.get("txt_sha256") != sha256_file(txt)):
             return None
         parsed = podcast_transcripts.parse_transcript(
