@@ -193,6 +193,7 @@ def run_transcription(
     )
     manifest = {
         "source_filename": source.name,
+        "source_path": str(source),
         "source_size_bytes": before.st_size,
         "source_mtime_ns": before.st_mtime_ns,
         "audio_sha256": audio_hash,
