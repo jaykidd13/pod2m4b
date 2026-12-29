@@ -2069,7 +2069,6 @@ def _pod2m4b_listening_priority_sort_key(episode, priority_config, now_timestamp
         str(episode.get("path") or "").casefold(),
         timestamp_count,
         evidence_source,
-        recent_download,
     )
 
 
