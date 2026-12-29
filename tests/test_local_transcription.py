@@ -36,7 +36,8 @@ class LocalWhisperTranscriptionTests(unittest.TestCase):
         prefix.with_suffix(".txt").write_text(
             "Opening words.\nSecond topic.\n", encoding="utf-8"
         )
-        return SimpleNamespace(returncode=0, stdout="", stderr="whisper complete")
+        kwargs["stderr"].write("whisper complete")
+        return SimpleNamespace(returncode=0)
 
     def test_transcription_preserves_outputs_and_marks_alignment_unverified(self):
         before = hashlib.sha256(self.source.read_bytes()).hexdigest()
@@ -63,7 +64,10 @@ class LocalWhisperTranscriptionTests(unittest.TestCase):
     def test_nonzero_whisper_exit_preserves_run_logs(self):
         with patch(
             "local_transcription.subprocess.run",
-            return_value=SimpleNamespace(returncode=2, stdout="", stderr="model failure"),
+            side_effect=lambda command, **kwargs: (
+                kwargs["stderr"].write("model failure"),
+                SimpleNamespace(returncode=2),
+            )[1],
         ):
             with self.assertRaisesRegex(RuntimeError, "exited 2"):
                 local_transcription.run_transcription(
@@ -88,7 +92,8 @@ class LocalWhisperTranscriptionTests(unittest.TestCase):
             prefix = Path(command[command.index("-of") + 1])
             prefix.with_suffix(".srt").write_text("not a caption file", encoding="utf-8")
             prefix.with_suffix(".txt").write_text("text", encoding="utf-8")
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
+            kwargs["stderr"].write("")
+            return SimpleNamespace(returncode=0)
         with patch("local_transcription.subprocess.run", side_effect=empty_srt):
             with self.assertRaisesRegex(ValueError, "no usable timed segments"):
                 local_transcription.run_transcription(
