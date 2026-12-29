@@ -926,7 +926,7 @@ class EpisodeFirstChapterTests(unittest.TestCase):
                 "show": "Sample Show",
                 "title": "Episode C",
                 "duration_ms": 120000,
-                "notes": "00:00 Publisher intro\\n00:30 Publisher topic",
+                "notes": "00:00 Publisher intro\n00:30 Publisher topic",
             }
             with patch.object(
                 pod2m4b, "_pod2m4b_recovery_override",
@@ -960,13 +960,13 @@ class EpisodeFirstChapterTests(unittest.TestCase):
             source = root / "episode.mp3"
             source.write_bytes(b"fixture")
             sidecar = root / "episode.ffmeta"
-            sidecar.write_text(";FFMETADATA1\\n", encoding="utf-8")
+            sidecar.write_text(";FFMETADATA1\n", encoding="utf-8")
             episode = {
                 "show": "Sample Show",
                 "title": "Episode D",
                 "path": source,
                 "duration_ms": 120000,
-                "notes": "00:00 Publisher intro\\n00:30 Publisher topic",
+                "notes": "00:00 Publisher intro\n00:30 Publisher topic",
             }
             imported = [
                 (0, 30000, "Imported intro"),
@@ -1189,7 +1189,7 @@ class MultiShowPipelineTests(unittest.TestCase):
                     )
                     self.assertTrue(
                         (output_root / show / f"{stem}.m4b").is_file(),
-                        msg=f"missing expected M4B {output_root / show / f'{stem}.m4b'}\\nstdout:\\n{stdout.getvalue()}",
+                        msg=f"missing expected M4B {output_root / show / f'{stem}.m4b'}\nstdout:\n{stdout.getvalue()}",
                     )
                     self.assertTrue(
                         (output_root / show / f"{stem}.txt").is_file()
@@ -1570,8 +1570,8 @@ class LockAndOptionalNotesTests(unittest.TestCase):
             }
             valid_output_info = {
                 "format": {"duration": "10.0", "tags": {
-                    "description": "[LYRICS-ENG]\\nUseful episode notes",
-                    "comment": "[LYRICS-ENG]\\nUseful episode notes",
+                    "description": "[LYRICS-ENG]\nUseful episode notes",
+                    "comment": "[LYRICS-ENG]\nUseful episode notes",
                 }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [
@@ -1620,7 +1620,7 @@ class LockAndOptionalNotesTests(unittest.TestCase):
             )
             episode = {
                 "path": source, "title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
-                "notes": "[LYRICS-ENG]\\nUseful episode notes", "subchapters": [],
+                "notes": "[LYRICS-ENG]\nUseful episode notes", "subchapters": [],
                 "info": {"chapters": [
                     {"start_time": "0", "tags": {"title": "Opening"}},
                     {"start_time": "5", "tags": {"title": "Main topic"}},
@@ -1628,8 +1628,8 @@ class LockAndOptionalNotesTests(unittest.TestCase):
             }
             valid_output_info = {
                 "format": {"duration": "10.0", "tags": {
-                    "description": "[LYRICS-ENG]\\nUseful episode notes",
-                    "comment": "[LYRICS-ENG]\\nUseful episode notes",
+                    "description": "[LYRICS-ENG]\nUseful episode notes",
+                    "comment": "[LYRICS-ENG]\nUseful episode notes",
                 }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
                 "chapters": [
