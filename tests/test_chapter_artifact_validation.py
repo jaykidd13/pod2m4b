@@ -63,7 +63,7 @@ class ChapterArtifactValidationTests(unittest.TestCase):
             self.validate(artifact_provenance="unreviewed_transcript")
 
 
-    def test_user_verified_expectting_better_override_is_source_bound_evidence(self):
+    def test_user_verified_expect_better_override_is_source_bound_evidence(self):
         episode = {
             "show": "If Books Could Kill",
             "title": "Expecting Better",
