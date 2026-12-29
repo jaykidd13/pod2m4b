@@ -295,6 +295,68 @@ Description text""",
         self.assertEqual(description, notes)
 
 
+class RssStructuredChapterTests(unittest.TestCase):
+    def test_inline_podlove_chapters_use_the_shared_strict_parser(self):
+        payload = b"""<rss xmlns:psc="http://podlove.org/simple-chapters">
+          <channel>
+            <item><title>Other episode</title>
+              <psc:chapters>
+                <psc:chapter start="0" title="Wrong intro"/>
+                <psc:chapter start="1:00" title="Wrong topic"/>
+              </psc:chapters>
+            </item>
+            <item><title>Exact episode</title>
+              <psc:chapters>
+                <psc:chapter start="0" title="Publisher intro"/>
+                <psc:chapter start="1:30" title="Publisher topic"/>
+                <psc:chapter start="5:00" title="Final segment"/>
+              </psc:chapters>
+            </item>
+          </channel>
+        </rss>"""
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_args): return False
+            def read(self, _limit): return payload
+
+        with patch.object(
+            pod2m4b.urllib.request, "urlopen", return_value=Response()
+        ):
+            notes = pod2m4b._pod2m4b_fetch_rss_chapter_text(
+                "https://example.test/feed.xml", "Exact episode", 600
+            )
+        self.assertEqual(
+            pod2m4b.timestamp_items(notes, 600),
+            [(0, "Publisher intro"), (90000, "Publisher topic"),
+             (300000, "Final segment")],
+        )
+
+    def test_inline_podlove_duplicate_exact_titles_fail_closed(self):
+        payload = b"""<rss xmlns:psc="http://podlove.org/simple-chapters">
+          <channel>
+            <item><title>Exact episode</title>
+              <psc:chapters>
+                <psc:chapter start="0" title="Intro"/>
+                <psc:chapter start="1:00" title="Topic"/>
+              </psc:chapters>
+            </item>
+            <item><title>Exact episode</title></item>
+          </channel>
+        </rss>"""
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_args): return False
+            def read(self, _limit): return payload
+
+        with patch.object(
+            pod2m4b.urllib.request, "urlopen", return_value=Response()
+        ):
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                pod2m4b._pod2m4b_fetch_rss_chapter_text(
+                    "https://example.test/feed.xml", "Exact episode", 600
+                )
+
+
 class RssNotesTests(unittest.TestCase):
     def test_fetches_notes_from_exact_rss_item(self):
         xml = b"""<rss><channel>
