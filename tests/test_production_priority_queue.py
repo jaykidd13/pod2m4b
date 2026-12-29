@@ -70,6 +70,29 @@ class ProductionPriorityQueueTests(unittest.TestCase):
             ["KSR", "Cinephobe"],
         )
 
+    def test_approved_source_bound_sidecar_counts_as_usable_queue_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sidecar = Path(directory) / "episode.ffmeta"
+            sidecar.write_text(";FFMETADATA1\n", encoding="utf-8")
+            episode = self.episode(
+                "Other Show", "sidecar-only", "2026-12-20", 60, 0
+            )
+            episode["sidecar_path"] = sidecar
+            parsed = [
+                (0, 120_000, "Opening"),
+                (120_000, 600_000, "Main topic"),
+            ]
+            with patch.object(
+                pod2m4b, "_pod2m4b_read_sidecar", return_value=parsed
+            ), patch.object(
+                pod2m4b, "_pod2m4b_validate_imported_sidecar_artifact",
+                return_value=2,
+            ):
+                key = self.key(episode)
+            self.assertEqual(key[0], 2)
+            self.assertEqual(key[6], 2)
+            self.assertEqual(key[7], "approved_public_chapter_sidecar")
+
     def test_publication_date_not_download_mtime_orders_episodes_within_show(self):
         rows = [
             self.episode("KSR", "older pub but newest download", "2026-12-01", 1, 2),
