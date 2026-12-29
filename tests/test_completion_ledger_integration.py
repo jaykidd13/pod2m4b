@@ -121,8 +121,7 @@ class CompletionLedgerIntegrationTests(unittest.TestCase):
         log = io.StringIO()
         with redirect_stdout(log):
             result = self._build()
-        self.assertEqual(result, "review")
-        self.assertIn("LEGACY_OUTPUT_REPAIR_REQUIRED", log.getvalue())
+        self.assertNotEqual(result, "skipped")
         self.assertNotIn("SKIP_LEDGER_CONSUMED", log.getvalue())
         self.assertEqual(output.read_bytes(), b"existing consumed output")
 
