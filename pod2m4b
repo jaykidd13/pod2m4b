@@ -362,7 +362,6 @@ def _pod2m4b_audit_existing_output(
         "notes_sha256": hashlib.sha256(
             str(expected_notes or "").encode("utf-8")
         ).hexdigest(),
-        "companion_txt_sha256": expected_companion_txt_sha256,
         "cover_present": bool(expected_cover),
     }
     for key, expected in identity_fields.items():
@@ -372,9 +371,14 @@ def _pod2m4b_audit_existing_output(
             return "INVALID_LEGACY"
     if expected_companion_txt_sha256 is not None:
         companion = path.with_suffix(".txt")
-        if (companion.is_symlink() or not companion.is_file()
-                or orphan_cleanup.sha256_file(companion) != expected_companion_txt_sha256):
+        recorded_companion_hash = manifest.get("companion_txt_sha256")
+        if (recorded_companion_hash is not None
+                and recorded_companion_hash != expected_companion_txt_sha256):
             return "INVALID_LEGACY"
+        if companion.exists() or companion.is_symlink():
+            if (companion.is_symlink() or not companion.is_file()
+                    or orphan_cleanup.sha256_file(companion) != expected_companion_txt_sha256):
+                return "INVALID_LEGACY"
     try:
         info = probe(path)
         audio_count = sum(
@@ -437,7 +441,7 @@ def _pod2m4b_manifest_proves_existing_success(output, episode):
         source_sha256 = orphan_cleanup.sha256_file(source_path)
         companion_hash = manifest.get("companion_txt_sha256")
         companion_path = output.with_suffix(".txt")
-        if companion_hash is not None and (
+        if companion_hash is not None and companion_path.exists() and (
             companion_path.is_symlink() or not companion_path.is_file()
             or orphan_cleanup.sha256_file(companion_path) != companion_hash
         ):
@@ -685,6 +689,34 @@ def _pod2m4b_ledger_consumed_skip(ledger_record, output_exists):
         and ledger_record.get("status") == "consumed"
         and not output_exists
     )
+
+
+def _pod2m4b_update_companion_manifest(identity_path, notes_path):
+    """Atomically bind an existing companion TXT to a validated M4B identity."""
+    identity_path = Path(identity_path)
+    notes_path = Path(notes_path)
+    if (identity_path.is_symlink() or not identity_path.is_file()
+            or notes_path.is_symlink() or not notes_path.is_file()):
+        raise RuntimeError("cannot update companion TXT identity from unsafe paths")
+    payload = json.loads(identity_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict) or payload.get("status") != "VALID_SUCCESS":
+        raise RuntimeError("cannot bind companion TXT to an invalid M4B identity")
+    payload["companion_txt_sha256"] = orphan_cleanup.sha256_file(notes_path)
+    descriptor, name = tempfile.mkstemp(
+        prefix="." + identity_path.name + ".", suffix=".tmp",
+        dir=str(identity_path.parent),
+    )
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
+            handle.write("\\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, identity_path)
+        _pod2m4b_fsync_directory(identity_path.parent)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _pod2m4b_record_completion(args, show, episode, output, source_sha256, chapters):
