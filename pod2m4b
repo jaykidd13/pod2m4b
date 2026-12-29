@@ -1787,9 +1787,9 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
                 )
                 episode["_reviewed_chapter_evidence"] = review
                 note_blob += (
-                    "\\n\\n[HUMAN-REVIEWED TRANSCRIPT CHAPTERS]\\n"
-                    f"Reviewer: {review['reviewer']}\\n"
-                    f"Reviewed at: {review['reviewed_at']}\\n"
+                    "\n\n[HUMAN-REVIEWED TRANSCRIPT CHAPTERS]\n"
+                    f"Reviewer: {review['reviewer']}\n"
+                    f"Reviewed at: {review['reviewed_at']}\n"
                     "Every chapter boundary was individually checked against "
                     "the source audio and transcript."
                 )
@@ -1850,6 +1850,7 @@ def _pod2m4b_validate_chapter_artifact(
     if artifact_provenance not in {
         "publisher_timestamped_source",
         "user_verified_transcript_alignment",
+        "user_verified_transcript_chapter_index",
         "approved_public_chapter_sidecar",
     }:
         raise ValueError("chapter artifact provenance is not approved")
