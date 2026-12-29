@@ -1,0 +1,46 @@
+name: Discover and verify podcast feeds
+
+on:
+  workflow_dispatch:
+    inputs:
+      manifest_json:
+        description: 'Minimal JSON: {"shows":[{"show":"Show name","episodes":[{"title":"Exact downloaded episode title","guid":"","enclosure_url":""}]}]}'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prepare manifest
+        env:
+          MANIFEST_JSON: ${{ inputs.manifest_json }}
+        run: |
+          python - <<'PY'
+          import os
+          raw = os.environ["MANIFEST_JSON"]
+          with open("feed-discovery-manifest.json", "w", encoding="utf-8") as f:
+              f.write(raw)
+          PY
+      - name: Discover candidates and verify exact episodes
+        run: |
+          python tools/discover_podcast_feeds.py \
+            --manifest feed-discovery-manifest.json \
+            --output feed-discovery-report.json
+      - name: Upload review report
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-feed-discovery-report
+          path: feed-discovery-report.json
+          if-no-files-found: error
+          retention-days: 14

@@ -135,16 +135,33 @@ def _fetch(url, *, headers=None, timeout=TIMEOUT, max_bytes=MAX_BYTES):
     return data
 
 
-# Confirmed publisher feeds for local Podcast Addict show-folder names.
-# Add entries only after an exact episode identity/date has been verified.
-VERIFIED_SHOW_FEEDS = {
-    "ksr": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/b3a0ce7b-2fe2-4963-a010-b15e0117d538/3d810e26-96da-41aa-886a-b15e0117d55e/podcast.rss",
-}
+# Verified publisher feeds live in a data catalog so new shows do not
+# require Python edits. Only reviewed, exact-episode matches belong in it.
+@lru_cache(maxsize=1)
+def _verified_show_feeds():
+    catalog_path = os.path.join(os.path.dirname(__file__), "data", "verified_show_feeds.json")
+    try:
+        with open(catalog_path, encoding="utf-8") as handle:
+            catalog = json.load(handle)
+        feeds = catalog.get("feeds", {})
+        if not isinstance(feeds, dict):
+            return {}
+        return {
+            normalize_title(show): (
+                entry.get("feed_url", "") if isinstance(entry, dict) else str(entry or "")
+            )
+            for show, entry in feeds.items()
+            if str(show).strip()
+        }
+    except (OSError, ValueError, TypeError):
+        # Missing or invalid catalog must never prevent local conversion;
+        # it simply disables this optional date-recovery source.
+        return {}
 
 
 def verified_feed_for_show(show):
     """Return a publisher feed only for a previously verified exact show key."""
-    return VERIFIED_SHOW_FEEDS.get(normalize_title(show))
+    return _verified_show_feeds().get(normalize_title(show))
 
 
 @lru_cache(maxsize=16)
@@ -176,11 +193,12 @@ def _rss_feed_items(feed_url):
                     ("pubdate", "published", "updated", "date", "dc:date")
                     if fields.get(k)), "")
         parsed = parse_full_date(raw)
-        if parsed:
-            items.append({
-                "date": parsed, "raw": raw, "title": fields.get("title", ""),
-                "guid": item_guid, "enclosure": item_enclosure,
-            })
+        # Keep undated entries for identity/ambiguity checks. Dropping them
+        # can make a duplicated title look unique and yield the wrong date.
+        items.append({
+            "date": parsed or "", "raw": raw, "title": fields.get("title", ""),
+            "guid": item_guid, "enclosure": item_enclosure,
+        })
     return items
 
 
@@ -194,6 +212,8 @@ def _match_rss_item(items, title, *, guid="", enclosure_url=""):
         identified = [item for item in items if item["guid"] == wanted_guid]
         if len(identified) == 1:
             item = identified[0]
+            if not item["date"]:
+                return None
             return { "date": item["date"], "source": "rss", "raw": item["raw"],
                      "url": "", "match": "exact_guid" }
         if len(identified) > 1:
@@ -202,6 +222,8 @@ def _match_rss_item(items, title, *, guid="", enclosure_url=""):
         identified = [item for item in items if item["enclosure"] == wanted_enclosure]
         if len(identified) == 1:
             item = identified[0]
+            if not item["date"]:
+                return None
             return { "date": item["date"], "source": "rss", "raw": item["raw"],
                      "url": "", "match": "exact_enclosure" }
         if len(identified) > 1:
@@ -209,6 +231,8 @@ def _match_rss_item(items, title, *, guid="", enclosure_url=""):
     matches = [item for item in items if normalize_title(item["title"]) == wanted]
     if len(matches) == 1:
         item = matches[0]
+        if not item["date"]:
+            return None
         return { "date": item["date"], "source": "rss", "raw": item["raw"],
                  "url": "", "match": "unique_exact_title" }
     return None
