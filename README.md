@@ -58,8 +58,9 @@ gh api 'repos/jaykidd13/pod2m4b/contents/termux_install.sh?ref=main' --jq .conte
 
 The installer stages the current main branch under
 `~/.local/share/pod2m4b/releases`, verifies the CLI and companion-module
-imports from outside the checkout, backs up any existing launcher, and
-atomically installs a small launcher that points to the staged release.
+imports from outside the checkout, checks both Termux runner scripts with
+`bash -n`, backs up any existing launcher, and atomically installs a small
+launcher that points to the staged release.
 It does not scan, convert, rename, or modify podcast media. The previous
 launcher backup is kept under `~/.local/backups/pod2m4b`. Each release remains
 available for rollback.
@@ -92,8 +93,10 @@ verified full publication date are held, not guessed.
 
 A batch selects at most **10 episodes** (default 6); `--limit N` accepts only
 1–10. The complete selected show/episode/date/tier preview is printed before
-conversion. An interactive run waits for you to type `CONVERT`; a noninteractive
-run fails closed. `--dry-run` prints the same preview without conversion.
+conversion. An interactive run waits for you to type `CONVERT`; the download-first
+runner explicitly routes that prompt through `/dev/tty` because its documented
+installation command pipes the script into Bash. A noninteractive run fails
+closed. `--dry-run` prints the same preview without conversion.
 Existing M4Bs are not overwritten and source downloads remain read-only. The
 full candidate library is probed before the batch is selected so dates and
 priority tiers are established before the cap is applied.
