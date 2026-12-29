@@ -1780,8 +1780,8 @@ def _pod2m4b_fetch_rss_chapter_text(feed_url, item_title, duration_seconds,
                     mirrored_notes = str(candidate.get("description") or "")
                     if len(timestamp_items(mirrored_notes, float(duration_seconds))) >= 2:
                         return (
-                            "[PUBLIC TRANSCRIPT INDEX MIRRORED PUBLISHER NOTES]\\n"
-                            f"Source: {candidate.get('source_url', '')}\\n"
+                            "[PUBLIC TRANSCRIPT INDEX MIRRORED PUBLISHER NOTES]\n"
+                            f"Source: {candidate.get('source_url', '')}\n"
                             + mirrored_notes
                         )
             except Exception as exc:
