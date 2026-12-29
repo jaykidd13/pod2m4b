@@ -658,14 +658,24 @@ class SingleModeExecutionTests(unittest.TestCase):
             dry_run=False,
         )
         self.info = {
-            "format": {"duration": "10.0", "tags": {"title": "Episode", "date": "2026-12-21"}},
+            "format": {"duration": "10.0", "tags": {
+                "title": "Episode", "date": "2026-12-21",
+                "description": "00:00 Opening\\n00:01 Main topic",
+            }},
             "streams": [{"codec_type": "audio", "tags": {}}],
             "chapters": [],
         }
         self.valid_output_info = {
-            "format": {"duration": "10.0", "tags": {"date": "2026-12-21"}},
+            "format": {"duration": "10.0", "tags": {
+                "date": "2026-12-21",
+                "description": "[DESCRIPTION]\\n00:00 Opening\\n00:01 Main topic",
+                "comment": "[DESCRIPTION]\\n00:00 Opening\\n00:01 Main topic",
+            }},
             "streams": [{"codec_type": "audio", "tags": {}}],
-            "chapters": [{"start_time": "0", "end_time": "10"}],
+            "chapters": [
+                {"start_time": "0", "end_time": "1"},
+                {"start_time": "1", "end_time": "10"},
+            ],
         }
 
     def tearDown(self):
@@ -1015,7 +1025,10 @@ class MultiShowPipelineTests(unittest.TestCase):
             output_info = {
                 "format": {"duration": "10.0", "tags": {"date": "2026-12-21"}},
                 "streams": [{"codec_type": "audio", "tags": {}}],
-                "chapters": [{"start_time": "0", "end_time": "10"}],
+                "chapters": [
+                    {"start_time": "0", "end_time": "1"},
+                    {"start_time": "1", "end_time": "10"},
+                ],
             }
 
             def fake_probe(path):
@@ -1027,7 +1040,7 @@ class MultiShowPipelineTests(unittest.TestCase):
                     "tags": {
                         "title": Path(path).stem,
                         "date": "2026-12-21",
-                        "lyrics-eng": "Useful episode notes",
+                        "lyrics-eng": "00:00 Opening\\n00:01 Main topic",
                     },
                 }
                 return info
@@ -1309,16 +1322,20 @@ class LockAndOptionalNotesTests(unittest.TestCase):
             episode = {
                 "path": source, "title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
                 "notes": "Useful embedded notes", "subchapters": [],
+                "info": {"chapters": [
+                    {"start_time": "0", "tags": {"title": "Opening"}},
+                    {"start_time": "5", "tags": {"title": "Main topic"}},
+                ]},
             }
             valid_info = {
                 "format": {"duration": "10.0", "tags": {
                     "description": "Useful embedded notes", "comment": "Useful embedded notes",
                 }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
-                "chapters": [{
-                    "start_time": "0.000", "end_time": "10.000",
-                    "tags": {"title": "Episode"},
-                }],
+                "chapters": [
+                    {"start_time": "0.000", "end_time": "5.000", "tags": {"title": "Opening"}},
+                    {"start_time": "5.000", "end_time": "10.000", "tags": {"title": "Main topic"}},
+                ],
             }
             with (
                 patch.object(pod2m4b, "STATE", state_root),
@@ -1363,16 +1380,20 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 "publication_date_match": "exact_guid",
                 "publication_date_retrieved_at": "2026-12-21T12:00:00Z",
                 "notes": "New notes", "subchapters": [],
+                "info": {"chapters": [
+                    {"start_time": "0", "tags": {"title": "Opening"}},
+                    {"start_time": "5", "tags": {"title": "Main topic"}},
+                ]},
             }
             valid_info = {
                 "format": {"duration": "10.0", "tags": {
                     "description": "New notes\n\n[PUBLICATION DATE PROVENANCE]\nPublication date: 2026-12-21\nSource: rss\nURL: https://publisher.example/feed.xml\nRaw value: Mon, 21 Dec 2026 00:00:00 GMT\nMatch: exact_guid\nRetrieved at: 2026-12-21T12:00:00Z", "comment": "New notes\n\n[PUBLICATION DATE PROVENANCE]\nPublication date: 2026-12-21\nSource: rss\nURL: https://publisher.example/feed.xml\nRaw value: Mon, 21 Dec 2026 00:00:00 GMT\nMatch: exact_guid\nRetrieved at: 2026-12-21T12:00:00Z",
                 }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
-                "chapters": [{
-                    "start_time": "0.000", "end_time": "10.000",
-                    "tags": {"title": "Episode"},
-                }],
+                "chapters": [
+                    {"start_time": "0.000", "end_time": "5.000", "tags": {"title": "Opening"}},
+                    {"start_time": "5.000", "end_time": "10.000", "tags": {"title": "Main topic"}},
+                ],
             }
 
             encoded_commands = []
@@ -1425,6 +1446,10 @@ class LockAndOptionalNotesTests(unittest.TestCase):
             episode = {
                 "path": source, "title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
                 "notes": "", "subchapters": [],
+                "info": {"chapters": [
+                    {"start_time": "0", "tags": {"title": "Opening"}},
+                    {"start_time": "5", "tags": {"title": "Main topic"}},
+                ]},
             }
             valid_output_info = {
                 "format": {"duration": "10.0", "tags": {
@@ -1432,10 +1457,10 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                     "comment": "[LYRICS-ENG]\\nUseful episode notes",
                 }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
-                "chapters": [{
-                    "start_time": "0.000", "end_time": "10.000",
-                    "tags": {"title": "Episode"},
-                }],
+                "chapters": [
+                    {"start_time": "0.000", "end_time": "5.000", "tags": {"title": "Opening"}},
+                    {"start_time": "5.000", "end_time": "10.000", "tags": {"title": "Main topic"}},
+                ],
             }
 
             def fake_ffmpeg(command):
@@ -1479,6 +1504,10 @@ class LockAndOptionalNotesTests(unittest.TestCase):
             episode = {
                 "path": source, "title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
                 "notes": "[LYRICS-ENG]\\nUseful episode notes", "subchapters": [],
+                "info": {"chapters": [
+                    {"start_time": "0", "tags": {"title": "Opening"}},
+                    {"start_time": "5", "tags": {"title": "Main topic"}},
+                ]},
             }
             valid_output_info = {
                 "format": {"duration": "10.0", "tags": {
@@ -1486,10 +1515,10 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                     "comment": "[LYRICS-ENG]\\nUseful episode notes",
                 }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
-                "chapters": [{
-                    "start_time": "0.000", "end_time": "10.000",
-                    "tags": {"title": "Episode"},
-                }],
+                "chapters": [
+                    {"start_time": "0.000", "end_time": "5.000", "tags": {"title": "Opening"}},
+                    {"start_time": "5.000", "end_time": "10.000", "tags": {"title": "Main topic"}},
+                ],
             }
 
             def fake_ffmpeg(command):
