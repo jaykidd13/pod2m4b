@@ -1062,7 +1062,7 @@ class MultiShowPipelineTests(unittest.TestCase):
             stdout = io.StringIO()
             argv = [
                 "pod2m4b", "--source", str(source_root),
-                "--output", str(output_root),
+                "--output", str(output_root), "--confirm-batch",
             ]
             with (
                 patch.object(pod2m4b, "STATE", state_root),
@@ -1077,6 +1077,8 @@ class MultiShowPipelineTests(unittest.TestCase):
                 ),
                 patch.object(pod2m4b.shutil, "which", return_value="/usr/bin/ffmpeg"),
                 patch.object(sys, "argv", argv),
+                patch.object(sys, "stdin", SimpleNamespace(isatty=lambda: True)),
+                patch("builtins.input", return_value="CONVERT"),
                 redirect_stdout(stdout),
             ):
                 result = pod2m4b.main()
