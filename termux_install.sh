@@ -50,7 +50,7 @@ STAGE="$RELEASES/.stage-$STAMP"
 git clone --depth 1 --branch main https://github.com/jaykidd13/pod2m4b.git "$STAGE" || fail "Could not clone current main."
 INSTALLED_COMMIT="$(git -C "$STAGE" rev-parse HEAD 2>/dev/null)"
 [ -n "$INSTALLED_COMMIT" ] || fail "Could not identify staged commit."
-for file in pod2m4b clock.py publication_dates.py orphan_cleanup.py rss_chapter_preview.py youtube_chapter_discovery.py youtube_episode_search.py official_episode_page_discovery.py chapter_batch_coverage.py chapter_batch_discovery.py chapter_discovery_run.py public_chapter_import.py chapter_batch_import.py podlove_chapters.py podcast_transcripts.py chapter_recovery_overrides.json completion_ledger.py transcript_chapter_candidates.py listening_priority_planner.py listening_priority.json; do
+for file in pod2m4b clock.py publication_dates.py orphan_cleanup.py rss_chapter_preview.py youtube_chapter_discovery.py youtube_episode_search.py official_episode_page_discovery.py chapter_batch_coverage.py chapter_batch_discovery.py chapter_discovery_run.py public_chapter_import.py chapter_batch_import.py podlove_chapters.py podcast_transcripts.py chapter_recovery_overrides.json completion_ledger.py transcript_chapter_candidates.py local_transcription.py termux_transcribe_local.sh listening_priority_planner.py listening_priority.json; do
   [ -s "$STAGE/$file" ] || fail "Release is missing required file: $file"
 done
 
@@ -61,9 +61,11 @@ done
   env -u PYTHONPATH "$PYTHON" "$STAGE/chapter_discovery_run.py" --help >/dev/null
   env -u PYTHONPATH "$PYTHON" "$STAGE/chapter_batch_import.py" --help >/dev/null
   env -u PYTHONPATH "$PYTHON" "$STAGE/chapter_recovery_pipeline.py" --help >/dev/null
+  env -u PYTHONPATH "$PYTHON" "$STAGE/local_transcription.py" --help >/dev/null
+  bash -n "$STAGE/termux_transcribe_local.sh"
 ) || fail "Staged CLI/import smoke test failed."
 
-(cd "$STAGE" && env -u PYTHONPATH "$PYTHON" -c 'import podlove_chapters, podcast_transcripts, completion_ledger, transcript_chapter_candidates, listening_priority_planner, chapter_recovery_pipeline') || fail "Staged publisher parser imports failed."
+(cd "$STAGE" && env -u PYTHONPATH "$PYTHON" -c 'import podlove_chapters, podcast_transcripts, completion_ledger, transcript_chapter_candidates, local_transcription, listening_priority_planner, chapter_recovery_pipeline') || fail "Staged publisher parser imports failed."
 
 mv "$STAGE" "$RELEASE" || fail "Could not publish staged release directory."
 if [ -e "$BIN" ] || [ -L "$BIN" ]; then
