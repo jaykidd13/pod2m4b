@@ -1450,16 +1450,25 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
             note_blob += "\n\n[RECOVERED TIMESTAMPED TRANSCRIPT]\nSource: " + source_url
         note_blob += "\nChapter labels are transcript-derived and marked with *."
     if sidecar.is_file():
-        parsed = _pod2m4b_read_sidecar(sidecar, episode["duration_ms"])
-        if episode.get("path"):
-            sidecar_artifact_count = _pod2m4b_validate_imported_sidecar_artifact(
-                sidecar, episode, parsed
-            )
-            chapter_marker_count = max(chapter_marker_count, sidecar_artifact_count)
-            if not note_items and not embedded_items:
-                episode["_chapter_artifact_provenance"] = (
-                    "approved_public_chapter_sidecar"
+        try:
+            parsed = _pod2m4b_read_sidecar(sidecar, episode["duration_ms"])
+            if episode.get("path"):
+                sidecar_artifact_count = _pod2m4b_validate_imported_sidecar_artifact(
+                    sidecar, episode, parsed
                 )
+                chapter_marker_count = max(
+                    chapter_marker_count, sidecar_artifact_count
+                )
+                if not note_items and not embedded_items:
+                    episode["_chapter_artifact_provenance"] = (
+                        "approved_public_chapter_sidecar"
+                    )
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(
+                f"UNTRUSTED_CHAPTER_SIDECAR_IGNORED: "
+                f"{episode.get('show', '')} / {episode.get('title', '')} | {exc}"
+            )
+            parsed = []
         for start, _end, title in parsed:
             by_start[start] = title
     subchapters = sorted(by_start.items())
@@ -1974,11 +1983,63 @@ def _pod2m4b_listening_priority_sort_key(episode, priority_config, now_timestamp
     )
     listening_seconds = int(priority["listening_seconds"]) if priority else 0
     duration_ms_value = int(episode.get("duration_ms") or 0)
+    duration_seconds = duration_ms_value / 1000
     embedded_count = len(_pod2m4b_embedded_chapter_items(
-        episode.get("info"), duration_ms_value / 1000
+        episode.get("info"), duration_seconds
     ))
     note_count = len(episode.get("subchapters") or [])
-    timestamp_count = max(note_count, embedded_count)
+    sidecar_count = 0
+    sidecar_source = ""
+    sidecar_path = episode.get("sidecar_path")
+    if sidecar_path and "_queue_sidecar_timestamp_count" in episode:
+        sidecar_count = int(episode["_queue_sidecar_timestamp_count"] or 0)
+        sidecar_source = "approved_public_chapter_sidecar" if sidecar_count else ""
+    elif sidecar_path and Path(sidecar_path).is_file():
+        try:
+            parsed_sidecar = _pod2m4b_read_sidecar(
+                Path(sidecar_path), duration_ms_value
+            )
+            sidecar_count = _pod2m4b_validate_imported_sidecar_artifact(
+                Path(sidecar_path), episode, parsed_sidecar
+            )
+            sidecar_source = "approved_public_chapter_sidecar"
+        except (OSError, RuntimeError, ValueError) as exc:
+            episode["_queue_sidecar_timestamp_count"] = 0
+            episode["_queue_sidecar_error"] = str(exc)
+        else:
+            episode["_queue_sidecar_timestamp_count"] = sidecar_count
+
+    override_count = 0
+    override_source = ""
+    if "_queue_override_timestamp_count" in episode:
+        override_count = int(episode["_queue_override_timestamp_count"] or 0)
+        override_source = (
+            "user_verified_transcript_alignment" if override_count else ""
+        )
+    else:
+        override = _pod2m4b_recovery_override(
+            show, title, duration_seconds
+        )
+        if (override
+                and override.get("source_type")
+                == "user_verified_transcript_chapter_index"):
+            override_count = len(override["chapter_items"])
+            override_source = "user_verified_transcript_alignment"
+        episode["_queue_override_timestamp_count"] = override_count
+
+    timestamp_count = max(
+        note_count, embedded_count, sidecar_count, override_count
+    )
+    if override_count and override_count >= max(note_count, embedded_count, sidecar_count):
+        evidence_source = override_source
+    elif sidecar_count and sidecar_count >= max(note_count, embedded_count):
+        evidence_source = sidecar_source
+    elif note_count or embedded_count:
+        evidence_source = "publisher_timestamped_source"
+    elif sidecar_count:
+        evidence_source = sidecar_source
+    else:
+        evidence_source = "missing"
     has_usable_timestamps = timestamp_count >= 2
     now_timestamp = (
         clock.now().timestamp() if now_timestamp is None else float(now_timestamp)
@@ -2004,8 +2065,10 @@ def _pod2m4b_listening_priority_sort_key(episode, priority_config, now_timestamp
         listening_priority_planner.normalize_show(show),
         title.casefold(),
         str(episode.get("path") or "").casefold(),
+        timestamp_count,
+        evidence_source,
+        recent_download,
     )
-
 
 
 def _pod2m4b_filter_episode_queue(queue, source):
@@ -2709,8 +2772,18 @@ def main():
                     download_date, download_date_source = _pod2m4b_download_date(
                         p, download_stat.st_mtime
                     )
+                    notes_root = args.output / "Podcast-Notes"
+                    sidecar_candidates = [
+                        notes_root / _pod2m4b_safe_stem(sd.name) / (p.stem + ".ffmeta"),
+                        notes_root / (p.stem + ".ffmeta"),
+                    ]
+                    sidecar_path = next(
+                        (candidate for candidate in sidecar_candidates if candidate.is_file()),
+                        sidecar_candidates[0],
+                    )
                     queue.append({
-                        'path': p, 'download_mtime_ns': download_stat.st_mtime_ns,
+                        'path': p, 'sidecar_path': sidecar_path,
+                        'download_mtime_ns': download_stat.st_mtime_ns,
                         'download_mtime': download_stat.st_mtime,
                         'info': info, 'tags': tags,
                         'title': title, 'notes': note_text,
@@ -2803,7 +2876,9 @@ def main():
                 f'BATCH_PREVIEW [{preview_index}/{total}]: tier={preview_key[0]} '
                 f'| publication={preview_episode["publication_date"]} '
                 f'| show={preview_episode["show"]} '
-                f'| episode={preview_episode["title"]}'
+                f'| episode={preview_episode["title"]} '
+                f'| chapter_evidence={preview_key[6]} '
+                f'| artifact_source={preview_key[7]}'
             )
         print(f'BATCH_PREVIEW_COMPLETE: selected={total} | max=10')
         if not args.dry_run and not args.episode_source:
