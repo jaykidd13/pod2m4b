@@ -990,6 +990,25 @@ class RecoveryOverrideTests(unittest.TestCase):
         ))
 
 
+class ProbePerformanceTests(unittest.TestCase):
+    def test_probe_reports_elapsed_time_without_changing_result(self):
+        class Result:
+            stdout = '{"format":{"duration":"10.0"},"streams":[],"chapters":[]}'
+
+        output = io.StringIO()
+        with (
+            patch.object(pod2m4b.subprocess, "run", return_value=Result()),
+            patch.object(pod2m4b.time, "perf_counter", side_effect=[1.0, 1.025]),
+            redirect_stdout(output),
+        ):
+            result = pod2m4b.probe(Path("/source/episode.mp3"))
+        self.assertEqual(result["format"]["duration"], "10.0")
+        self.assertIn(
+            "FFPROBE_TIMING: episode.mp3 | elapsed_ms=25.0",
+            output.getvalue(),
+        )
+
+
 class EpisodeFirstChapterTests(unittest.TestCase):
     def test_mirrored_publisher_notes_preserve_source_provenance(self):
         notes = (
