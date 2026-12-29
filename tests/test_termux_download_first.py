@@ -10,14 +10,16 @@ RUNNER = ROOT / "termux_download_first.sh"
 
 
 class TermuxDownloadFirstTests(unittest.TestCase):
-    def test_runner_has_valid_bash_syntax(self):
-        completed = subprocess.run(
-            ["bash", "-n", str(RUNNER)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(completed.returncode, 0, completed.stderr)
+    def test_termux_shell_entrypoints_have_valid_bash_syntax(self):
+        for script in (RUNNER, ROOT / "termux_install.sh"):
+            with self.subTest(script=script.name):
+                completed = subprocess.run(
+                    ["bash", "-n", str(script)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(completed.returncode, 0, completed.stderr)
 
     def test_runner_rejects_batch_limit_above_ten_before_accessing_media(self):
         with tempfile.TemporaryDirectory() as directory:
