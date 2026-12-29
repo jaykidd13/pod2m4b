@@ -67,7 +67,7 @@ class ProductionPriorityQueueTests(unittest.TestCase):
         ]
         self.assertEqual(
             [row["show"] for row in sorted(rows, key=self.key)],
-            ["KSR", "Cinephobe"],
+            ["KSR", "Gary Parrish Show"],
         )
 
     def test_user_verified_transcript_override_counts_as_usable_evidence(self):
