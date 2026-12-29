@@ -8,6 +8,7 @@ import orphan_cleanup
 import completion_ledger
 import listening_priority_planner
 import reviewed_chapter_artifacts
+import podlove_chapters
 from ffmpeg_progress import run_with_progress
 from html.parser import HTMLParser
 from pathlib import Path
@@ -1666,12 +1667,12 @@ def _pod2m4b_fetch_rss_notes(feed_url, item_title, timeout=20,
 def _pod2m4b_fetch_rss_chapter_text(feed_url, item_title, duration_seconds,
                                     timeout=20, max_feed_bytes=8 * 1024 * 1024,
                                     max_chapter_bytes=2 * 1024 * 1024):
-    """Recover Podcasting 2.0 chapter JSON for one unique exact RSS item.
+    """Recover inline Podlove PSC or Podcasting 2.0 JSON chapters for one exact RSS item.
 
-    Chapter start times are converted to ordinary show-note markers so the
-    production timestamp parser applies its existing ordering and duration
-    checks. Invalid or out-of-range chapter entries are ignored.
+    Inline PSC is parsed by the shared strict parser. JSON chapter starts are
+    converted to ordinary show-note markers for the production timeline checks.
     """
+
     from urllib.parse import urljoin, urlparse
 
     wanted = " ".join(str(item_title or "").split()).casefold()
@@ -1685,6 +1686,19 @@ def _pod2m4b_fetch_rss_chapter_text(feed_url, item_title, duration_seconds,
         payload = response.read(max_feed_bytes + 1)
     if len(payload) > max_feed_bytes:
         raise RuntimeError("RSS feed exceeds chapter lookup safety limit")
+    # Reuse the strict Podcasting 2.0 / Podlove Simple Chapters parser
+    # for inline PSC chapters before checking the JSON chapter resource.
+    psc_result = podlove_chapters.parse_feed_episode(
+        payload, item_title, duration_seconds
+    )
+    if psc_result:
+        return "\\n".join(
+            f"{int(chapter['start_seconds'] // 3600):02d}:"
+            f"{int(chapter['start_seconds'] % 3600 // 60):02d}:"
+            f"{int(chapter['start_seconds'] % 60):02d} {chapter['title']}"
+            for chapter in psc_result["chapters"]
+        )
+
     root = ET.fromstring(payload)
     matches = []
     matched_items = 0
