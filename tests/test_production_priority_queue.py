@@ -70,6 +70,18 @@ class ProductionPriorityQueueTests(unittest.TestCase):
             ["KSR", "Cinephobe"],
         )
 
+    def test_user_verified_transcript_override_counts_as_usable_evidence(self):
+        episode = self.episode(
+            "If Books Could Kill", "Expecting Better", "2026-12-20", 60, 0
+        )
+        episode["duration_ms"] = 5_000_000
+        key = self.key(episode)
+        self.assertGreaterEqual(key[0], 1)
+        self.assertEqual(key[6], 14)
+        self.assertEqual(
+            key[7], "user_verified_transcript_alignment"
+        )
+
     def test_approved_source_bound_sidecar_counts_as_usable_queue_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
             sidecar = Path(directory) / "episode.ffmeta"
