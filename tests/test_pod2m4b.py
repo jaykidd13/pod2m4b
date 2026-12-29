@@ -1331,6 +1331,7 @@ class LockAndOptionalNotesTests(unittest.TestCase):
             }
             valid_info = {
                 "format": {"duration": "10.0", "tags": {
+                    "title": "Episode", "album": "Show", "date": "2026-12-21",
                     "description": "Useful embedded notes", "comment": "Useful embedded notes",
                 }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
@@ -1339,6 +1340,31 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                     {"start_time": "5.000", "end_time": "10.000", "tags": {"title": "Main topic"}},
                 ],
             }
+            _meta, expected_chapters, expected_duration, embedded_notes, timestamp_count = (
+                pod2m4b._pod2m4b_episode_meta(
+                    episode, [], root / "Podcast-Notes" / "Show" / "episode.ffmeta"
+                )
+            )
+            source_sha256 = pod2m4b.orphan_cleanup.sha256_file(source)
+            chapter_artifact = pod2m4b._pod2m4b_validate_chapter_artifact(
+                expected_chapters, timestamp_count, expected_duration, source_sha256,
+                episode["_chapter_artifact_provenance"],
+            )
+            output_sha256 = pod2m4b.orphan_cleanup.sha256_file(output)
+            (show_dir / "Episode.source.json").write_text(json.dumps({
+                "schema_version": 2, "status": "VALID_SUCCESS",
+                "source_path": str(source.resolve()), "source_sha256": source_sha256,
+                "output_path": str(output.resolve()), "output_sha256": output_sha256,
+                "show": "Show", "title": "Episode", "publication_date": "2026-12-21",
+                "duration_ms": expected_duration,
+                "chapter_artifact_sha256": chapter_artifact["artifact_sha256"],
+                "chapter_artifact_provenance": chapter_artifact["artifact_provenance"],
+                "chapter_count": len(expected_chapters),
+                "notes_sha256": __import__("hashlib").sha256(
+                    embedded_notes.encode("utf-8")
+                ).hexdigest(),
+                "cover_present": False,
+            }), encoding="utf-8")
             with (
                 patch.object(pod2m4b, "STATE", state_root),
                 patch.object(pod2m4b, "probe", return_value=valid_info),
