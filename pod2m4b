@@ -409,6 +409,53 @@ def _pod2m4b_audit_existing_output(
     return "VALID_SUCCESS"
 
 
+
+def _pod2m4b_manifest_proves_existing_success(output, episode):
+    """Fast pre-cap check for an output previously published by this validator.
+
+    The sidecar is trusted only when its schema/status, source identity, output
+    hash, show/episode identity, publication date, and chapter-artifact fields
+    all match. Full probing remains in the selected builder path.
+    """
+    output = Path(output)
+    manifest_path = _pod2m4b_identity_manifest_path(output)
+    if not output.is_file() or output.is_symlink() or not manifest_path.is_file():
+        return False
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict):
+            return False
+        source_path = Path(episode["path"]).expanduser().resolve()
+        source_sha256 = orphan_cleanup.sha256_file(source_path)
+        if (
+            manifest.get("schema_version") != 2
+            or manifest.get("status") != "VALID_SUCCESS"
+            or manifest.get("source_path") != str(source_path)
+            or manifest.get("source_sha256") != source_sha256
+            or manifest.get("output_path") != str(output.resolve())
+            or manifest.get("output_sha256") != orphan_cleanup.sha256_file(output)
+            or manifest.get("show") != str(episode.get("show") or "").strip()
+            or manifest.get("title") != str(episode.get("title") or "").strip()
+            or manifest.get("publication_date") != str(episode.get("publication_date") or "")
+            or manifest.get("duration_ms") != int(episode.get("duration_ms") or 0)
+            or not re.fullmatch(
+                r"[0-9a-f]{64}", str(manifest.get("chapter_artifact_sha256") or "")
+            )
+            or manifest.get("chapter_artifact_provenance") not in {
+                "publisher_timestamped_source",
+                "user_verified_transcript_alignment",
+                "approved_public_chapter_sidecar",
+            }
+            or not isinstance(manifest.get("chapter_count"), int)
+            or manifest.get("chapter_count", 0) < 1
+            or not re.fullmatch(r"[0-9a-f]{64}", str(manifest.get("notes_sha256") or ""))
+        ):
+            return False
+        return True
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+
+
 def _pod2m4b_backup_existing_files(paths, source_sha256):
     """Copy and hash-verify legacy artifacts before any replacement."""
     existing = [Path(path) for path in paths if Path(path).exists()]
@@ -3063,15 +3110,60 @@ def main():
                 f"| raw={episode.get('publication_date_raw', '')!r}"
             )
         eligible = [episode for episode in queue if episode not in held]
-        # The limit is a target for new outputs, not a cap on candidates.
-        # Existing outputs are detected inside _pod2m4b_build_episode; they
-        # must not consume the batch target or starve newer unconverted files.
+        # Resolve deterministic output names for the entire eligible library,
+        # then remove already-validated outputs before applying the batch cap.
+        duplicate_stems = {}
+        for episode in eligible:
+            key = (
+                episode["show"],
+                _pod2m4b_safe_stem(
+                    episode["title"] or episode["path"].stem
+                ).casefold(),
+            )
+            duplicate_stems[key] = duplicate_stems.get(key, 0) + 1
+        for episode in eligible:
+            show = episode["show"]
+            show_key = _pod2m4b_safe_stem(show).casefold()
+            episode["output_show"] = _pod2m4b_show_output_name(
+                show, sanitized_show_counts.get(show_key, 0) > 1
+            )
+            duplicate_key = (
+                show,
+                _pod2m4b_safe_stem(
+                    episode["title"] or episode["path"].stem
+                ).casefold(),
+            )
+            episode["output_stem"] = _pod2m4b_episode_output_stem(
+                episode["title"], episode["path"],
+                duplicate_stems[duplicate_key] > 1,
+                show=show,
+                publication_date=episode.get("publication_date"),
+            )
+
         priority_config_path = Path(__file__).with_name("listening_priority.json")
         priority_config = listening_priority_planner.load_priority_config(
             priority_config_path
         )
+        already_valid = []
+        needs_work = []
+        for episode in eligible:
+            output_path = (
+                args.output / episode["output_show"]
+                / (episode["output_stem"] + ".m4b")
+            )
+            if (
+                not getattr(args, "rebuild_completed", False)
+                and _pod2m4b_manifest_proves_existing_success(output_path, episode)
+            ):
+                already_valid.append(episode)
+                print(
+                    f"PREEXISTING_VALID_SUCCESS: {episode['show']} / "
+                    f"{episode['title']} | output={output_path}"
+                )
+            else:
+                needs_work.append(episode)
         ranked_queue = sorted(
-            eligible,
+            needs_work,
             key=lambda episode: _pod2m4b_listening_priority_sort_key(
                 episode, priority_config
             ),
@@ -3091,19 +3183,11 @@ def main():
         print(
             f"BATCH_SELECTION: verified_candidates={len(eligible)} "
             f"| selected_episodes={len(queue)} | deferred={deferred_candidates} "
-            f"| hard_max=10 | held_publication_date={len(held)}"
+            f"| hard_max=10 | held_publication_date={len(held)} "
+            f"| preexisting_valid_success={len(already_valid)}"
         )
         total = len(queue)
         shows = len(show_episode_counts)
-        duplicate_stems = {}
-        for episode in queue:
-            key = (
-                episode['show'],
-                _pod2m4b_safe_stem(
-                    episode['title'] or episode['path'].stem
-                ).casefold(),
-            )
-            duplicate_stems[key] = duplicate_stems.get(key, 0) + 1
         print(
             f'PROCESSING_ORDER: listening-priority/readiness-tier then '
             f'publication-date-newest-first | episodes={total} | '
@@ -3137,18 +3221,6 @@ def main():
         would_build = 0
         for index, episode in enumerate(queue, 1):
             show = episode['show']
-            duplicate_key = (
-                show,
-                _pod2m4b_safe_stem(
-                    episode['title'] or episode['path'].stem
-                ).casefold(),
-            )
-            episode['output_stem'] = _pod2m4b_episode_output_stem(
-                episode['title'], episode['path'],
-                duplicate_stems[duplicate_key] > 1,
-                show=show,
-                publication_date=episode.get('publication_date') or 'Unknown Date',
-            )
             print(
                 f'QUEUE [{index}/{total}]: '
                 f'publication={episode["publication_date"]} '
@@ -3160,12 +3232,7 @@ def main():
                 result = _pod2m4b_build_episode(
                     args, show, episode, args.output / 'Podcast-Notes',
                     include_show_html=(show_episode_counts[show] == 1),
-                    output_show=_pod2m4b_show_output_name(
-                        show,
-                        sanitized_show_counts[
-                            _pod2m4b_safe_stem(show).casefold()
-                        ] > 1,
-                    ),
+                    output_show=episode["output_show"],
                 )
                 if result == "built":
                     built += 1
