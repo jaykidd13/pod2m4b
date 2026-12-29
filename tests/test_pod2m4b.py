@@ -2110,7 +2110,7 @@ class DownloadOrderTests(unittest.TestCase):
             )
 
 
-    def test_main_limit_caps_selected_episodes_including_existing_output_skips(self):
+    def test_main_limit_caps_unverified_outputs_that_only_skip_during_build(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source_root = root / "source"
@@ -2138,8 +2138,8 @@ class DownloadOrderTests(unittest.TestCase):
             processed = []
             def fake_build(_args, show, episode, *_pos, **_kwargs):
                 processed.append(episode["path"].name)
-                # Existing outputs still count toward the selected test batch:
-                # no invocation may inspect or process more than the batch cap.
+                # These are not manifest-proven successes. The queue must
+                # conservatively keep unverified legacy outputs inside the cap.
                 if episode["path"].name in {
                     f"episode-{index}.mp3" for index in range(2, 8)
                 }:
@@ -2168,6 +2168,68 @@ class DownloadOrderTests(unittest.TestCase):
             )
             self.assertIn("built=0 would_build=0 skipped=2", output_log.getvalue())
             self.assertIn("deferred_by_build_target=6", output_log.getvalue())
+
+    def test_manifest_proven_successes_do_not_consume_new_build_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_root = root / "source"
+            output_root = root / "output"
+            state_root = root / "state"
+            state_root.mkdir()
+            dates = {}
+            for index in range(8):
+                folder = source_root / f"Show {index}"
+                folder.mkdir(parents=True)
+                path = folder / f"episode-{index}.mp3"
+                path.write_bytes(b"fixture")
+                dates[path.name] = (
+                    dt.date(2026, 12, 20) + dt.timedelta(days=index)
+                ).isoformat()
+
+            def fake_probe(path):
+                return {
+                    "format": {"duration": "10.0",
+                               "tags": {"date": dates[Path(path).name]}},
+                    "streams": [{"codec_type": "audio", "tags": {}}],
+                    "chapters": [],
+                }
+
+            valid_names = {f"episode-{index}.mp3" for index in range(6)}
+            processed = []
+            def fake_build(_args, show, episode, *_pos, **_kwargs):
+                processed.append(episode["path"].name)
+                return "dry-run"
+
+            output_log = io.StringIO()
+            args = [
+                "pod2m4b", "--dry-run", "--limit", "2",
+                "--source", str(source_root), "--output", str(output_root),
+            ]
+            with (
+                patch.object(pod2m4b, "probe", side_effect=fake_probe),
+                patch.object(
+                    pod2m4b, "_pod2m4b_manifest_proves_existing_success",
+                    side_effect=lambda _output, episode:
+                        episode["path"].name in valid_names,
+                ),
+                patch.object(pod2m4b, "_pod2m4b_build_episode",
+                             side_effect=fake_build),
+                patch.object(pod2m4b, "STATE", state_root),
+                patch.object(sys, "argv", args),
+                redirect_stdout(output_log),
+            ):
+                result = pod2m4b.main()
+
+            self.assertEqual(result, 0)
+            self.assertEqual(processed, ["episode-7.mp3", "episode-6.mp3"])
+            self.assertIn(
+                "BATCH_SELECTION: verified_candidates=8 | selected_episodes=2",
+                output_log.getvalue(),
+            )
+            self.assertIn("preexisting_valid_success=6", output_log.getvalue())
+            self.assertIn("deferred=0", output_log.getvalue())
+            self.assertIn("BATCH_PREVIEW_COMPLETE: selected=2 | max=10",
+                          output_log.getvalue())
 
     def test_probe_failure_is_reported_and_returns_nonzero(self):
         with tempfile.TemporaryDirectory() as directory:
