@@ -30,7 +30,7 @@ finish() {
   cat "$SUMMARY"
   CLIPBOARD_STATUS=UNAVAILABLE
   if command -v termux-clipboard-set >/dev/null 2>&1; then
-    termux-clipboard-set < "$SUMMARY"
+    termux-clipboard-set < "$LOG"
     [ "$?" -eq 0 ] && CLIPBOARD_STATUS=COPIED || CLIPBOARD_STATUS=FAILED
   fi
   echo "COMMAND_EXIT_CODE=$RC"
