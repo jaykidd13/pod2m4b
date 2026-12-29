@@ -1,5 +1,6 @@
 """Tests for cached, resumable public chapter discovery."""
 import json
+from datetime import datetime, timezone
 import tempfile
 import unittest
 from pathlib import Path
@@ -488,6 +489,77 @@ class BatchDiscoveryTests(unittest.TestCase):
             discovery.episode_key(episode, public_description=changed),
         )
 
+
+
+class DiscoveryCacheExpiryTests(unittest.TestCase):
+    def test_positive_results_receive_thirty_day_ttl(self):
+        result = {"status": "CHAPTERS_FOUND"}
+        self.assertEqual(
+            discovery.cache_ttl_seconds(result),
+            discovery.POSITIVE_CACHE_TTL_SECONDS,
+        )
+
+    def test_negative_results_receive_seven_day_ttl_and_are_reused(self):
+        result = {
+            "status": "NO_PUBLIC_CHAPTERS_FOUND",
+            "errors": [],
+            "rejected_sources": [{"reason": "transcript duration mismatch"}],
+        }
+        self.assertEqual(
+            discovery.cache_ttl_seconds(result),
+            discovery.NEGATIVE_CACHE_TTL_SECONDS,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "discovery.jsonl"
+            discovery.append_cache(
+                path, "episode-key", result,
+                discovery.cache_ttl_seconds(result),
+            )
+            record = json.loads(path.read_text(encoding="utf-8"))
+            cached_at = datetime.fromisoformat(record["cached_at"])
+            expires_at = datetime.fromisoformat(record["expires_at"])
+            self.assertEqual(
+                round((expires_at - cached_at).total_seconds()),
+                discovery.NEGATIVE_CACHE_TTL_SECONDS,
+            )
+            loaded = discovery.load_cache(path)
+        self.assertEqual(
+            loaded["episode-key"]["status"], "NO_PUBLIC_CHAPTERS_FOUND"
+        )
+
+    def test_expired_negative_result_is_ignored(self):
+        result = {"status": "NO_PUBLIC_CHAPTERS_FOUND", "errors": []}
+        record = {
+            "cache_version": 1,
+            "key": "episode-key",
+            "cached_at": "2020-01-01T00:00:00+00:00",
+            "expires_at": "2020-01-08T00:00:00+00:00",
+            "result": result,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "discovery.jsonl"
+            path.write_text(json.dumps(record) + "\\n", encoding="utf-8")
+            self.assertEqual(discovery.load_cache(path), {})
+
+    def test_expired_latest_record_invalidates_older_cached_result(self):
+        positive = {"status": "CHAPTERS_FOUND"}
+        expired_negative = {"status": "NO_PUBLIC_CHAPTERS_FOUND", "errors": []}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "discovery.jsonl"
+            discovery.append_cache(path, "episode-key", positive)
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps({
+                    "cache_version": 1,
+                    "key": "episode-key",
+                    "cached_at": "2020-01-01T00:00:00+00:00",
+                    "expires_at": "2020-01-08T00:00:00+00:00",
+                    "result": expired_negative,
+                }) + "\\n")
+            self.assertEqual(discovery.load_cache(path), {})
+
+    def test_transient_discovery_errors_are_not_cached(self):
+        result = {"status": "NEEDS_REVIEW", "errors": ["network timeout"]}
+        self.assertIsNone(discovery.cache_ttl_seconds(result))
 
 
 if __name__ == "__main__":
