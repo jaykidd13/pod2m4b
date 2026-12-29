@@ -37,6 +37,25 @@ def _progress_seconds(fields: dict[str, str]) -> float | None:
         return None
 
 
+def _completion_summary(
+    episode_label: str,
+    elapsed_seconds: float,
+    audio_seconds: float,
+    *,
+    success: bool,
+    return_code: int = 0,
+) -> str:
+    elapsed = max(0.0, float(elapsed_seconds))
+    audio = max(0.0, float(audio_seconds))
+    speed = audio / elapsed if elapsed > 0 and audio > 0 else 0.0
+    state = "FFMPEG_COMPLETE" if success else "FFMPEG_FAILED"
+    suffix = "" if success else f" | return_code={int(return_code)}"
+    return (
+        f"{state}: {episode_label} | elapsed={elapsed:.1f}s "
+        f"| audio_duration={audio:.1f}s | speed={speed:.2f}x{suffix}"
+    )
+
+
 def run_with_progress(
     cmd,
     *,
@@ -145,6 +164,15 @@ def run_with_progress(
             process.stdout.close()
         return_code = process.wait()
 
+    elapsed_seconds = max(0.0, time.monotonic() - started)
+    audio_seconds = max(0.0, last_seconds)
+    print(
+        _completion_summary(
+            episode_label, elapsed_seconds, audio_seconds,
+            success=(return_code == 0), return_code=return_code,
+        ),
+        flush=True,
+    )
     if return_code:
         detail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
         raise subprocess.CalledProcessError(return_code, command, stderr=detail)
