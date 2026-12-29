@@ -549,6 +549,20 @@ def _pod2m4b_restore_existing_files(backups, published_paths):
             temporary.unlink(missing_ok=True)
 
 
+def _pod2m4b_ledger_consumed_skip(ledger_record, output_exists):
+    """A consumed ledger entry may skip only a missing output.
+
+    If an M4B still exists, it must pass the source-bound output audit before
+    it can be treated as complete; a consumed marker cannot bless a legacy or
+    corrupted file.
+    """
+    return bool(
+        isinstance(ledger_record, dict)
+        and ledger_record.get("status") == "consumed"
+        and not output_exists
+    )
+
+
 def _pod2m4b_record_completion(args, show, episode, output, source_sha256, chapters):
     """Persist completion only after the output has passed full validation."""
     if getattr(args, "dry_run", False):
@@ -1995,7 +2009,7 @@ def _pod2m4b_build_episode(
         source_identity_sha256, show, episode["title"], str(source_identity_path)
     )
     if ledger_record and not getattr(args, "rebuild_completed", False):
-        if ledger_record.get("status") == "consumed":
+        if _pod2m4b_ledger_consumed_skip(ledger_record, output.exists()):
             print(f"SKIP_LEDGER_CONSUMED: {show} / {episode['title']}")
             return "skipped"
         if not output.exists():
