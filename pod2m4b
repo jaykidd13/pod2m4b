@@ -872,8 +872,6 @@ def _pod2m4b_single(args):
     output = args.output / output_name
 
     try:
-        if output.exists():
-            raise RuntimeError(f"refusing to overwrite existing output: {output}")
         info = probe(source)
         audio = [x for x in info.get("streams", []) if x.get("codec_type") == "audio"]
         if not audio:
@@ -921,6 +919,13 @@ def _pod2m4b_single(args):
             )
             return 2
         source_identity_sha256 = orphan_cleanup.sha256_file(source)
+        single_show = str(getattr(args, "single_show", None) or source.parent.name).strip()
+        publication_date = publication_dates.parse_full_date(
+            tags.get("date") or tags.get("year") or tags.get("originaldate")
+        )
+        if not publication_date:
+            print(f"PUBLICATION_DATE_REJECTED: {title} | no verified full publication date")
+            return 2
         try:
             chapter_artifact = _pod2m4b_validate_chapter_artifact(
                 chapters, publisher_timestamp_count, duration,
@@ -937,10 +942,32 @@ def _pod2m4b_single(args):
             print(f"CHAPTER_ARTIFACT_REJECTED: {title} | {exc}")
             return 2
 
+        identity_path = _pod2m4b_identity_manifest_path(output)
+        expected_cover = bool(any(
+            stream.get("disposition", {}).get("attached_pic")
+            for stream in info.get("streams", [])
+        ))
+        if output.exists():
+            audit_status = _pod2m4b_audit_existing_output(
+                output, chapters, duration,
+                source_path=source, source_sha256=source_identity_sha256,
+                show=single_show, title=title, publication_date=publication_date,
+                chapter_artifact=chapter_artifact, expected_notes=note_text,
+                expected_cover=expected_cover,
+            )
+            if audit_status == "VALID_SUCCESS":
+                print(f"SKIP_VALID_SUCCESS: {output}")
+                return 0
+            print(
+                f"LEGACY_OUTPUT_REPAIR_REQUIRED: {output} | "
+                f"classification={audit_status} | replacement=AUTHORIZED_AFTER_VALIDATION"
+            )
+
         _pod2m4b_cleanup_stale_partials(args.output, output.stem)
 
         work = Path(tempfile.mkdtemp(prefix="pod2m4b.single.", dir=str(STATE)))
         (work / "chapters.ffmeta").write_text(meta, encoding="utf-8")
+        cover = _pod2m4b_extract_attached_cover(source, info, work) if expected_cover else None
         fd, name = tempfile.mkstemp(prefix="." + output.stem + ".", suffix=".partial.m4b", dir=str(args.output))
         os.close(fd)
         tmpout = Path(name)
@@ -958,16 +985,26 @@ def _pod2m4b_single(args):
         cmd = [
             "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
             "-i", source, "-f", "ffmetadata", "-i", work / "chapters.ffmeta",
-            "-map", "0:a:0", "-vn", "-sn", "-dn",
-            "-map_metadata", "1", "-map_chapters", "1",
-            "-metadata", f"title={title}", "-metadata", "album=Cinephobe",
+        ]
+        if cover is not None:
+            cmd += ["-i", cover]
+        cmd += ["-map", "0:a:0"]
+        if cover is not None:
+            cmd += ["-map", "2:v:0"]
+        cmd += [
+            "-sn", "-dn", "-map_metadata", "1", "-map_chapters", "1",
+            "-metadata", f"title={title}", "-metadata", f"album={single_show}",
+            "-metadata", f"date={publication_date}",
+            "-metadata", f"creation_time={publication_date}T00:00:00Z",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
             *([] if not note_text.strip() else [
                 "-metadata", f"description={note_text}",
                 "-metadata", f"comment={note_text}",
             ]),
-            "-movflags", "+faststart", "-f", "ipod", tmpout
         ]
+        if cover is not None:
+            cmd += ["-c:v", "copy", "-disposition:v:0", "attached_pic"]
+        cmd += ["-movflags", "+faststart", "-f", "ipod", tmpout]
         run(cmd)
 
         check = probe(tmpout)
@@ -1000,10 +1037,55 @@ def _pod2m4b_single(args):
         if decode.returncode:
             raise RuntimeError("full audio decode failed: " + decode.stderr[-2000:])
 
-        if output.exists():
-            raise RuntimeError(f"refusing to overwrite output created during conversion: {output}")
-        os.rename(tmpout, output)
-        tmpout = None
+        check_tags = tagmap(check)
+        if (
+            str(check_tags.get("title") or "").strip() != title
+            or str(check_tags.get("album") or "").strip() != single_show
+            or publication_dates.parse_full_date(check_tags.get("date")) != publication_date
+        ):
+            raise RuntimeError("metadata validation failed: title, show, or publication date mismatch")
+        actual_cover = any(
+            stream.get("disposition", {}).get("attached_pic")
+            for stream in check.get("streams", [])
+        )
+        if bool(actual_cover) != bool(cover is not None):
+            raise RuntimeError("cover-art validation failed")
+        if orphan_cleanup.sha256_file(source) != source_identity_sha256:
+            raise RuntimeError("source changed during conversion; refusing identity record")
+        identity_tmp = identity_path.with_suffix(identity_path.suffix + ".partial")
+        manifest_payload = {
+            "schema_version": 2, "status": "VALID_SUCCESS",
+            "source_path": str(source.expanduser().resolve()),
+            "source_sha256": source_identity_sha256,
+            "output_path": str(output.resolve()),
+            "output_sha256": orphan_cleanup.sha256_file(tmpout),
+            "show": single_show, "title": title,
+            "publication_date": publication_date, "duration_ms": int(duration),
+            "chapter_artifact_sha256": chapter_artifact["artifact_sha256"],
+            "chapter_artifact_provenance": chapter_artifact["artifact_provenance"],
+            "chapter_count": len(chapters),
+            "notes_sha256": hashlib.sha256(note_text.encode("utf-8")).hexdigest(),
+            "cover_present": bool(cover is not None),
+        }
+        identity_tmp.write_text(
+            json.dumps(manifest_payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        backups = _pod2m4b_backup_existing_files(
+            [output, identity_path], source_identity_sha256
+        )
+        published = []
+        try:
+            os.replace(tmpout, output)
+            published.append(output)
+            tmpout = None
+            os.replace(identity_tmp, identity_path)
+            published.append(identity_path)
+        except Exception:
+            _pod2m4b_restore_existing_files(backups, published)
+            raise
+        finally:
+            identity_tmp.unlink(missing_ok=True)
         print(f"SUCCESS: {output}")
         print(f"VALIDATED: one audio stream, {n_chapters} chapters, full decode passed")
         return 0
@@ -2671,6 +2753,7 @@ def main():
     ap.add_argument('--single-source',type=Path,help='build one standalone M4B from one source file')
     ap.add_argument('--single-title',help='title and default full-recording chapter title')
     ap.add_argument('--single-output-name',help='output filename for standalone mode')
+    ap.add_argument('--single-show',help='actual podcast/show name for standalone album metadata')
     args=ap.parse_args()
     if args.limit < 1 or args.limit > 10:
         ap.error('--limit must be between 1 and 10; one batch may not exceed 10 episodes')
