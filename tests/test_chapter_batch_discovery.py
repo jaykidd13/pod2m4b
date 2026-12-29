@@ -145,7 +145,7 @@ class BatchDiscoveryTests(unittest.TestCase):
              patch.object(discovery.youtube_episode_search, "discover",
                           side_effect=lambda *_args: order.append("automatic_youtube")), \
              patch.object(discovery.podcast_transcript_sources, "discover",
-                          side_effect=lambda *_args: (order.append("public_transcript"), transcript)):
+                          side_effect=lambda *_args: (order.append("public_transcript"), transcript)[1]):
             result = discovery.discover_one(
                 row("Episode"), "https://example.test/feed.xml",
                 {"Sample": {"Episode": {"url": "https://youtube.test/watch?v=abc"}}},
