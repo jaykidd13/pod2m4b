@@ -20,6 +20,7 @@ from pathlib import Path
 import rss_chapter_preview
 import youtube_chapter_discovery
 import official_episode_page_discovery
+import podcast_transcript_sources
 import youtube_episode_search
 
 
@@ -148,7 +149,9 @@ def load_cache(path: Path | None) -> dict[str, dict]:
         if not isinstance(row, dict) or row.get("cache_version") != 1:
             raise ValueError(f"cache JSONL line {line_number} has an unsupported record")
         key, result = row.get("key"), row.get("result")
-        if isinstance(key, str) and isinstance(result, dict) and result.get("status") == "CHAPTERS_FOUND":
+        if isinstance(key, str) and isinstance(result, dict) and result.get("status") in {
+            "CHAPTERS_FOUND", "TRANSCRIPT_FOUND_REVIEW_REQUIRED"
+        }:
             cache[key] = result
     return cache
 
@@ -374,6 +377,19 @@ def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
         except Exception as exc:
             errors.append({"source": "automatic_youtube_search", "error": str(exc)})
 
+    # Public transcript indexes are the final cloud-research step after
+    # publisher timestamps, official pages, and public video descriptions.
+    # Reuse the existing transcript parser; a transcript is review evidence,
+    # never a chapter artifact or conversion authorization.
+    attempted.append("public_transcript_index_podcasttranscript_ai")
+    try:
+        found = podcast_transcript_sources.discover(row, timeout)
+        if found:
+            return found
+    except Exception as exc:
+        errors.append({"source": "public_transcript_index_podcasttranscript_ai",
+                       "error": str(exc)})
+
     # A missing feed/map is not evidence that public notes do not exist.
     # Reserve NO_PUBLIC_CHAPTERS_FOUND for episodes where at least one
     # configured source was actually queried and all queried sources completed.
@@ -389,6 +405,7 @@ def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
                 ("public_mirrored_description", description_item is not None),
                 ("mapped_youtube_description", youtube_item is not None),
                 ("automatic_youtube_search", automatic_youtube_available),
+                ("public_transcript_index_podcasttranscript_ai", True),
             ) if not configured
         ],
         "errors": errors,
@@ -442,7 +459,9 @@ def build_report(coverage_path: Path, feeds: dict[str, str], youtube_map: dict,
                 public_descriptions,
             )
             result["cache_status"] = "MISS"
-            if save_cache and result.get("status") == "CHAPTERS_FOUND":
+            if save_cache and result.get("status") in {
+                "CHAPTERS_FOUND", "TRANSCRIPT_FOUND_REVIEW_REQUIRED"
+            }:
                 append_cache(cache_path, key, result)
         result["cache_key"] = key
         results.append(result)
