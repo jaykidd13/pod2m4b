@@ -167,12 +167,16 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(before, state())
 
 
-    def test_no_configured_sources_is_not_reported_as_no_public_chapters(self):
+    def test_public_transcript_index_is_attempted_without_publisher_sources(self):
         row = {"show": "Sample", "episode_title": "Unknown", "duration_seconds": 600}
-        with patch("chapter_batch_discovery.shutil.which", return_value=None):
+        with patch("chapter_batch_discovery.shutil.which", return_value=None), \
+             patch.object(runner.discovery.podcast_transcript_sources, "discover",
+                          return_value=None):
             result = runner.discovery.discover_one(row, "", {}, "yt-dlp", 5, 90.0, {})
-        self.assertEqual(result["status"], "NEEDS_REVIEW")
-        self.assertEqual(result["attempted_sources"], [])
+        self.assertEqual(result["status"], "NO_PUBLIC_CHAPTERS_FOUND")
+        self.assertEqual(
+            result["attempted_sources"], ["public_transcript_index_podcasttranscript_ai"]
+        )
         self.assertIn("rss_show_notes", result["unconfigured_sources"])
 
     def test_no_chapters_is_reported_only_after_configured_sources_were_checked(self):
@@ -181,6 +185,8 @@ class RunnerTests(unittest.TestCase):
             patch.object(runner.discovery, "discover_rss", return_value=None),
             patch.object(runner.discovery.official_episode_page_discovery, "discover",
                          return_value=None),
+            patch.object(runner.discovery.podcast_transcript_sources, "discover",
+                         return_value=None),
             patch("chapter_batch_discovery.shutil.which", return_value=None),
         ):
             result = runner.discovery.discover_one(
@@ -188,7 +194,10 @@ class RunnerTests(unittest.TestCase):
             )
         self.assertEqual(result["status"], "NO_PUBLIC_CHAPTERS_FOUND")
         self.assertEqual(
-            result["attempted_sources"], ["rss_show_notes", "official_episode_page"]
+            result["attempted_sources"], [
+                "rss_show_notes", "official_episode_page",
+                "public_transcript_index_podcasttranscript_ai",
+            ]
         )
 
     def test_official_page_fetch_reuses_the_runner_feed_cache(self):
