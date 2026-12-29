@@ -1692,12 +1692,17 @@ def _pod2m4b_fetch_rss_chapter_text(feed_url, item_title, duration_seconds,
         payload, item_title, duration_seconds
     )
     if psc_result:
-        return "\\n".join(
-            f"{int(chapter['start_seconds'] // 3600):02d}:"
-            f"{int(chapter['start_seconds'] % 3600 // 60):02d}:"
-            f"{int(chapter['start_seconds'] % 60):02d} {chapter['title']}"
-            for chapter in psc_result["chapters"]
-        )
+        lines = []
+        for chapter in psc_result["chapters"]:
+            start_ms = round(float(chapter["start_seconds"]) * 1000)
+            whole_seconds, milliseconds = divmod(start_ms, 1000)
+            hours, remainder = divmod(whole_seconds, 3600)
+            minutes, seconds = divmod(remainder, 60)
+            stamp = f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+            if milliseconds:
+                stamp += "." + f"{milliseconds:03d}".rstrip("0")
+            lines.append(f"{stamp} {chapter['title']}")
+        return "\n".join(lines)
 
     root = ET.fromstring(payload)
     matches = []
