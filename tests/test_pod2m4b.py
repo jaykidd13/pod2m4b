@@ -660,7 +660,7 @@ class SingleModeExecutionTests(unittest.TestCase):
         self.info = {
             "format": {"duration": "10.0", "tags": {
                 "title": "Episode", "date": "2026-12-21",
-                "description": "00:00 Opening\\n00:01 Main topic",
+                "description": "00:00 Opening\n00:01 Main topic",
             }},
             "streams": [{"codec_type": "audio", "tags": {}}],
             "chapters": [],
@@ -668,8 +668,8 @@ class SingleModeExecutionTests(unittest.TestCase):
         self.valid_output_info = {
             "format": {"duration": "10.0", "tags": {
                 "date": "2026-12-21",
-                "description": "[DESCRIPTION]\\n00:00 Opening\\n00:01 Main topic",
-                "comment": "[DESCRIPTION]\\n00:00 Opening\\n00:01 Main topic",
+                "description": "[DESCRIPTION]\n00:00 Opening\n00:01 Main topic",
+                "comment": "[DESCRIPTION]\n00:00 Opening\n00:01 Main topic",
             }},
             "streams": [{"codec_type": "audio", "tags": {}}],
             "chapters": [
@@ -1040,7 +1040,7 @@ class MultiShowPipelineTests(unittest.TestCase):
                     "tags": {
                         "title": Path(path).stem,
                         "date": "2026-12-21",
-                        "lyrics-eng": "00:00 Opening\\n00:01 Main topic",
+                        "lyrics-eng": "00:00 Opening\n00:01 Main topic",
                     },
                 }
                 return info
@@ -1815,7 +1815,9 @@ class DownloadOrderTests(unittest.TestCase):
                 result = pod2m4b.main()
 
             self.assertEqual(result, 0)
-            self.assertIn("PUBLICATION_DATE_ORDER: newest-first | verified=3 | candidates=3 | build_target=6", output_log.getvalue())
+            self.assertIn("QUEUE_PRIORITY: four listening/readiness tiers", output_log.getvalue())
+            self.assertIn("BATCH_SELECTION: verified_candidates=3 | selected_episodes=3", output_log.getvalue())
+            self.assertIn("BATCH_PREVIEW_COMPLETE: selected=3 | max=10", output_log.getvalue())
             self.assertIn("SCANNING_SHOW [", output_log.getvalue())
             self.assertIn("PROBING [1/1]: new-download-old-publication.mp3", output_log.getvalue())
             self.assertEqual(
@@ -1828,7 +1830,7 @@ class DownloadOrderTests(unittest.TestCase):
             )
 
 
-    def test_main_limit_counts_new_outputs_not_existing_output_skips(self):
+    def test_main_limit_caps_selected_episodes_including_existing_output_skips(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source_root = root / "source"
@@ -1856,8 +1858,8 @@ class DownloadOrderTests(unittest.TestCase):
             processed = []
             def fake_build(_args, show, episode, *_pos, **_kwargs):
                 processed.append(episode["path"].name)
-                # Six newest episodes already exist. They must not consume
-                # the target; the next two are eligible for creation.
+                # Existing outputs still count toward the selected test batch:
+                # no invocation may inspect or process more than the batch cap.
                 if episode["path"].name in {
                     f"episode-{index}.mp3" for index in range(2, 8)
                 }:
@@ -1882,10 +1884,10 @@ class DownloadOrderTests(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertEqual(
                 processed,
-                [f"episode-{index}.mp3" for index in range(7, -1, -1)],
+                ["episode-7.mp3", "episode-6.mp3"],
             )
-            self.assertIn("built=0 would_build=2 skipped=6", output_log.getvalue())
-            self.assertIn("deferred_by_build_target=0", output_log.getvalue())
+            self.assertIn("built=0 would_build=0 skipped=2", output_log.getvalue())
+            self.assertIn("deferred_by_build_target=6", output_log.getvalue())
 
     def test_probe_failure_is_reported_and_returns_nonzero(self):
         with tempfile.TemporaryDirectory() as directory:
