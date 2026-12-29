@@ -114,8 +114,14 @@ def load_approved_review(
         title = " ".join(str(item.get("title") or "").split())
         if isinstance(start, bool) or not isinstance(start, int):
             raise ValueError(f"review chapter {index} has non-integer start_ms")
-        if not title or start < 0 or start <= previous or start >= duration_ms:
+        if not title or not title.endswith("*"):
+            raise ValueError(
+                f"review chapter {index} must retain the generated-title asterisk"
+            )
+        if start < 0 or start <= previous or start >= duration_ms:
             raise ValueError(f"review chapter {index} has invalid title or boundary")
+        if index > 1 and start - previous < 120_000:
+            raise ValueError(f"review chapter {index} is less than two minutes after the prior boundary")
         if index == 1 and start != 0:
             raise ValueError("reviewed chapters must begin at 00:00")
         normalized.append({"start_ms": start, "title": title})
