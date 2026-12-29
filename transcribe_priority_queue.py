@@ -31,40 +31,56 @@ def load_inputs(discovery_path: Path, coverage_path: Path) -> list[dict]:
     if not isinstance(results, list) or not isinstance(rows, list):
         raise ValueError("discovery and coverage reports must each contain an episodes array")
     selected = [item for item in results if item.get("status") in UNRESOLVED]
+
+    # chapter_batch_discovery.build_report intentionally emits only show/title/status
+    # for unresolved results. Duration and local source identity remain in the
+    # original coverage rows. Pair repeated exact show/title entries by their
+    # preserved report order; require a one-to-one count so same-title episodes
+    # (for example two different-length Mixue files) cannot collapse together.
+    coverage_by_identity: dict[tuple[str, str], list[dict]] = {}
+    for row in rows:
+        key = (
+            identity(row.get("show")),
+            identity(row.get("episode_title") or row.get("title")),
+        )
+        if not all(key):
+            continue
+        if row.get("status") not in (None, "NEEDS_PUBLIC_DISCOVERY"):
+            continue
+        duration = row.get("duration_seconds")
+        source = str(row.get("source") or "").strip()
+        if (isinstance(duration, bool) or not isinstance(duration, (int, float))
+                or not math.isfinite(float(duration)) or duration <= 0 or not source):
+            continue
+        coverage_by_identity.setdefault(key, []).append(row)
+
+    selected_counts: dict[tuple[str, str], int] = {}
+    for item in selected:
+        key = (identity(item.get("show")), identity(item.get("episode_title")))
+        if not all(key):
+            raise ValueError("unresolved discovery row is missing show or episode title")
+        selected_counts[key] = selected_counts.get(key, 0) + 1
+
+    for key, count in selected_counts.items():
+        available = coverage_by_identity.get(key, [])
+        if len(available) != count:
+            raise ValueError(
+                "coverage identity count mismatch for "
+                f"{key[0]} / {key[1]}: discovery={count}, coverage={len(available)}; "
+                "refusing ambiguous duplicate-title mapping"
+            )
+
     queue = []
-    used = set()
     for item in selected:
         show = identity(item.get("show"))
         title = identity(item.get("episode_title"))
-        duration = item.get("duration_seconds")
-        if (not show or not title or isinstance(duration, bool)
-                or not isinstance(duration, (int, float))
-                or not math.isfinite(float(duration)) or duration <= 0):
-            raise ValueError("unresolved discovery row has incomplete episode identity/duration")
-        matches = [
-            row for row in rows
-            if identity(row.get("show")) == show
-            and identity(row.get("episode_title") or row.get("title")) == title
-            and isinstance(row.get("duration_seconds"), (int, float))
-            and abs(float(row["duration_seconds"]) - float(duration)) <= 0.01
-        ]
-        if len(matches) != 1:
-            raise ValueError(
-                f"expected one exact coverage match for {item.get('show')} / "
-                f"{item.get('episode_title')}; found {len(matches)}"
-            )
-        row = matches[0]
-        source = str(row.get("source") or "").strip()
-        if not source:
-            raise ValueError(f"coverage row has no local source path: {item.get('episode_title')}")
-        key = (show, title, round(float(duration) * 1000), source)
-        if key in used:
-            raise ValueError(f"duplicate unresolved queue identity: {item.get('episode_title')}")
-        used.add(key)
+        row = coverage_by_identity[(show, title)].pop(0)
+        duration = float(row["duration_seconds"])
+        source = str(row["source"]).strip()
         queue.append({
             "show": str(item["show"]),
             "episode_title": str(item["episode_title"]),
-            "duration_seconds": float(duration),
+            "duration_seconds": duration,
             "discovery_status": item["status"],
             "source": source,
         })
