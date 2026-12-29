@@ -92,7 +92,7 @@ class ChapterArtifactValidationTests(unittest.TestCase):
         self.assertEqual(artifact["status"], "VALIDATED")
         self.assertEqual(
             artifact["artifact_provenance"],
-            "user_verified_transcript_alignment",
+            "user_verified_transcript_chapter_index",
         )
 
     def test_unverified_public_transcript_override_is_not_applied(self):
