@@ -53,6 +53,7 @@ def run_with_progress(
     command = command[:-1] + ["-progress", "pipe:1", "-nostats", command[-1]]
     log_path = Path(log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    print(f"FFMPEG_STDERR_LOG={log_path}", flush=True)
     duration_seconds = max(0.001, duration_ms / 1000)
     started = time.monotonic()
     last_advance = started
@@ -130,6 +131,15 @@ def run_with_progress(
                         flush=True,
                     )
                     warned_stall = True
+        except BaseException:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            raise
         finally:
             selector.close()
             process.stdout.close()
