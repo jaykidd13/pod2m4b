@@ -285,6 +285,9 @@ def run_pipeline(coverage_path: Path, candidates_path: Path | None,
         if episode.get("status") == "CHAPTERS_FOUND":
             episode["final_state"] = "CHAPTERS_FOUND"
             continue
+        if episode.get("status") == "TRANSCRIPT_FOUND_REVIEW_REQUIRED":
+            episode["final_state"] = "TRANSCRIPT_FOUND_REVIEW_REQUIRED"
+            continue
         attempted = set(episode.get("attempted_sources", []))
         unconfigured = set(episode.get("unconfigured_sources", []))
         complete = (

@@ -148,9 +148,24 @@ def build_registry(candidates, rss_preview=None, rss_review=None, episodes=None)
             priority = "MEDIUM"
         else:
             priority = "MISSING"
+        show_results = results_by_show.get(key, [])
+        transcript_results = [
+            item for item in show_results
+            if item.get("status") == "TRANSCRIPT_FOUND_REVIEW_REQUIRED"
+        ]
         registry.append({
             "show": show,
             "candidate_feed_count": len(feeds),
+            "transcript_found_episode_count": len(transcript_results),
+            "timecoded_transcript_episode_count": sum(
+                int(item.get("timecoded_segment_count") or 0) > 0
+                for item in transcript_results
+            ),
+            "transcript_sources": sorted({
+                str((item.get("source") or {}).get("type") or "")
+                for item in transcript_results
+                if (item.get("source") or {}).get("type")
+            }),
             "timestamp_source_priority": priority,
             "feeds": feeds,
             "episode_result_count": len(results_by_show.get(key, [])),

@@ -295,6 +295,44 @@ Description text""",
         self.assertEqual(description, notes)
 
 
+class TimestampSuffixTests(unittest.TestCase):
+    def test_timestamped_summary_is_ignored_in_favor_of_clean_chapter_list(self):
+        notes = """Stefon Diggs is a Commander (02:32)! Updates (10:25), strategy (19:41), and Bill Simmons joins (01:03:11).
+Intro (00:00)
+Stefon Diggs (02:32)
+SF substation (10:25)
+XX rules to win your league (19:41)
+Bill Simmons throws grenades (01:03:11)
+Another Millennial Banger (01:35:54)
+"""
+        self.assertEqual(
+            pod2m4b.timestamp_items(notes, 6210),
+            [
+                (0, "Intro"),
+                (152000, "Stefon Diggs"),
+                (625000, "SF substation"),
+                (1181000, "XX rules to win your league"),
+                (3791000, "Bill Simmons throws grenades"),
+                (5754000, "Another Millennial Banger"),
+            ],
+        )
+
+    def test_trailing_parenthesized_publisher_timestamps_are_recognized(self):
+        notes = """Intro (00:00)
+Stefon Diggs (02:32)
+SF substation (10:25)
+Bill Simmons throws grenades (01:03:11)
+"""
+        self.assertEqual(
+            pod2m4b.timestamp_items(notes, 6210),
+            [
+                (0, "Intro"),
+                (152000, "Stefon Diggs"),
+                (625000, "SF substation"),
+                (3791000, "Bill Simmons throws grenades"),
+            ],
+        )
+
 class RssStructuredChapterTests(unittest.TestCase):
     def test_inline_podlove_chapters_use_the_shared_strict_parser(self):
         payload = b"""<rss xmlns:psc="http://podlove.org/simple-chapters">
@@ -329,6 +367,38 @@ class RssStructuredChapterTests(unittest.TestCase):
             pod2m4b.timestamp_items(notes, 600),
             [(0, "Publisher intro"), (90250, "Publisher topic"),
              (300000, "Final segment")],
+        )
+
+    def test_public_transcript_mirrored_publisher_notes_fill_missing_rss_notes(self):
+        xml = b"""<rss><channel><title>Sample Show</title>
+          <item><title>Exact episode</title>
+            <enclosure url="https://cdn.example.test/exact.mp3" type="audio/mpeg"/>
+          </item>
+        </channel></rss>"""
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_args): return False
+            def read(self, _limit): return xml
+
+        description = "(00:00) Intro\n(01:30) Main topic"
+        with patch.object(pod2m4b.urllib.request, "urlopen", return_value=Response()), \
+             patch("podcast_transcript_sources.search_candidate", return_value={
+                 "description": description,
+                 "source_url": "https://podcasttranscript.ai/library/exact-episode",
+             }) as search:
+            notes = pod2m4b._pod2m4b_fetch_rss_chapter_text(
+                "https://example.test/feed.xml", "Exact episode", 600,
+                show_name="Sample Show",
+            )
+        self.assertTrue(notes.endswith(description))
+        self.assertIn("https://podcasttranscript.ai/library/exact-episode", notes)
+        self.assertEqual(
+            pod2m4b.timestamp_items(notes, 600),
+            [(0, "Intro"), (90000, "Main topic")],
+        )
+        self.assertEqual(
+            search.call_args.kwargs["rss_enclosure_url"],
+            "https://cdn.example.test/exact.mp3",
         )
 
     def test_inline_podlove_duplicate_exact_titles_fail_closed(self):
@@ -921,6 +991,39 @@ class RecoveryOverrideTests(unittest.TestCase):
 
 
 class EpisodeFirstChapterTests(unittest.TestCase):
+    def test_mirrored_publisher_notes_preserve_source_provenance(self):
+        notes = (
+            "[PUBLIC TRANSCRIPT INDEX MIRRORED PUBLISHER NOTES]\n"
+            "Source: https://podcasttranscript.ai/library/exact-episode\n"
+            "Intro (00:00)\n"
+            "Main topic (00:30)"
+        )
+        episode = {
+            "show": "Sample Show",
+            "title": "Episode A",
+            "duration_ms": 120000,
+            "notes": notes,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            _meta, chapters, _total, parsed_notes, count = (
+                pod2m4b._pod2m4b_episode_meta(
+                    episode, [], Path(directory) / "missing.ffmeta"
+                )
+            )
+        self.assertEqual(count, 2)
+        self.assertEqual(
+            episode["_chapter_artifact_provenance"],
+            "public_mirrored_publisher_notes",
+        )
+        self.assertIn("https://podcasttranscript.ai/library/exact-episode", parsed_notes)
+        artifact = pod2m4b._pod2m4b_validate_chapter_artifact(
+            chapters, count, 120000, "a" * 64,
+            "public_mirrored_publisher_notes",
+        )
+        self.assertEqual(
+            artifact["artifact_provenance"], "public_mirrored_publisher_notes"
+        )
+
     def test_html_show_notes_timestamps_become_episode_local_chapters(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

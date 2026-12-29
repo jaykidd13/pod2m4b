@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Cached, resumable public chapter discovery for a batch coverage report.
+"""Cached, resumable public chapter and transcript discovery for a batch report.
 
-Discovery order: explicitly mapped RSS show notes, then explicitly mapped
-official YouTube videos. Successful, validated results can be cached as
-append-only JSONL records. The command never writes sidecars or media.
+Publisher RSS/pages and chaptered video descriptions are checked first.
+The free public transcript index is queried only afterward. Successful
+chapter and transcript evidence can be cached; no media or sidecars are written.
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from pathlib import Path
 import rss_chapter_preview
 import youtube_chapter_discovery
 import official_episode_page_discovery
+import podcast_transcript_sources
 import youtube_episode_search
 
 
@@ -148,7 +149,9 @@ def load_cache(path: Path | None) -> dict[str, dict]:
         if not isinstance(row, dict) or row.get("cache_version") != 1:
             raise ValueError(f"cache JSONL line {line_number} has an unsupported record")
         key, result = row.get("key"), row.get("result")
-        if isinstance(key, str) and isinstance(result, dict) and result.get("status") == "CHAPTERS_FOUND":
+        if isinstance(key, str) and isinstance(result, dict) and result.get("status") in {
+            "CHAPTERS_FOUND", "TRANSCRIPT_FOUND_REVIEW_REQUIRED"
+        }:
             cache[key] = result
     return cache
 
@@ -306,6 +309,7 @@ def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
     """Discover chapters and distinguish a completed search from no search."""
     errors = []
     attempted = []
+    rejected_sources = []
     show = str(row.get("show") or "").strip()
     title = str(row.get("episode_title") or row.get("title") or "").strip()
 
@@ -374,6 +378,58 @@ def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
         except Exception as exc:
             errors.append({"source": "automatic_youtube_search", "error": str(exc)})
 
+    # Public transcript indexes are the final cloud-research step after
+    # publisher timestamps, official pages, and public video descriptions.
+    # Reuse the existing transcript parser; a transcript is review evidence,
+    # never a chapter artifact or conversion authorization.
+    attempted.append("public_transcript_index_podcasttranscript_ai")
+    try:
+        candidate = podcast_transcript_sources.search_candidate(
+            row, timeout, duration_tolerance, feed_url=feed_url
+        )
+        if candidate:
+            description = str(candidate.get("description") or "")
+            mirrored_chapters = rss_chapter_preview.pod2m4b.timestamp_items(
+                description, float(row["duration_seconds"])
+            )
+            if len(mirrored_chapters) >= 2:
+                return {
+                    "status": "CHAPTERS_FOUND",
+                    "show": show,
+                    "episode_title": title,
+                    "duration_seconds": float(row["duration_seconds"]),
+                    "source": {
+                        "type": "Public mirrored publisher show notes",
+                        "url": candidate["source_url"],
+                        "provider": "PodcastTranscript.ai public library",
+                        "match_method": candidate["match_method"],
+                        "description_provenance": "publisher_notes_mirrored_by_public_transcript_library",
+                        "rss_enclosure_url": candidate.get("rss_enclosure_url", ""),
+                        "audio_url": candidate.get("audio_url", ""),
+                    },
+                    "chapters": [
+                        {"start_seconds": round(start_ms / 1000, 3), "title": label}
+                        for start_ms, label in mirrored_chapters
+                    ],
+                    "chapter_count": len(mirrored_chapters),
+                    "review_required": True,
+                    "sidecar_written": False,
+                    "media_modified": False,
+                }
+            found = podcast_transcript_sources.fetch_transcript(
+                candidate, row, timeout
+            )
+            if found and found.get("status") == "TRANSCRIPT_REJECTED_DURATION_MISMATCH":
+                rejected_sources.append({
+                    "source": found.get("source", {}),
+                    "reason": found.get("reason", "transcript duration mismatch"),
+                })
+            elif found:
+                return found
+    except Exception as exc:
+        errors.append({"source": "public_transcript_index_podcasttranscript_ai",
+                       "error": str(exc)})
+
     # A missing feed/map is not evidence that public notes do not exist.
     # Reserve NO_PUBLIC_CHAPTERS_FOUND for episodes where at least one
     # configured source was actually queried and all queried sources completed.
@@ -389,9 +445,11 @@ def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
                 ("public_mirrored_description", description_item is not None),
                 ("mapped_youtube_description", youtube_item is not None),
                 ("automatic_youtube_search", automatic_youtube_available),
+                ("public_transcript_index_podcasttranscript_ai", True),
             ) if not configured
         ],
         "errors": errors,
+        "rejected_sources": rejected_sources,
         "review_required": True,
         "sidecar_written": False,
     }
@@ -442,7 +500,9 @@ def build_report(coverage_path: Path, feeds: dict[str, str], youtube_map: dict,
                 public_descriptions,
             )
             result["cache_status"] = "MISS"
-            if save_cache and result.get("status") == "CHAPTERS_FOUND":
+            if save_cache and result.get("status") in {
+                "CHAPTERS_FOUND", "TRANSCRIPT_FOUND_REVIEW_REQUIRED"
+            }:
                 append_cache(cache_path, key, result)
         result["cache_key"] = key
         results.append(result)
