@@ -92,6 +92,6 @@ fi
 echo "INSTALL_STATUS=VERIFIED"
 echo "RELEASE_BRANCH=main"
 echo "INSTALLED_COMMIT=$INSTALLED_COMMIT"
-echo "RELEASE_MODULES=pod2m4b,clock.py,publication_dates.py,orphan_cleanup.py,rss_chapter_preview.py,official_episode_page_discovery.py,youtube_chapter_discovery.py,youtube_episode_search.py,chapter_batch_coverage.py,chapter_batch_discovery.py,chapter_discovery_run.py,public_chapter_import.py,chapter_batch_import.py,podlove_chapters.py,podcast_transcripts.py,chapter_recovery_overrides.json,listening_priority_planner.py,listening_priority.json"
+echo "RELEASE_MODULES=pod2m4b,clock.py,publication_dates.py,orphan_cleanup.py,rss_chapter_preview.py,official_episode_page_discovery.py,youtube_chapter_discovery.py,youtube_episode_search.py,chapter_batch_coverage.py,chapter_batch_discovery.py,chapter_discovery_run.py,public_chapter_import.py,chapter_batch_import.py,podlove_chapters.py,podcast_transcripts.py,local_transcription.py,termux_transcribe_local.sh,chapter_recovery_overrides.json,listening_priority_planner.py,listening_priority.json"
 echo "PYTHONPATH_REQUIRED=NO"
 finish
