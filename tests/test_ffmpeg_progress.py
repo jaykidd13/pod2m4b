@@ -1,6 +1,6 @@
 import unittest
 
-from ffmpeg_progress import _progress_seconds, _timestamp_seconds
+from ffmpeg_progress import _completion_summary, _progress_seconds, _timestamp_seconds
 
 
 class FFmpegCompletionMetricTests(unittest.TestCase):
