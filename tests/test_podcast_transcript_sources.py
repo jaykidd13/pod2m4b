@@ -67,7 +67,7 @@ class PublicTranscriptSourceTests(unittest.TestCase):
         self.assertFalse(result["sidecar_written"])
         self.assertFalse(result["media_modified"])
         self.assertEqual(request.call_count, 2)
-        self.assertTrue(all(key.casefold() != "authorization"\n                            for key, _value in request.call_args_list[0].args[0].header_items()))
+        self.assertFalse(any(key.casefold() == "authorization" for key, _value in request.call_args_list[0].args[0].header_items()))
 
     def test_same_title_from_wrong_show_is_not_retrieved(self):
         with patch.object(sources.urllib.request, "urlopen", return_value=Response(
