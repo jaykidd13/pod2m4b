@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -29,7 +30,7 @@ def _sha256(path: Path) -> str:
 
 def _resolve_executable(value: str) -> Path:
     candidate = Path(value).expanduser()
-    if candidate.parent != Path(".") or candidate.is_absolute():
+    if os.sep in value or candidate.is_absolute():
         resolved = candidate.resolve()
     else:
         found = shutil.which(value)
@@ -84,8 +85,8 @@ def run_transcription(
         _duration_from_ffprobe(source)
         if duration_seconds is None else float(duration_seconds)
     )
-    if duration <= 0:
-        raise ValueError("duration_seconds must be positive")
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("duration_seconds must be finite and positive")
 
     before = source.stat()
     audio_hash = _sha256(source)
@@ -105,13 +106,14 @@ def run_transcription(
     if threads is not None:
         command.extend(["-t", str(threads)])
 
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
-    (run_dir / "whisper.stdout.log").write_text(
-        result.stdout or "", encoding="utf-8"
-    )
-    (run_dir / "whisper.stderr.log").write_text(
-        result.stderr or "", encoding="utf-8"
-    )
+    stdout_path = run_dir / "whisper.stdout.log"
+    stderr_path = run_dir / "whisper.stderr.log"
+    with stdout_path.open("w", encoding="utf-8") as stdout_log, \
+         stderr_path.open("w", encoding="utf-8") as stderr_log:
+        result = subprocess.run(
+            command, stdout=stdout_log, stderr=stderr_log,
+            text=True, check=False,
+        )
     if result.returncode:
         raise RuntimeError(
             f"whisper-cli exited {result.returncode}; partial files and logs retained in {run_dir}"
