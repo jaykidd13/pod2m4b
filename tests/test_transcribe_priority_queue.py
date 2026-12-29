@@ -60,21 +60,24 @@ class PriorityTranscriptionQueueTests(unittest.TestCase):
         self.assertEqual(report["alignment_status"], "UNVERIFIED")
 
     def test_run_uses_local_transcriber_and_keeps_alignment_unverified(self):
-        item = {"show": "Show", "episode_title": "Episode",
-                "duration_seconds": 600, "source": "/episode.mp3"}
-        fake = {"source_filename": "episode.mp3", "alignment_status": "UNVERIFIED",
-                "chapter_generation_eligible": False, "manifest_path": "/cache/run/manifest.json"}
-        with patch.object(queue, "sha256", return_value="a" * 64), \
-             patch.object(queue, "existing_transcript", return_value=None), \
-             patch.object(queue.local_transcription, "run_transcription",
-                          return_value=fake) as transcribe:
-            report = queue.run_queue([item], output_dir=Path("/cache"),
-                                     executable="whisper-cli", model=Path("/model"),
-                                     execute=True)
-        transcribe.assert_called_once()
-        self.assertEqual(report["counts"], {"TRANSCRIBED": 1})
-        self.assertFalse(report["chapter_generation_eligible"])
-        self.assertEqual(report["episodes"][0]["alignment_status"], "UNVERIFIED")
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "episode.mp3"
+            source.write_bytes(b"audio fixture")
+            item = {"show": "Show", "episode_title": "Episode",
+                    "duration_seconds": 600, "source": str(source)}
+            fake = {"source_filename": "episode.mp3", "alignment_status": "UNVERIFIED",
+                    "chapter_generation_eligible": False, "manifest_path": "/cache/run/manifest.json"}
+            with patch.object(queue, "sha256", return_value="a" * 64), \\
+                 patch.object(queue, "existing_transcript", return_value=None), \\
+                 patch.object(queue.local_transcription, "run_transcription",
+                              return_value=fake) as transcribe:
+                report = queue.run_queue([item], output_dir=Path(directory) / "cache",
+                                         executable="whisper-cli", model=Path("/model"),
+                                         execute=True)
+            transcribe.assert_called_once()
+            self.assertEqual(report["counts"], {"TRANSCRIBED": 1})
+            self.assertFalse(report["chapter_generation_eligible"])
+            self.assertEqual(report["episodes"][0]["alignment_status"], "UNVERIFIED")
 
 
 if __name__ == "__main__":
