@@ -46,7 +46,7 @@ class ChapterArtifactValidationTests(unittest.TestCase):
             (index * 60_000, (index + 1) * 60_000, f"Topic {index}*")
             for index in range(10)
         ]
-        with self.assertRaisesRegex(ValueError, "no verified publisher timestamp"):
+        with self.assertRaisesRegex(ValueError, "no verified timestamped chapter evidence"):
             self.validate(chapters=ten, timestamp_source_count=0)
 
     def test_user_verified_transcript_alignment_is_an_approved_provenance(self):
