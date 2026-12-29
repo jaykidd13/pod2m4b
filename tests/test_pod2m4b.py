@@ -1062,7 +1062,7 @@ class MultiShowPipelineTests(unittest.TestCase):
             stdout = io.StringIO()
             argv = [
                 "pod2m4b", "--source", str(source_root),
-                "--output", str(output_root), "--confirm-batch",
+                "--output", str(output_root),
             ]
             with (
                 patch.object(pod2m4b, "STATE", state_root),
