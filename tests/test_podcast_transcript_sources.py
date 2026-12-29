@@ -42,7 +42,7 @@ def detail_payload(**overrides):
         ],
     }
     value.update(overrides)
-    return {"ok": True, "data": value}
+    return {"ok": True, "data": {"transcription": value}}
 
 
 class PublicTranscriptSourceTests(unittest.TestCase):
@@ -91,6 +91,55 @@ class PublicTranscriptSourceTests(unittest.TestCase):
         self.assertIsNone(result)
         request.assert_called_once()
 
+    def test_exact_rss_enclosure_matches_when_public_record_omits_show_name(self):
+        enclosure = "https://cdn.example.test/episode-one.mp3"
+        with patch.object(sources.urllib.request, "urlopen", return_value=Response(
+            search_payload([{
+                "id": "transcript-1", "slug": "episode-one",
+                "title": "Episode One", "duration": 600,
+                "audio_url": enclosure,
+            }])
+        )):
+            candidate = sources.search_candidate(
+                episode_row(), rss_enclosure_url=enclosure
+            )
+        self.assertIsNotNone(candidate)
+        self.assertTrue(candidate["audio_identity_matched"])
+        self.assertEqual(candidate["match_method"],
+                         "exact_episode_title_and_publisher_rss_enclosure")
+
+    def test_rss_enclosure_mismatch_rejects_same_title_without_show_identity(self):
+        with patch.object(sources.urllib.request, "urlopen", return_value=Response(
+            search_payload([{
+                "id": "wrong-audio", "title": "Episode One", "duration": 600,
+                "audio_url": "https://cdn.example.test/different.mp3",
+            }])
+        )):
+            candidate = sources.search_candidate(
+                episode_row(),
+                rss_enclosure_url="https://cdn.example.test/episode-one.mp3",
+            )
+        self.assertIsNone(candidate)
+
+    def test_feed_url_can_supply_exact_rss_enclosure_identity(self):
+        feed = b"""<rss><channel><title>Sample Show</title>
+          <item><title>Episode One</title>
+            <enclosure url="https://cdn.example.test/episode-one.mp3"/>
+          </item>
+        </channel></rss>"""
+        with patch.object(sources.urllib.request, "urlopen", side_effect=[
+            Response(search_payload([{
+                "id": "transcript-1", "title": "Episode One", "duration": 600,
+                "audio_url": "https://cdn.example.test/episode-one.mp3",
+            }])),
+            Response(feed.decode("utf-8")),
+        ]):
+            candidate = sources.search_candidate(
+                episode_row(), feed_url="https://example.test/feed.xml"
+            )
+        self.assertIsNotNone(candidate)
+        self.assertTrue(candidate["audio_identity_matched"])
+
     def test_duplicate_exact_show_and_title_matches_are_ambiguous(self):
         rows = [
             {"id": "one", "title": "Episode One", "podcast_title": "Sample Show", "duration": 600},
@@ -103,8 +152,8 @@ class PublicTranscriptSourceTests(unittest.TestCase):
 
     def test_text_only_transcript_is_retrieved_without_inventing_timestamps(self):
         detail = detail_payload()
-        detail["data"].pop("segments")
-        detail["data"]["transcript"] = "An un-timestamped transcript with useful words."
+        detail["data"]["transcription"].pop("segments")
+        detail["data"]["transcription"]["transcript"] = "An un-timestamped transcript with useful words."
         with patch.object(sources.urllib.request, "urlopen", side_effect=[
             Response(search_payload([{
                 "id": "transcript-1", "title": "Episode One",
