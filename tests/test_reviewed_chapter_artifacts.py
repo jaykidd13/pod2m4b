@@ -15,21 +15,25 @@ class ReviewedChapterArtifactTests(unittest.TestCase):
         self.source.write_bytes(b"source audio")
         self.source_hash = hashlib.sha256(self.source.read_bytes()).hexdigest()
         self.transcript = self.root / "transcript.json"
+        transcript_segments = [
+            {"start_seconds": 0, "end_seconds": 10, "text": "opening"},
+            {"start_seconds": 120, "end_seconds": 130, "text": "topic two"},
+            {"start_seconds": 240, "end_seconds": 250, "text": "topic three"},
+            {"start_seconds": 360, "end_seconds": 370, "text": "topic four"},
+        ]
+        transcript_text_hash = hashlib.sha256(
+            "\\n".join(item["text"] for item in transcript_segments).encode()
+        ).hexdigest()
         self.transcript_payload = {
-            "text_sha256": "a" * 64,
-            "segments": [
-                {"start_seconds": 0, "end_seconds": 10, "text": "opening"},
-                {"start_seconds": 120, "end_seconds": 130, "text": "topic two"},
-                {"start_seconds": 240, "end_seconds": 250, "text": "topic three"},
-                {"start_seconds": 360, "end_seconds": 370, "text": "topic four"},
-            ],
+            "text_sha256": transcript_text_hash,
+            "segments": transcript_segments,
         }
         self.transcript.write_text(json.dumps(self.transcript_payload))
         self.manifest = self.root / "manifest.json"
         self.manifest.write_text(json.dumps({
             "audio_sha256": self.source_hash,
             "source_path": str(self.source.resolve()),
-            "transcript_text_sha256": "a" * 64,
+            "transcript_text_sha256": self.transcript_payload["text_sha256"],
             "source_stable_during_run": True,
         }))
         self.review = self.root / "review.json"
@@ -43,7 +47,7 @@ class ReviewedChapterArtifactTests(unittest.TestCase):
             "duration_ms": 480_000,
             "transcript_path": str(self.transcript),
             "transcript_manifest_path": str(self.manifest),
-            "transcript_text_sha256": "a" * 64,
+            "transcript_text_sha256": self.transcript_payload["text_sha256"],
             "chapters": [
                 {"start_ms": 0, "title": "Opening*"},
                 {"start_ms": 120_000, "title": "Topic Two*"},
