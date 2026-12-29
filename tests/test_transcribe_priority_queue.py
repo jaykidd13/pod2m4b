@@ -94,7 +94,7 @@ class PriorityTranscriptionQueueTests(unittest.TestCase):
                 "duration_seconds": 600, "status": "NEEDS_REVIEW",
             }]}))
             coverage.write_text(json.dumps({"episodes": []}))
-            with self.assertRaisesRegex(ValueError, "found 0"):
+            with self.assertRaisesRegex(ValueError, "identity count mismatch"):
                 queue.load_inputs(discovery, coverage)
 
     def test_preflight_does_not_invoke_whisper(self):
