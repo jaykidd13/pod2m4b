@@ -95,7 +95,7 @@ class LocalWhisperTranscriptionTests(unittest.TestCase):
             kwargs["stderr"].write("")
             return SimpleNamespace(returncode=0)
         with patch("local_transcription.subprocess.run", side_effect=empty_srt):
-            with self.assertRaisesRegex(ValueError, "no usable timed segments"):
+            with self.assertRaisesRegex(RuntimeError, "no usable timed segments"):
                 local_transcription.run_transcription(
                     self.source, executable=str(self.executable), model=self.model,
                     output_dir=self.output, duration_seconds=10.0,
