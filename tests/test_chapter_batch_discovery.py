@@ -538,7 +538,7 @@ class DiscoveryCacheExpiryTests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "discovery.jsonl"
-            path.write_text(json.dumps(record) + "\\n", encoding="utf-8")
+            path.write_text(json.dumps(record) + "\n", encoding="utf-8")
             self.assertEqual(discovery.load_cache(path), {})
 
     def test_expired_latest_record_invalidates_older_cached_result(self):
@@ -554,7 +554,7 @@ class DiscoveryCacheExpiryTests(unittest.TestCase):
                     "cached_at": "2020-01-01T00:00:00+00:00",
                     "expires_at": "2020-01-08T00:00:00+00:00",
                     "result": expired_negative,
-                }) + "\\n")
+                }) + "\n")
             self.assertEqual(discovery.load_cache(path), {})
 
     def test_transient_discovery_errors_are_not_cached(self):
