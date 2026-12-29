@@ -125,7 +125,7 @@ class BatchDiscoveryTests(unittest.TestCase):
     def test_public_transcript_index_uses_mirrored_timestamped_notes_after_publisher_sources(self):
         candidate = {
             "source_url": "https://podcasttranscript.ai/library/episode",
-            "description": "(00:00) Publisher intro\\n(01:30) Publisher topic",
+            "description": "(00:00) Publisher intro\n(01:30) Publisher topic",
             "match_method": "exact_episode_title_and_publisher_rss_enclosure",
             "rss_enclosure_url": "https://example.test/audio.mp3",
             "audio_url": "https://example.test/audio.mp3",
