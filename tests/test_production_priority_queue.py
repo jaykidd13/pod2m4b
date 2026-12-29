@@ -79,7 +79,7 @@ class ProductionPriorityQueueTests(unittest.TestCase):
         self.assertEqual(key[0], 2)
         self.assertEqual(key[6], 14)
         self.assertEqual(
-            key[7], "user_verified_transcript_alignment"
+            key[7], "user_verified_transcript_chapter_index"
         )
 
     def test_approved_source_bound_sidecar_counts_as_usable_queue_evidence(self):
