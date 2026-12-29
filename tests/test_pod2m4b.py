@@ -308,7 +308,7 @@ class RssStructuredChapterTests(unittest.TestCase):
             <item><title>Exact episode</title>
               <psc:chapters>
                 <psc:chapter start="0" title="Publisher intro"/>
-                <psc:chapter start="1:30" title="Publisher topic"/>
+                <psc:chapter start="1:30.250" title="Publisher topic"/>
                 <psc:chapter start="5:00" title="Final segment"/>
               </psc:chapters>
             </item>
@@ -327,7 +327,7 @@ class RssStructuredChapterTests(unittest.TestCase):
             )
         self.assertEqual(
             pod2m4b.timestamp_items(notes, 600),
-            [(0, "Publisher intro"), (90000, "Publisher topic"),
+            [(0, "Publisher intro"), (90250, "Publisher topic"),
              (300000, "Final segment")],
         )
 
