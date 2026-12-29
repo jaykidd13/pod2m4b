@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+# Keep only the newest validation run for a branch/PR; superseded commits
+# cannot provide release evidence for the current head.
+concurrency:
+  group: pod2m4b-regression-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref_name }}-${{ github.event_name }}
+  cancel-in-progress: true
+
 jobs:
   tests:
     runs-on: ubuntu-24.04
@@ -28,13 +34,17 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Validate Termux runner and installer shell syntax
         run: bash -n termux_recovery_preflight.sh termux_download_first.sh termux_install.sh termux_recovery_manifest.sh termux_issue62_acceptance.sh termux_ranked_chapter_recovery.sh termux_listening_priority_acceptance.sh termux_transcribe_local.sh
-      - name: Install FFmpeg for muxer integration tests
+      - name: Ensure FFmpeg is available for muxer integration tests
         run: |
-          sudo apt-get update \
-            -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" \
-            -o Dir::Etc::sourceparts="-" \
-            -o APT::Get::List-Cleanup="0"
-          sudo apt-get install -y ffmpeg
+          if command -v ffmpeg >/dev/null 2>&1; then
+            ffmpeg -version | head -n 1
+          else
+            sudo apt-get update \
+              -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" \
+              -o Dir::Etc::sourceparts="-" \
+              -o APT::Get::List-Cleanup="0"
+            sudo apt-get install -y ffmpeg
+          fi
       - name: Verify Detroit timezone database
         run: |
           python - <<'PY'

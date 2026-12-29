@@ -28,6 +28,7 @@ while [ "$#" -gt 0 ]; do
       shift
       case "$LIMIT" in *[!0-9]*|"") RC=2; BLOCKED_REASON="invalid --limit: $LIMIT"; MODE=INVALID_ARGUMENT; break ;; esac
       [ "$LIMIT" -ge 1 ] || { RC=2; BLOCKED_REASON="--limit must be at least 1"; MODE=INVALID_ARGUMENT; break; }
+      [ "$LIMIT" -le 10 ] || { RC=2; BLOCKED_REASON="--limit may not exceed 10 episodes per batch"; MODE=INVALID_ARGUMENT; break; }
       ;;
     *) RC=2; BLOCKED_REASON="unsupported option $arg"; MODE=INVALID_ARGUMENT; break ;;
   esac
@@ -43,7 +44,7 @@ finish() {
     if [ -f "$LOG" ]; then
       echo
       echo "========== QUEUE AND LIFECYCLE RESULTS =========="
-      grep -E '^(SUMMARY:|ORPHAN_CLEANUP_|WOULD_DELETE_M4B:|DELETED_ORPHAN_M4B:|HOLD_|CONVERTER_EXIT_CODE=|BLOCKED:|ERROR:)' "$LOG" || true
+      grep -E '^(SUMMARY:|QUEUE_PRIORITY:|BATCH_SELECTION:|BATCH_PREVIEW|ORPHAN_CLEANUP_|WOULD_DELETE_M4B:|DELETED_ORPHAN_M4B:|HOLD_|CHAPTER_ARTIFACT_|UNTRUSTED_CHAPTER_SIDECAR_IGNORED:|CONVERTER_EXIT_CODE=|BLOCKED:|ERROR:)' "$LOG" || true
     fi
     echo
     echo "COMMAND_EXIT_CODE=$RC"
@@ -51,7 +52,7 @@ finish() {
   cat "$SUMMARY"
   CLIPBOARD_STATUS=UNAVAILABLE
   if command -v termux-clipboard-set >/dev/null 2>&1; then
-    termux-clipboard-set < "$SUMMARY"
+    termux-clipboard-set < "$LOG"
     [ "$?" -eq 0 ] && CLIPBOARD_STATUS=COPIED || CLIPBOARD_STATUS=FAILED
   fi
   echo "COMMAND_EXIT_CODE=$RC"
@@ -62,7 +63,7 @@ fail() { echo "BLOCKED: $1"; RC=1; finish; }
 if [ "$RC" -ne 0 ]; then echo "BLOCKED: $BLOCKED_REASON"; finish; fi
 echo "========== POD2M4B DOWNLOAD-FIRST =========="
 echo "OPML is not used. Subscriptions do not determine the queue."
-echo "Downloaded files define the queue; verified publication date determines priority."
+echo "Downloaded files define the queue; cumulative show listening priority sets tiers, verified publication dates order episodes."
 for c in git python; do command -v "$c" >/dev/null 2>&1 || fail "Missing command: $c"; done
 if [ "$MODE" != SYSTEM_STATUS ]; then
   for c in ffmpeg ffprobe; do command -v "$c" >/dev/null 2>&1 || fail "Missing command: $c"; done
@@ -91,10 +92,22 @@ if [ "$MODE" = SYSTEM_STATUS ]; then
 fi
 echo "SOURCE_AUDIO_IS_READ_ONLY=YES"
 echo "EXISTING_M4B_OVERWRITE=DISABLED"
-echo "QUEUE_POLICY=LIBRARY_WIDE_NEWEST_${LIMIT}_VERIFIED_PUBLICATION_DATES_FIRST"
-echo "Starting production converter: verified publication date, newest first..."
-if [ "$MODE" = DRY_RUN ]; then python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --limit "$LIMIT" --dry-run
-else python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --limit "$LIMIT"; fi
-RC=$?
+echo "QUEUE_POLICY=LISTENING_PRIORITY_TIERS_THEN_VERIFIED_PUBLICATION_DATE_NEWEST_FIRST"
+echo "BATCH_HARD_MAX=10"
+echo "Starting production converter: show listening-priority tiers, publication-date order, exact preview, interactive confirmation..."
+if [ "$MODE" = DRY_RUN ]; then
+  python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --limit "$LIMIT" --dry-run
+  RC=$?
+else
+  # This script is commonly piped into Bash from gh api, so stdin is not the
+  # terminal. Route the converter's confirmation prompt explicitly through it.
+  if [ -r /dev/tty ]; then
+    python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --limit "$LIMIT" < /dev/tty
+    RC=$?
+  else
+    echo "BLOCKED: interactive terminal unavailable; no conversion started."
+    RC=1
+  fi
+fi
 echo "CONVERTER_EXIT_CODE=$RC"
 finish

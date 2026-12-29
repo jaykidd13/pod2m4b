@@ -8,6 +8,7 @@ The normal pod2m4b conversion pipeline already reads this .ffmeta location.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -75,10 +76,19 @@ def build_payload(result: dict, expected_show: str, expected_title: str) -> dict
     return payload
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def import_result(result: dict, expected_show: str, expected_title: str,
                   duration_seconds: float, output: Path,
                   duration_tolerance: float = 90.0,
-                  apply: bool = False, approve: bool = False) -> dict:
+                  apply: bool = False, approve: bool = False,
+                  source_audio: Path | None = None) -> dict:
     if apply and not approve:
         raise ValueError("--apply requires explicit --approve")
     if output.suffix.lower() != ".ffmeta":
@@ -89,22 +99,66 @@ def import_result(result: dict, expected_show: str, expected_title: str,
         duration_tolerance,
     )
     content = public_chapter_import.ffmetadata_text(validated)
+    manifest_path = Path(str(output) + ".json")
+    source_audio_path = None
+    source_audio_sha256 = ""
+    if apply:
+        if source_audio is None:
+            raise ValueError("--apply requires the exact local source audio path")
+        source_audio_path = Path(source_audio).expanduser().resolve()
+        if not source_audio_path.is_file():
+            raise FileNotFoundError(f"source audio file not found: {source_audio_path}")
+        source_audio_sha256 = _sha256_file(source_audio_path)
+
     if output.exists():
         existing = output.read_text(encoding="utf-8")
-        if existing == content:
-            status = "ALREADY_EXISTS_IDENTICAL"
-            applied = False
-        else:
+        if existing != content:
             raise FileExistsError(f"refusing to overwrite existing sidecar: {output}")
-    elif apply:
+    manifest = {
+        "schema_version": 1,
+        "status": "VALIDATED",
+        "review_status": "APPROVED",
+        "artifact_type": "public_chapter_import",
+        "show": validated["show"],
+        "episode_title": validated["episode_title"],
+        "source_audio_path": str(source_audio_path) if source_audio_path else "",
+        "source_audio_sha256": source_audio_sha256,
+        "duration_ms": validated["duration_ms"],
+        "sidecar_path": str(output.expanduser().resolve()),
+        "sidecar_sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+        "source": validated["source"],
+        "chapters": validated["chapters"],
+    }
+    if apply and manifest_path.exists():
+        try:
+            existing_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise FileExistsError(
+                f"refusing to overwrite unreadable artifact manifest: {manifest_path}"
+            ) from exc
+        if existing_manifest != manifest:
+            raise FileExistsError(
+                f"refusing to overwrite mismatched artifact manifest: {manifest_path}"
+            )
+
+    sidecar_created = False
+    manifest_created = False
+    if apply:
         output.parent.mkdir(parents=True, exist_ok=True)
-        with output.open("x", encoding="utf-8", newline="\n") as handle:
-            handle.write(content)
-        status = "CREATED"
-        applied = True
+        if not output.exists():
+            with output.open("x", encoding="utf-8", newline="\n") as handle:
+                handle.write(content)
+            sidecar_created = True
+        if not manifest_path.exists():
+            with manifest_path.open("x", encoding="utf-8", newline="\n") as handle:
+                handle.write(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+            manifest_created = True
+        status = "CREATED" if sidecar_created or manifest_created else "ALREADY_EXISTS_IDENTICAL"
+    elif output.exists():
+        status = "ALREADY_EXISTS_IDENTICAL"
     else:
         status = "DRY_RUN_VALIDATED"
-        applied = False
+    applied = sidecar_created or manifest_created
     return {
         "status": status,
         "read_only": not applied,
@@ -116,7 +170,10 @@ def import_result(result: dict, expected_show: str, expected_title: str,
         "duration_ms": validated["duration_ms"],
         "chapter_count": len(validated["chapters"]),
         "source": validated["source"],
+        "source_audio_path": str(source_audio_path) if source_audio_path else "",
+        "source_audio_sha256": source_audio_sha256,
         "output": str(output),
+        "artifact_manifest": str(manifest_path) if apply else "",
         "chapters": validated["chapters"],
     }
 
@@ -157,6 +214,7 @@ def main(argv: list[str] | None = None) -> int:
         report = import_result(
             result, args.show, args.title, args.duration, output,
             args.duration_tolerance, args.apply, args.approve,
+            source_audio=args.audio,
         )
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0

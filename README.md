@@ -5,17 +5,24 @@ from Podcast Addict downloads.
 
 ## Release status
 
-The current `main` branch includes bounded streaming RSS show-notes lookup,
-read-only source-library audit and feed discovery, exact-title RSS matching,
-duration-checked chapter preview, and a resumable batch RSS-to-M4B recovery
-workflow, including Podcasting 2.0 chapter JSON recovery for an explicitly
-selected episode with a unique exact RSS title match. It also includes
-dependency-free parsers for Podlove Simple Chapters and publisher-posted
-Podcasting 2.0 transcripts (SRT, WebVTT, JSON, and HTML). These parsers are
-validated foundations; automatic transcript-to-chapter generation and
-publisher-only batch integration are not yet enabled in the production runner.
-The merged parser regression suite has passed on Python 3.11, 3.12, 3.13, and
-3.14.
+The production queue uses the complete 26-show cumulative-listening
+priority configuration in `listening_priority.json` and four readiness tiers:
+recently downloaded priority shows with usable timestamps; other timestamped
+episodes; priority shows needing chapter recovery; and all remaining recovery
+work. Within priority-show groups, shows follow cumulative listening time and
+episodes follow verified publication date newest-first. Download timestamps
+are never substituted for publication dates.
+
+Every new M4B now requires a complete, contiguous, timestamped chapter artifact
+bound to the exact source audio SHA-256. Chapter count alone cannot satisfy the
+gate. Imported public chapter sidecars require an approved companion manifest
+that binds show, episode, source path/hash, duration, sidecar hash, and chapter
+timeline. Both single and batch conversion enforce the same gate. Automatic
+transcript-to-chapter generation is still not production-integrated; generated
+chapters without a verified, source-bound alignment artifact remain blocked.
+
+Each batch selects no more than 10 episodes (default 6), previews the exact
+selection, and requires interactive `CONVERT` confirmation before conversion.
 The Termux executable may still be on an earlier release; run the safe installer
 below to stage and verify the current main branch. A GitHub merge alone is not
 a device install.
@@ -51,8 +58,9 @@ gh api 'repos/jaykidd13/pod2m4b/contents/termux_install.sh?ref=main' --jq .conte
 
 The installer stages the current main branch under
 `~/.local/share/pod2m4b/releases`, verifies the CLI and companion-module
-imports from outside the checkout, backs up any existing launcher, and
-atomically installs a small launcher that points to the staged release.
+imports from outside the checkout, checks both Termux runner scripts with
+`bash -n`, backs up any existing launcher, and atomically installs a small
+launcher that points to the staged release.
 It does not scan, convert, rename, or modify podcast media. The previous
 launcher backup is kept under `~/.local/backups/pod2m4b`. Each release remains
 available for rollback.
@@ -67,29 +75,39 @@ gh api 'repos/jaykidd13/pod2m4b/contents/termux_download_first.sh?ref=main' --jq
 
 This runs the production converter against the downloaded Podcast Addict audio
 folder. **Downloaded files—not OPML subscriptions—define the queue.** The
-converter probes all downloaded episodes, resolves verified publication dates,
-and then selects **at most the 6 newest publication-dated episodes across the
-entire library**, not separately per show. Episodes are processed globally by
-publication date, newest first; filesystem download timestamps are retained as
-download provenance only and never determine priority. Episodes without a
-verified full publication date are held for review and are not assigned a
-guessed date. The cap is applied after date resolution, so an unknown-date
-episode cannot displace a verified episode. Use `--limit N` to override the
-six-episode default (for example, `--limit 100` for a larger batch). The full
-library still must be probed to preserve globally correct publication-date
-ordering before the cap is applied. RSS is not required when a trusted
-embedded or other supported publication-date source is available. Because
-priority cannot be known until dates are resolved, this full-library preflight
-takes longer than the previous download-time-first scan; Apple show-feed
-discovery is cached per show during each run.
+converter probes candidates, resolves verified publication dates, and applies
+the four queue tiers:
 
-The default invocation performs conversion. Existing M4Bs are not overwritten,
-source downloads are read-only, and outputs go through the production
-converter's media/chapter validation.
+1. Priority shows downloaded within the configured recent-download window
+   (30 days by default) with usable timestamped chapters.
+2. All other episodes with usable timestamped chapters.
+3. Priority shows that need publisher timestamp recovery or chapter generation.
+4. All remaining episodes that need recovery or generation.
+
+Within tiers 1 and 3, shows are ordered by cumulative listening time, highest
+first, with each show's episodes ordered by verified publication date newest
+first. Tiers 2 and 4 use verified publication date newest-first. Download mtime
+is used only to identify recent downloads for tier 1; it is never a publication
+date and never replaces missing publication-date evidence. Episodes without a
+verified full publication date are held, not guessed.
+
+A batch selects at most **10 episodes** (default 6); `--limit N` accepts only
+1–10. The complete selected show/episode/date/tier preview is printed before
+conversion. An interactive run waits for you to type `CONVERT`; the download-first
+runner explicitly routes that prompt through `/dev/tty` because its documented
+installation command pipes the script into Bash. A noninteractive run fails
+closed. `--dry-run` prints the same preview without conversion.
+Existing M4Bs are not overwritten and source downloads remain read-only. The
+full candidate library is probed before the batch is selected so dates and
+priority tiers are established before the cap is applied.
+
+The default invocation previews the batch and then requests confirmation before
+performing conversion. Outputs go through the source-bound chapter artifact
+gate and media/chapter validation.
 
 To preview without writing M4Bs, pass the option through Bash:
 ```sh
-gh api repos/jaykidd13/pod2m4b/contents/termux_download_first.sh --jq .content | base64 -d | bash -s -- --dry-run
+gh api repos/jaykidd13/pod2m4b/contents/termux_download_first.sh --jq .content | base64 -d | bash -s -- --dry-run --limit 10
 ```
 
 To refresh the isolated checkout and display the current Detroit clock without
@@ -208,25 +226,34 @@ AUDIOS/
 ```
 
 This keeps every episode's timestamp markers on that episode's own timeline.
-Episodes are selected into one **library-wide newest-publication-date-first
-queue** across all show folders, capped at the 6 newest verified publication
-dates per batch run. The converter probes the downloaded candidates and
-resolves publication dates before applying the cap. Equal publication dates
-use show and filename as deterministic tie-breakers. Download timestamps are
-retained for provenance and display only; copying or restoring a file cannot
-change its processing priority. Episodes without verified full publication
-dates are held and excluded from the cap. There is no show-compilation mode:
-each supported source audio file always produces its own M4B. Episodes are never concatenated with other episodes from
-the same show. The scan reports each show as it is inspected. Probe failures
-are counted in the final failure summary and produce a nonzero exit status
-rather than being silently treated as a clean run.
+Episodes are selected by the four cumulative-listening/readiness tiers described
+above, with verified publication dates newest-first within the applicable
+groups. Each run selects no more than 10 episodes (default 6), previews the
+complete selection, and requires interactive confirmation before conversion.
+Episodes without verified full publication dates are held. There is no
+show-compilation mode: each supported source audio file always produces its own
+M4B. Episodes are never concatenated with other episodes from the same show.
+Probe failures are counted in the final failure summary and produce a nonzero
+exit status rather than being silently treated as a clean run.
+
+**No M4B is created without a validated timestamped chapter artifact for that
+exact source audio.** Publisher timestamps in source notes or embedded chapter
+metadata are validated against the source duration and SHA-256. Imported public
+chapter sidecars are accepted only with their companion `.ffmeta.json` manifest,
+created by the reviewed chapter-import workflow; the manifest binds exact
+show/title, source path and hash, duration, sidecar hash, and chapter timeline.
+Legacy sidecars without that manifest fail closed. Transcript-derived chapters
+must have verified transcript/audio alignment and a source-bound artifact;
+automatic transcript-to-chapter generation is not yet enabled in production.
+
 Timestamped headings found in embedded description/comment/synopsis/summary
 metadata and external HTML show notes are converted into M4B chapters. Podcast
 Addict's `lyrics-eng` metadata is supported, including the timestamp formats
-verified with the 60 Songs and Cinephobe acceptance samples. External episode
-FFmetadata sidecars can contribute additional chapter entries; their
-timestamps are merged with timestamp markers from show notes. The companion
-text file retains descriptive show notes and links. Timestamped publisher note lines are retained in the embedded description/comment and companion TXT while also being converted into M4B chapters. The complete readable publisher notes are preserved; chapter extraction does not remove their timestamp lines.
+verified with the 60 Songs and Cinephobe acceptance samples. The companion text
+file retains descriptive show notes and links. Timestamped publisher note lines
+are retained in the embedded description/comment and companion TXT while also
+being converted into M4B chapters. The complete readable publisher notes are
+preserved; chapter extraction does not remove their timestamp lines.
 
 External HTML note lookup supports:
 - `AUDIOS/Podcast-Notes/Show Name.html` (used when the show folder has one episode)
@@ -238,9 +265,13 @@ show-level HTML file is not blindly applied to every episode's local timeline.
 If two episodes have the same title, their output filenames include the source
 filename stem to prevent one episode from hiding or replacing the other.
 
-External FFmetadata chapter sidecars are episode-specific:
+External FFmetadata chapter sidecars are episode-specific and require a
+matching source-bound validation manifest:
 - `AUDIOS/Podcast-Notes/Show Name/EpisodeFileStem.ffmeta`
-- `AUDIOS/Podcast-Notes/EpisodeFileStem.ffmeta`
+- `AUDIOS/Podcast-Notes/Show Name/EpisodeFileStem.ffmeta.json`
+
+The reviewed importer writes both files after explicit `--approve --apply`.
+A bare legacy `.ffmeta` sidecar is not sufficient authorization to convert.
 
 Safety: source downloads are read-only and existing M4B files are never
 replaced. The former `--force` override has been removed. Every new M4B is

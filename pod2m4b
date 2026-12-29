@@ -6,6 +6,7 @@ import clock
 import publication_dates
 import orphan_cleanup
 import completion_ledger
+import listening_priority_planner
 from ffmpeg_progress import run_with_progress
 from html.parser import HTMLParser
 from pathlib import Path
@@ -309,6 +310,243 @@ def _pod2m4b_existing_output_valid(path, expected_chapters, expected_duration_ms
         return decoded.returncode == 0
     except Exception:
         return False
+
+
+
+def _pod2m4b_identity_manifest_path(output):
+    output = Path(output)
+    return output.with_name(output.stem + ".source.json")
+
+
+def _pod2m4b_audit_existing_output(
+    path, expected_chapters, expected_duration_ms, *,
+    source_path, source_sha256, show, title, publication_date,
+    chapter_artifact, expected_notes, expected_cover,
+):
+    """Classify an existing output; file existence/playability alone is not success."""
+    path = Path(path)
+    if not path.exists():
+        return "MISSING"
+    if path.is_symlink() or not path.is_file():
+        return "CORRUPT"
+    manifest_path = _pod2m4b_identity_manifest_path(path)
+    if not manifest_path.is_file() or manifest_path.is_symlink():
+        return "INVALID_LEGACY"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        return "INVALID_LEGACY"
+    if not isinstance(manifest, dict) or manifest.get("schema_version") != 2:
+        return "INVALID_LEGACY"
+    if manifest.get("status") != "VALID_SUCCESS":
+        return "INVALID_LEGACY"
+    try:
+        actual_output_sha = orphan_cleanup.sha256_file(path)
+    except OSError:
+        return "CORRUPT"
+    expected_source_path = str(Path(source_path).expanduser().resolve())
+    identity_fields = {
+        "source_path": expected_source_path,
+        "source_sha256": str(source_sha256).lower(),
+        "output_path": str(path.resolve()),
+        "output_sha256": actual_output_sha,
+        "show": str(show).strip(),
+        "title": str(title).strip(),
+        "publication_date": str(publication_date),
+        "duration_ms": int(expected_duration_ms),
+        "chapter_artifact_sha256": str(chapter_artifact.get("artifact_sha256") or ""),
+        "chapter_artifact_provenance": str(chapter_artifact.get("artifact_provenance") or ""),
+        "chapter_count": len(expected_chapters),
+        "notes_sha256": hashlib.sha256(
+            str(expected_notes or "").encode("utf-8")
+        ).hexdigest(),
+        "cover_present": bool(expected_cover),
+    }
+    for key, expected in identity_fields.items():
+        if manifest.get(key) != expected:
+            if key in {"source_path", "source_sha256", "show", "title"}:
+                return "WRONG_IDENTITY"
+            return "INVALID_LEGACY"
+    try:
+        info = probe(path)
+        audio_count = sum(
+            stream.get("codec_type") == "audio"
+            for stream in info.get("streams", [])
+        )
+        if audio_count != 1:
+            return "CORRUPT"
+        if abs(duration_ms(info) - int(expected_duration_ms)) > 5000:
+            return "CORRUPT"
+        audio_duration_ms = _pod2m4b_audio_stream_duration_ms(info)
+        if audio_duration_ms is not None and abs(
+            audio_duration_ms - int(expected_duration_ms)
+        ) > 5000:
+            return "CORRUPT"
+        _pod2m4b_validate_chapters(info.get("chapters", []), expected_chapters)
+        tags = tagmap(info)
+        if str(tags.get("title") or "").strip() != str(title).strip():
+            return "INVALID_LEGACY"
+        if str(tags.get("album") or "").strip() != str(show).strip():
+            return "INVALID_LEGACY"
+        if publication_dates.parse_full_date(tags.get("date")) != str(publication_date):
+            return "INVALID_LEGACY"
+        _pod2m4b_validate_embedded_notes(info, expected_notes)
+        actual_cover = any(
+            stream.get("disposition", {}).get("attached_pic")
+            for stream in info.get("streams", [])
+        )
+        if bool(actual_cover) != bool(expected_cover):
+            return "INVALID_LEGACY"
+        decoded = subprocess.run(
+            ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error",
+             "-i", str(path), "-map", "0:a:0", "-f", "null", "-"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
+        )
+        if decoded.returncode != 0:
+            return "CORRUPT"
+    except Exception:
+        return "CORRUPT"
+    return "VALID_SUCCESS"
+
+
+
+def _pod2m4b_manifest_proves_existing_success(output, episode):
+    """Fast pre-cap check for an output previously published by this validator.
+
+    The sidecar is trusted only when its schema/status, source identity, output
+    hash, show/episode identity, publication date, and chapter-artifact fields
+    all match. Full probing remains in the selected builder path.
+    """
+    output = Path(output)
+    manifest_path = _pod2m4b_identity_manifest_path(output)
+    if not output.is_file() or output.is_symlink() or not manifest_path.is_file():
+        return False
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict):
+            return False
+        source_path = Path(episode["path"]).expanduser().resolve()
+        source_sha256 = orphan_cleanup.sha256_file(source_path)
+        if (
+            manifest.get("schema_version") != 2
+            or manifest.get("status") != "VALID_SUCCESS"
+            or manifest.get("source_path") != str(source_path)
+            or manifest.get("source_sha256") != source_sha256
+            or manifest.get("output_path") != str(output.resolve())
+            or manifest.get("output_sha256") != orphan_cleanup.sha256_file(output)
+            or manifest.get("show") != str(episode.get("show") or "").strip()
+            or manifest.get("title") != str(episode.get("title") or "").strip()
+            or manifest.get("publication_date") != str(episode.get("publication_date") or "")
+            or manifest.get("duration_ms") != int(episode.get("duration_ms") or 0)
+            or not re.fullmatch(
+                r"[0-9a-f]{64}", str(manifest.get("chapter_artifact_sha256") or "")
+            )
+            or manifest.get("chapter_artifact_provenance") not in {
+                "publisher_timestamped_source",
+                "user_verified_transcript_alignment",
+                "approved_public_chapter_sidecar",
+            }
+            or not isinstance(manifest.get("chapter_count"), int)
+            or manifest.get("chapter_count", 0) < 1
+            or not re.fullmatch(r"[0-9a-f]{64}", str(manifest.get("notes_sha256") or ""))
+        ):
+            return False
+        return True
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+
+
+def _pod2m4b_backup_existing_files(paths, source_sha256):
+    """Copy and hash-verify legacy artifacts before any replacement."""
+    existing = [Path(path) for path in paths if Path(path).exists()]
+    if not existing:
+        return []
+    stamp = clock.now().strftime("%Y%m%d-%H%M%S")
+    backup_base = (
+        Path.home() / ".local" / "backups" / "pod2m4b" / "legacy-m4b"
+        / str(source_sha256)[:16]
+    )
+    backup_base.mkdir(parents=True, exist_ok=True)
+    backup_root = Path(tempfile.mkdtemp(prefix=stamp + "-", dir=str(backup_base)))
+    backups = []
+    try:
+        for original in existing:
+            if original.is_symlink() or not original.is_file():
+                raise RuntimeError(
+                    f"refusing to replace non-regular existing artifact: {original}"
+                )
+            destination = backup_root / original.name
+            temporary = destination.with_name(destination.name + ".partial")
+            shutil.copy2(original, temporary)
+            if orphan_cleanup.sha256_file(temporary) != orphan_cleanup.sha256_file(original):
+                raise RuntimeError(f"legacy backup verification failed: {original}")
+            os.replace(temporary, destination)
+            backups.append((destination, original))
+        return backups
+    except Exception:
+        for temporary in backup_root.glob("*.partial"):
+            temporary.unlink(missing_ok=True)
+        raise
+
+
+def _pod2m4b_fsync_directory(path):
+    """Best-effort directory fsync after atomic publication/restore."""
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    try:
+        descriptor = os.open(str(Path(path)), flags)
+    except OSError:
+        return
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _pod2m4b_restore_existing_files(backups, published_paths):
+    """Restore preserved files through verified same-directory atomic renames.
+
+    A rollback must not copy bytes directly over the original: interruption
+    during copy could leave the only user-visible copy truncated. Backups stay
+    intact so a failed restore can be retried.
+    """
+    backed_up = {Path(original) for _backup, original in backups}
+    for raw_path in published_paths:
+        path = Path(raw_path)
+        if path in backed_up or not path.exists():
+            continue
+        if path.is_symlink() or not path.is_file():
+            raise RuntimeError(
+                f"refusing to remove non-regular newly published artifact: {path}"
+            )
+        path.unlink()
+        _pod2m4b_fsync_directory(path.parent)
+
+    for backup, original in backups:
+        backup = Path(backup)
+        original = Path(original)
+        if backup.is_symlink() or not backup.is_file():
+            raise RuntimeError(f"verified rollback backup is unavailable: {backup}")
+        original.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix="." + original.name + ".restore.",
+            suffix=".partial",
+            dir=str(original.parent),
+        )
+        os.close(descriptor)
+        temporary = Path(temporary_name)
+        try:
+            shutil.copy2(backup, temporary)
+            backup_hash = orphan_cleanup.sha256_file(backup)
+            if orphan_cleanup.sha256_file(temporary) != backup_hash:
+                raise RuntimeError(
+                    f"rollback restore verification failed: {original}"
+                )
+            with temporary.open("rb") as handle:
+                os.fsync(handle.fileno())
+            os.replace(temporary, original)
+            _pod2m4b_fsync_directory(original.parent)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def _pod2m4b_record_completion(args, show, episode, output, source_sha256, chapters):
@@ -728,6 +966,9 @@ def _pod2m4b_single(args):
 
     work = None
     tmpout = None
+    identity_tmp = None
+    output = args.output / output_name
+
     try:
         info = probe(source)
         audio = [x for x in info.get("streams", []) if x.get("codec_type") == "audio"]
@@ -766,25 +1007,65 @@ def _pod2m4b_single(args):
         meta, chapters, total_ms = ffmeta_text(
             title, [episode], 0, global_tags=global_tags
         )
-        publisher_timestamp_count = len(note_chapters) + len(embedded_chapters)
+        publisher_timestamp_count = max(len(note_chapters), len(embedded_chapters))
         if _pod2m4b_chapter_review_required(
             chapters, publisher_timestamp_count, duration
         ):
             print(
-                "REVIEW_REQUIRED_INSUFFICIENT_PUBLISHER_CHAPTERS: "
-                f"{title} | chapters={len(chapters)} | "
-                f"duration_seconds={duration / 1000:.1f} | "
-                "single-episode mode does not generate topic chapters"
+                "CHAPTER_ARTIFACT_REJECTED: "
+                f"{title} | no verified timestamped publisher/source chapters"
             )
             return 2
+        source_identity_sha256 = orphan_cleanup.sha256_file(source)
+        single_show = str(getattr(args, "single_show", None) or source.parent.name).strip()
+        publication_date = publication_dates.parse_full_date(
+            tags.get("date") or tags.get("year") or tags.get("originaldate")
+        )
+        if not publication_date:
+            print(f"PUBLICATION_DATE_REJECTED: {title} | no verified full publication date")
+            return 2
+        try:
+            chapter_artifact = _pod2m4b_validate_chapter_artifact(
+                chapters, publisher_timestamp_count, duration,
+                source_identity_sha256,
+            )
+            print(
+                f"CHAPTER_ARTIFACT_VALIDATED: {title} | "
+                f"chapters={len(chapter_artifact['chapters'])} | "
+                f"provenance={chapter_artifact['artifact_provenance']} | "
+                f"artifact_sha256={chapter_artifact['artifact_sha256']} | "
+                f"source_sha256={source_identity_sha256}"
+            )
+        except (TypeError, ValueError) as exc:
+            print(f"CHAPTER_ARTIFACT_REJECTED: {title} | {exc}")
+            return 2
 
-        output = args.output / output_name
+        identity_path = _pod2m4b_identity_manifest_path(output)
+        expected_cover = bool(any(
+            stream.get("disposition", {}).get("attached_pic")
+            for stream in info.get("streams", [])
+        ))
         if output.exists():
-            raise RuntimeError(f"refusing to overwrite existing output: {output}")
+            audit_status = _pod2m4b_audit_existing_output(
+                output, chapters, duration,
+                source_path=source, source_sha256=source_identity_sha256,
+                show=single_show, title=title, publication_date=publication_date,
+                chapter_artifact=chapter_artifact, expected_notes=note_text,
+                expected_cover=expected_cover,
+            )
+            if audit_status == "VALID_SUCCESS":
+                print(f"SKIP_VALID_SUCCESS: {output}")
+                return 0
+            print(
+                f"LEGACY_OUTPUT_REPAIR_REQUIRED: {output} | "
+                f"classification={audit_status} | replacement=AUTHORIZED_AFTER_VALIDATION"
+            )
+
         _pod2m4b_cleanup_stale_partials(args.output, output.stem)
 
         work = Path(tempfile.mkdtemp(prefix="pod2m4b.single.", dir=str(STATE)))
         (work / "chapters.ffmeta").write_text(meta, encoding="utf-8")
+        cover = _pod2m4b_extract_attached_cover(source, info, work) if expected_cover else None
         fd, name = tempfile.mkstemp(prefix="." + output.stem + ".", suffix=".partial.m4b", dir=str(args.output))
         os.close(fd)
         tmpout = Path(name)
@@ -802,16 +1083,26 @@ def _pod2m4b_single(args):
         cmd = [
             "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
             "-i", source, "-f", "ffmetadata", "-i", work / "chapters.ffmeta",
-            "-map", "0:a:0", "-vn", "-sn", "-dn",
-            "-map_metadata", "1", "-map_chapters", "1",
-            "-metadata", f"title={title}", "-metadata", "album=Cinephobe",
+        ]
+        if cover is not None:
+            cmd += ["-i", cover]
+        cmd += ["-map", "0:a:0"]
+        if cover is not None:
+            cmd += ["-map", "2:v:0"]
+        cmd += [
+            "-sn", "-dn", "-map_metadata", "1", "-map_chapters", "1",
+            "-metadata", f"title={title}", "-metadata", f"album={single_show}",
+            "-metadata", f"date={publication_date}",
+            "-metadata", f"creation_time={publication_date}T00:00:00Z",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
             *([] if not note_text.strip() else [
                 "-metadata", f"description={note_text}",
                 "-metadata", f"comment={note_text}",
             ]),
-            "-movflags", "+faststart", "-f", "ipod", tmpout
         ]
+        if cover is not None:
+            cmd += ["-c:v", "copy", "-disposition:v:0", "attached_pic"]
+        cmd += ["-movflags", "+faststart", "-f", "ipod", tmpout]
         run(cmd)
 
         check = probe(tmpout)
@@ -844,10 +1135,55 @@ def _pod2m4b_single(args):
         if decode.returncode:
             raise RuntimeError("full audio decode failed: " + decode.stderr[-2000:])
 
-        if output.exists():
-            raise RuntimeError(f"refusing to overwrite output created during conversion: {output}")
-        os.rename(tmpout, output)
-        tmpout = None
+        check_tags = tagmap(check)
+        if (
+            str(check_tags.get("title") or "").strip() != title
+            or str(check_tags.get("album") or "").strip() != single_show
+            or publication_dates.parse_full_date(check_tags.get("date")) != publication_date
+        ):
+            raise RuntimeError("metadata validation failed: title, show, or publication date mismatch")
+        actual_cover = any(
+            stream.get("disposition", {}).get("attached_pic")
+            for stream in check.get("streams", [])
+        )
+        if bool(actual_cover) != bool(cover is not None):
+            raise RuntimeError("cover-art validation failed")
+        if orphan_cleanup.sha256_file(source) != source_identity_sha256:
+            raise RuntimeError("source changed during conversion; refusing identity record")
+        identity_tmp = identity_path.with_suffix(identity_path.suffix + ".partial")
+        manifest_payload = {
+            "schema_version": 2, "status": "VALID_SUCCESS",
+            "source_path": str(source.expanduser().resolve()),
+            "source_sha256": source_identity_sha256,
+            "output_path": str(output.resolve()),
+            "output_sha256": orphan_cleanup.sha256_file(tmpout),
+            "show": single_show, "title": title,
+            "publication_date": publication_date, "duration_ms": int(duration),
+            "chapter_artifact_sha256": chapter_artifact["artifact_sha256"],
+            "chapter_artifact_provenance": chapter_artifact["artifact_provenance"],
+            "chapter_count": len(chapters),
+            "notes_sha256": hashlib.sha256(note_text.encode("utf-8")).hexdigest(),
+            "cover_present": bool(cover is not None),
+        }
+        identity_tmp.write_text(
+            json.dumps(manifest_payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        backups = _pod2m4b_backup_existing_files(
+            [output, identity_path], source_identity_sha256
+        )
+        published = []
+        try:
+            os.replace(tmpout, output)
+            published.append(output)
+            tmpout = None
+            os.replace(identity_tmp, identity_path)
+            published.append(identity_path)
+        except Exception:
+            _pod2m4b_restore_existing_files(backups, published)
+            raise
+        finally:
+            identity_tmp.unlink(missing_ok=True)
         print(f"SUCCESS: {output}")
         print(f"VALIDATED: one audio stream, {n_chapters} chapters, full decode passed")
         return 0
@@ -859,6 +1195,8 @@ def _pod2m4b_single(args):
                 pass
         if work is not None:
             shutil.rmtree(work, ignore_errors=True)
+        if identity_tmp is not None:
+            identity_tmp.unlink(missing_ok=True)
         try:
             (lock / "pid").unlink()
         except FileNotFoundError:
@@ -1302,6 +1640,74 @@ def _pod2m4b_recovery_override(show, title, duration_seconds):
     return None
 
 
+def _pod2m4b_validate_imported_sidecar_artifact(sidecar, episode, parsed_chapters):
+    """Require an approved manifest binding imported chapters to exact local audio."""
+    manifest_path = Path(str(sidecar) + ".json")
+    if not manifest_path.is_file():
+        raise RuntimeError(
+            f"chapter sidecar has no source-bound validation manifest: {manifest_path}"
+        )
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"chapter artifact manifest is unreadable: {manifest_path}") from exc
+    if (not isinstance(manifest, dict)
+            or manifest.get("schema_version") != 1
+            or manifest.get("status") != "VALIDATED"
+            or manifest.get("review_status") != "APPROVED"
+            or manifest.get("artifact_type") != "public_chapter_import"):
+        raise RuntimeError("chapter artifact manifest is not validated and approved")
+
+    normalize = lambda value: " ".join(str(value or "").split()).casefold()
+    if normalize(manifest.get("show")) != normalize(episode.get("show")):
+        raise RuntimeError("chapter artifact manifest show identity mismatch")
+    if normalize(manifest.get("episode_title")) != normalize(episode.get("title")):
+        raise RuntimeError("chapter artifact manifest episode identity mismatch")
+
+    source_path = Path(episode["path"]).expanduser().resolve()
+    if manifest.get("source_audio_path") != str(source_path):
+        raise RuntimeError("chapter artifact manifest source path mismatch")
+    source_sha256 = str(manifest.get("source_audio_sha256") or "").lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", source_sha256):
+        raise RuntimeError("chapter artifact manifest has no valid source SHA-256")
+    if orphan_cleanup.sha256_file(source_path) != source_sha256:
+        raise RuntimeError("chapter artifact source SHA-256 mismatch")
+
+    duration_ms_value = int(episode.get("duration_ms") or 0)
+    if (isinstance(manifest.get("duration_ms"), bool)
+            or not isinstance(manifest.get("duration_ms"), int)
+            or manifest["duration_ms"] != duration_ms_value):
+        raise RuntimeError("chapter artifact source duration mismatch")
+    if manifest.get("sidecar_path") != str(Path(sidecar).expanduser().resolve()):
+        raise RuntimeError("chapter artifact sidecar path mismatch")
+    expected_sidecar_sha256 = hashlib.sha256(
+        Path(sidecar).read_bytes()
+    ).hexdigest()
+    if manifest.get("sidecar_sha256") != expected_sidecar_sha256:
+        raise RuntimeError("chapter artifact sidecar SHA-256 mismatch")
+
+    source = manifest.get("source")
+    if (not isinstance(source, dict) or not str(source.get("type") or "").strip()
+            or not str(source.get("url") or "").startswith(("http://", "https://"))):
+        raise RuntimeError("chapter artifact manifest has invalid public source provenance")
+    manifest_chapters = manifest.get("chapters")
+    if not isinstance(manifest_chapters, list) or len(manifest_chapters) != len(parsed_chapters):
+        raise RuntimeError("chapter artifact manifest chapter count mismatch")
+    for index, (item, parsed) in enumerate(zip(manifest_chapters, parsed_chapters), 1):
+        if not isinstance(item, dict):
+            raise RuntimeError(f"chapter artifact manifest entry {index} is malformed")
+        expected = (
+            item.get("start_ms"), item.get("end_ms"),
+            " ".join(str(item.get("title") or "").split()),
+        )
+        actual = (parsed[0], parsed[1], " ".join(str(parsed[2] or "").split()))
+        if expected != actual:
+            raise RuntimeError(
+                f"chapter artifact manifest entry {index} differs from sidecar"
+            )
+    return len(parsed_chapters)
+
+
 def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     """Build episode-local chapters; HTML and embedded timestamps share one timeline."""
     note_blob = episode["notes"]
@@ -1340,21 +1746,51 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     by_start = {start: title for start, title in embedded_items}
     for start, title in note_items:
         by_start.setdefault(start, title)
-    chapter_marker_count = len(note_items)
+    # Both publisher timestamped notes and source-embedded chapters are
+    # authoritative timestamp artifacts tied to this exact audio file.
+    chapter_marker_count = max(len(note_items), len(embedded_items))
+    episode["_chapter_artifact_provenance"] = (
+        "publisher_timestamped_source" if chapter_marker_count else ""
+    )
     recovery_override = _pod2m4b_recovery_override(
         episode.get("show", ""), episode.get("title", ""),
         episode["duration_ms"] / 1000,
     )
-    if recovery_override:
+    if (recovery_override
+            and recovery_override.get("source_type")
+            == "user_verified_transcript_chapter_index"):
         for start, title in recovery_override["chapter_items"]:
             by_start[start] = title
-        chapter_marker_count = max(chapter_marker_count, len(recovery_override["chapter_items"]))
+        chapter_marker_count = max(
+            chapter_marker_count, len(recovery_override["chapter_items"])
+        )
+        episode["_chapter_artifact_provenance"] = (
+            "user_verified_transcript_alignment"
+        )
         source_url = str(recovery_override.get("source_url") or "").strip()
         if source_url:
             note_blob += "\n\n[RECOVERED TIMESTAMPED TRANSCRIPT]\nSource: " + source_url
-            note_blob += "\nChapter labels are transcript-derived and marked with *."
+        note_blob += "\nChapter labels are transcript-derived and marked with *."
     if sidecar.is_file():
-        parsed = _pod2m4b_read_sidecar(sidecar, episode["duration_ms"])
+        try:
+            parsed = _pod2m4b_read_sidecar(sidecar, episode["duration_ms"])
+            if episode.get("path"):
+                sidecar_artifact_count = _pod2m4b_validate_imported_sidecar_artifact(
+                    sidecar, episode, parsed
+                )
+                chapter_marker_count = max(
+                    chapter_marker_count, sidecar_artifact_count
+                )
+                if not note_items and not embedded_items:
+                    episode["_chapter_artifact_provenance"] = (
+                        "approved_public_chapter_sidecar"
+                    )
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(
+                f"UNTRUSTED_CHAPTER_SIDECAR_IGNORED: "
+                f"{episode.get('show', '')} / {episode.get('title', '')} | {exc}"
+            )
+            parsed = []
         for start, _end, title in parsed:
             by_start[start] = title
     subchapters = sorted(by_start.items())
@@ -1382,15 +1818,89 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
 
 
 def _pod2m4b_chapter_review_required(chapters, publisher_timestamp_count, duration_ms):
-    """Require review when publisher timestamps are absent and duration targets are unmet."""
-    if int(publisher_timestamp_count or 0) > 0:
-        return False
-    duration_ms = max(0, int(duration_ms or 0))
-    # Tiny synthetic clips and short inserts are not podcast episodes.
-    if duration_ms < 120_000:
-        return False
-    target = 10 if duration_ms >= 3_600_000 else 5 if duration_ms >= 1_800_000 else 4
-    return len(chapters) < target
+    """Every conversion requires at least one validated timestamp source."""
+    try:
+        return int(publisher_timestamp_count or 0) < 1
+    except (TypeError, ValueError, OverflowError):
+        return True
+
+
+def _pod2m4b_validate_chapter_artifact(
+    chapters, timestamp_source_count, duration_ms, source_sha256,
+    artifact_provenance="publisher_timestamped_source",
+):
+    """Validate the complete timestamped chapter plan against its exact source.
+
+    This is deliberately independent of chapter-count targets: ten invented or
+    un-attested chapters are not a substitute for a timestamp artifact.
+    Publisher notes and chapters embedded in the source audio qualify. Generated
+    transcript chapters must first be persisted as a source-hash-bound artifact
+    with verified alignment; static review overrides do not qualify by themselves.
+    """
+    if (isinstance(timestamp_source_count, bool)
+            or not isinstance(timestamp_source_count, int)
+            or timestamp_source_count < 1):
+        raise ValueError("no verified timestamped chapter evidence is present")
+    if artifact_provenance not in {
+        "publisher_timestamped_source",
+        "user_verified_transcript_alignment",
+        "approved_public_chapter_sidecar",
+    }:
+        raise ValueError("chapter artifact provenance is not approved")
+    if (isinstance(duration_ms, bool) or not isinstance(duration_ms, int)
+            or duration_ms <= 0):
+        raise ValueError("chapter artifact has no valid source duration")
+    source_sha256 = str(source_sha256 or "").lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", source_sha256):
+        raise ValueError("chapter artifact is not bound to a valid source SHA-256")
+    if not isinstance(chapters, (list, tuple)) or not chapters:
+        raise ValueError("chapter artifact contains no chapters")
+
+    first_chapter = chapters[0]
+    if not isinstance(first_chapter, (list, tuple)) or len(first_chapter) < 3:
+        raise ValueError("chapter artifact entry 1 is malformed")
+    first_start = first_chapter[0]
+    if isinstance(first_start, bool) or not isinstance(first_start, int):
+        raise ValueError("chapter artifact entry 1 has non-integer timing")
+    if first_start != 0:
+        raise ValueError("chapter artifact must begin at 00:00")
+
+    normalized = []
+    previous_end = 0
+    for index, chapter in enumerate(chapters, 1):
+        if not isinstance(chapter, (list, tuple)) or len(chapter) < 3:
+            raise ValueError(f"chapter artifact entry {index} is malformed")
+        start, end, title = chapter[:3]
+        if (isinstance(start, bool) or not isinstance(start, int)
+                or isinstance(end, bool) or not isinstance(end, int)):
+            raise ValueError(f"chapter artifact entry {index} has non-integer timing")
+        title = " ".join(str(title or "").split())
+        if not title:
+            raise ValueError(f"chapter artifact entry {index} has no title")
+        if start != previous_end or end <= start or end > duration_ms:
+            raise ValueError(
+                f"chapter artifact entry {index} has a gap, overlap, or out-of-range boundary"
+            )
+        normalized.append({"start_ms": start, "end_ms": end, "title": title})
+        previous_end = end
+    if normalized[0]["start_ms"] != 0:
+        raise ValueError("chapter artifact must begin at 00:00")
+    if previous_end != duration_ms:
+        raise ValueError("chapter artifact does not cover the complete source duration")
+
+    artifact_payload = {
+        "schema_version": 1,
+        "status": "VALIDATED",
+        "source_sha256": source_sha256,
+        "duration_ms": duration_ms,
+        "chapter_evidence_count": timestamp_source_count,
+        "artifact_provenance": artifact_provenance,
+        "chapters": normalized,
+    }
+    artifact_payload["artifact_sha256"] = hashlib.sha256(
+        json.dumps(artifact_payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    return artifact_payload
 
 
 def _pod2m4b_build_episode(
@@ -1463,6 +1973,24 @@ def _pod2m4b_build_episode(
     write_txt = not no_txt and bool(note_blob.strip())
     source_identity_path = episode['path'].expanduser().resolve()
     source_identity_sha256 = orphan_cleanup.sha256_file(source_identity_path)
+    try:
+        chapter_artifact = _pod2m4b_validate_chapter_artifact(
+            chapters, int(sub_count or 0), int(episode["duration_ms"]),
+            source_identity_sha256,
+            episode.get("_chapter_artifact_provenance", "publisher_timestamped_source"),
+        )
+        print(
+            f"CHAPTER_ARTIFACT_VALIDATED: {show} / {episode['title']} | "
+            f"chapters={len(chapter_artifact['chapters'])} | "
+            f"provenance={chapter_artifact['artifact_provenance']} | "
+            f"artifact_sha256={chapter_artifact['artifact_sha256']} | "
+            f"source_sha256={source_identity_sha256}"
+        )
+    except (TypeError, ValueError) as exc:
+        print(
+            f"CHAPTER_ARTIFACT_REJECTED: {show} / {episode['title']} | {exc}"
+        )
+        return "review"
     ledger_record = completion_ledger.get_record(
         source_identity_sha256, show, episode["title"], str(source_identity_path)
     )
@@ -1503,34 +2031,36 @@ def _pod2m4b_build_episode(
     )
     if write_txt and has_provenance:
         note_blob = note_blob.rstrip() + "\n\n" + provenance_block + "\n"
+    identity_path = _pod2m4b_identity_manifest_path(output)
     if output.exists():
-        if _pod2m4b_existing_output_valid(output, chapters, total_ms):
+        expected_cover = bool(
+            episode.get("info") and any(
+                stream.get("disposition", {}).get("attached_pic")
+                for stream in episode["info"].get("streams", [])
+            )
+        )
+        audit_status = _pod2m4b_audit_existing_output(
+            output, chapters, total_ms,
+            source_path=source_identity_path,
+            source_sha256=source_identity_sha256,
+            show=show, title=episode["title"],
+            publication_date=publication_date,
+            chapter_artifact=chapter_artifact,
+            expected_notes=embedded_note_text,
+            expected_cover=expected_cover,
+        )
+        if audit_status == "VALID_SUCCESS":
             if write_txt and not notes_out.exists():
                 _pod2m4b_write_notes_if_missing(notes_out, note_blob)
             _pod2m4b_record_completion(
                 args, show, episode, output, source_identity_sha256, chapters
             )
-            print(f"SKIP_VALIDATED: {output}")
+            print(f"SKIP_VALID_SUCCESS: {output}")
             return "skipped"
-        else:
-            recovery_override = _pod2m4b_recovery_override(
-                show, episode["title"], episode["duration_ms"] / 1000
-            )
-            if recovery_override:
-                original_output = output
-                output = show_dir / (stem + ".chapters-recovered.m4b")
-                notes_out = show_dir / (stem + ".chapters-recovered.txt")
-                print(f"PRESERVED_UNVERIFIED_ORIGINAL: {original_output}")
-                if output.exists():
-                    if _pod2m4b_existing_output_valid(output, chapters, total_ms):
-                        print(f"SKIP_VALIDATED_RECOVERY: {output}")
-                    else:
-                        print(f"SKIP_UNVERIFIED_RECOVERY: {output} (preserved)")
-                    return "skipped"
-                print(f"RECOVERY_OUTPUT: {output}")
-            else:
-                print(f"SKIP_UNVERIFIED_EXISTING: {output} (preserved; replacement is disabled)")
-                return "skipped"
+        print(
+            f"LEGACY_OUTPUT_REPAIR_REQUIRED: {output} | "
+            f"classification={audit_status} | replacement=AUTHORIZED_AFTER_VALIDATION"
+        )
     review_required = _pod2m4b_chapter_review_required(
         chapters, sub_count, episode["duration_ms"]
     )
@@ -1568,6 +2098,7 @@ def _pod2m4b_build_episode(
     work = Path(tempfile.mkdtemp(prefix="pod2m4b.episode.", dir=str(STATE)))
     tmpout = None
     tmpnotes = None
+    identity_tmp = None
     try:
         (work / "chapters.ffmeta").write_text(meta, encoding="utf-8")
         fd, name = tempfile.mkstemp(
@@ -1656,45 +2187,56 @@ def _pod2m4b_build_episode(
                 "full audio decode failed: " + decode.stderr[-2000:]
             )
 
-        backups = []
+        if orphan_cleanup.sha256_file(episode["path"]) != source_identity_sha256:
+            raise RuntimeError(
+                f"source changed during conversion; refusing identity record: {episode['path']}"
+            )
+        identity_tmp = identity_path.with_suffix(identity_path.suffix + ".partial")
+        manifest_payload = {
+            "schema_version": 2,
+            "status": "VALID_SUCCESS",
+            "source_path": str(source_identity_path),
+            "source_sha256": source_identity_sha256,
+            "output_path": str(output.resolve()),
+            "output_sha256": orphan_cleanup.sha256_file(tmpout),
+            "show": str(show).strip(),
+            "title": str(episode["title"]).strip(),
+            "publication_date": str(publication_date),
+            "duration_ms": int(total_ms),
+            "chapter_artifact_sha256": chapter_artifact["artifact_sha256"],
+            "chapter_artifact_provenance": chapter_artifact["artifact_provenance"],
+            "chapter_count": len(chapters),
+            "notes_sha256": hashlib.sha256(
+                embedded_note_text.encode("utf-8")
+            ).hexdigest(),
+            "cover_present": bool(cover is not None),
+        }
+        identity_tmp.write_text(
+            json.dumps(manifest_payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        backup_paths = [output, identity_path]
+        if tmpnotes is not None:
+            backup_paths.append(notes_out)
+        backups = _pod2m4b_backup_existing_files(
+            backup_paths, source_identity_sha256
+        )
         published = []
-        stamp = clock.now().strftime("%Y%m%d-%H%M%S")
         try:
-            publish_paths = [output] + ([] if tmpnotes is None else [notes_out])
-            for old in publish_paths:
-                if old.exists():
-                    raise RuntimeError(
-                        f"output appeared during conversion; refusing overwrite: {old}"
-                    )
-            os.rename(tmpout, output)
+            os.replace(tmpout, output)
             published.append(output)
             tmpout = None
             if tmpnotes is not None:
-                os.rename(tmpnotes, notes_out)
+                os.replace(tmpnotes, notes_out)
                 published.append(notes_out)
                 tmpnotes = None
+            os.replace(identity_tmp, identity_path)
+            published.append(identity_path)
         except Exception:
-            for path in published:
-                try:
-                    path.unlink()
-                except OSError:
-                    pass
-            for backup, old in backups:
-                if backup.exists() and not old.exists():
-                    backup.rename(old)
+            _pod2m4b_restore_existing_files(backups, published)
             raise
-        identity_path = output.with_name(output.stem + '.source.json')
-        identity_tmp = identity_path.with_suffix(identity_path.suffix + '.partial')
-        if orphan_cleanup.sha256_file(episode['path']) != source_identity_sha256:
-            raise RuntimeError(f"source changed during conversion; refusing identity record: {episode['path']}")
-        identity_tmp.write_text(json.dumps({
-            'source_path': str(episode['path'].expanduser().resolve()),
-            'source_sha256': source_identity_sha256,
-            'output_sha256': orphan_cleanup.sha256_file(output),
-            'output_path': str(output.resolve()),
-            'schema_version': 1,
-        }, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-        os.replace(identity_tmp, identity_path)
+        finally:
+            identity_tmp.unlink(missing_ok=True)
         _pod2m4b_record_completion(
             args, show, episode, output, source_identity_sha256, chapters
         )
@@ -1705,7 +2247,7 @@ def _pod2m4b_build_episode(
         )
         return "built"
     finally:
-        for path in (tmpout, tmpnotes):
+        for path in (tmpout, tmpnotes, identity_tmp):
             if path is not None:
                 try:
                     path.unlink()
@@ -1757,6 +2299,114 @@ def _pod2m4b_select_publication_queue(queue, limit=6):
         raise ValueError("publication queue limit must be positive")
     ranked = sorted(queue, key=_pod2m4b_publication_sort_key)
     return ranked[:limit], ranked[limit:]
+
+def _pod2m4b_listening_priority_sort_key(episode, priority_config, now_timestamp=None):
+    """Apply the four listening/readiness tiers, then verified publication dates.
+
+    Download mtime is used only to identify recent downloads for tier 1; it is
+    never interpreted as a publication date or used as the within-tier date.
+    """
+    publication_date = publication_dates.parse_full_date(
+        episode.get("publication_date")
+    )
+    if not publication_date:
+        raise ValueError("listening-priority queue requires a verified full publication date")
+    publication_ordinal = dt.date.fromisoformat(publication_date).toordinal()
+    show = str(episode.get("show") or "")
+    title = str(episode.get("title") or "")
+    priority = priority_config["aliases"].get(
+        listening_priority_planner.normalize_show(show)
+    )
+    listening_seconds = int(priority["listening_seconds"]) if priority else 0
+    duration_ms_value = int(episode.get("duration_ms") or 0)
+    duration_seconds = duration_ms_value / 1000
+    embedded_count = len(_pod2m4b_embedded_chapter_items(
+        episode.get("info"), duration_seconds
+    ))
+    note_count = len(episode.get("subchapters") or [])
+    sidecar_count = 0
+    sidecar_source = ""
+    sidecar_path = episode.get("sidecar_path")
+    if sidecar_path and "_queue_sidecar_timestamp_count" in episode:
+        sidecar_count = int(episode["_queue_sidecar_timestamp_count"] or 0)
+        sidecar_source = "approved_public_chapter_sidecar" if sidecar_count else ""
+    elif sidecar_path and Path(sidecar_path).is_file():
+        try:
+            parsed_sidecar = _pod2m4b_read_sidecar(
+                Path(sidecar_path), duration_ms_value
+            )
+            sidecar_count = _pod2m4b_validate_imported_sidecar_artifact(
+                Path(sidecar_path), episode, parsed_sidecar
+            )
+            sidecar_source = "approved_public_chapter_sidecar"
+        except (OSError, RuntimeError, ValueError) as exc:
+            episode["_queue_sidecar_timestamp_count"] = 0
+            episode["_queue_sidecar_error"] = str(exc)
+        else:
+            episode["_queue_sidecar_timestamp_count"] = sidecar_count
+
+    override_count = 0
+    override_source = ""
+    if "_queue_override_timestamp_count" in episode:
+        override_count = int(episode["_queue_override_timestamp_count"] or 0)
+        override_source = (
+            "user_verified_transcript_alignment" if override_count else ""
+        )
+    else:
+        override = _pod2m4b_recovery_override(
+            show, title, duration_seconds
+        )
+        if (override
+                and override.get("source_type")
+                == "user_verified_transcript_chapter_index"):
+            override_count = len(override["chapter_items"])
+            override_source = "user_verified_transcript_alignment"
+        episode["_queue_override_timestamp_count"] = override_count
+
+    timestamp_count = max(
+        note_count, embedded_count, sidecar_count, override_count
+    )
+    if override_count and override_count >= max(note_count, embedded_count, sidecar_count):
+        evidence_source = override_source
+    elif sidecar_count and sidecar_count >= max(note_count, embedded_count):
+        evidence_source = sidecar_source
+    elif note_count or embedded_count:
+        evidence_source = "publisher_timestamped_source"
+    elif sidecar_count:
+        evidence_source = sidecar_source
+    else:
+        evidence_source = (
+            "rejected_sidecar" if episode.get("_queue_sidecar_error") else "missing"
+        )
+    has_usable_timestamps = timestamp_count >= 2
+    now_timestamp = (
+        clock.now().timestamp() if now_timestamp is None else float(now_timestamp)
+    )
+    recent_days = int(priority_config["recent_download_days"])
+    downloaded_at = float(episode.get("download_mtime") or 0)
+    recent_download = downloaded_at > 0 and downloaded_at >= (
+        now_timestamp - recent_days * 86400
+    )
+
+    if priority and recent_download and has_usable_timestamps:
+        tier = 1
+    elif has_usable_timestamps:
+        tier = 2
+    elif priority:
+        tier = 3
+    else:
+        tier = 4
+    return (
+        tier,
+        -listening_seconds if tier in (1, 3) else 0,
+        -publication_ordinal,
+        listening_priority_planner.normalize_show(show),
+        title.casefold(),
+        str(episode.get("path") or "").casefold(),
+        timestamp_count,
+        evidence_source,
+    )
+
 
 def _pod2m4b_filter_episode_queue(queue, source):
     """Restrict a batch run to one exact source path; fail closed if absent."""
@@ -2171,7 +2821,7 @@ def _pod2m4b_list_show_items(show_dir):
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--dry-run',action='store_true')
-    ap.add_argument('--limit', type=int, default=6, help='maximum verified episodes to process (default: 6)')
+    ap.add_argument('--limit', type=int, default=6, help='maximum episodes selected in one batch (1-10; default: 6)')
     ap.add_argument('--prune-deleted-sources', action='store_true', help='preview M4Bs whose original source was deleted')
     ap.add_argument('--confirm-prune', action='store_true', help='delete previewed orphan M4Bs and companion TXT files')
     ap.add_argument('--audit', action='store_true', help='read-only audit of source episodes; no media changes')
@@ -2204,9 +2854,10 @@ def main():
     ap.add_argument('--single-source',type=Path,help='build one standalone M4B from one source file')
     ap.add_argument('--single-title',help='title and default full-recording chapter title')
     ap.add_argument('--single-output-name',help='output filename for standalone mode')
+    ap.add_argument('--single-show',help='actual podcast/show name for standalone album metadata')
     args=ap.parse_args()
-    if args.limit < 1:
-        ap.error('--limit must be at least 1')
+    if args.limit < 1 or args.limit > 10:
+        ap.error('--limit must be between 1 and 10; one batch may not exceed 10 episodes')
     if args.confirm_prune and not args.prune_deleted_sources:
         ap.error('--confirm-prune requires --prune-deleted-sources')
     if args.mark_consumed and not args.episode_source:
@@ -2459,8 +3110,18 @@ def main():
                     download_date, download_date_source = _pod2m4b_download_date(
                         p, download_stat.st_mtime
                     )
+                    notes_root = args.output / "Podcast-Notes"
+                    sidecar_candidates = [
+                        notes_root / _pod2m4b_safe_stem(sd.name) / (p.stem + ".ffmeta"),
+                        notes_root / (p.stem + ".ffmeta"),
+                    ]
+                    sidecar_path = next(
+                        (candidate for candidate in sidecar_candidates if candidate.is_file()),
+                        sidecar_candidates[0],
+                    )
                     queue.append({
-                        'path': p, 'download_mtime_ns': download_stat.st_mtime_ns,
+                        'path': p, 'sidecar_path': sidecar_path,
+                        'download_mtime_ns': download_stat.st_mtime_ns,
                         'download_mtime': download_stat.st_mtime,
                         'info': info, 'tags': tags,
                         'title': title, 'notes': note_text,
@@ -2498,52 +3159,117 @@ def main():
                 f"| raw={episode.get('publication_date_raw', '')!r}"
             )
         eligible = [episode for episode in queue if episode not in held]
-        # The limit is a target for new outputs, not a cap on candidates.
-        # Existing outputs are detected inside _pod2m4b_build_episode; they
-        # must not consume the batch target or starve newer unconverted files.
-        queue = sorted(eligible, key=_pod2m4b_publication_sort_key)
-        deferred_candidates = 0
-        print(
-            f"PUBLICATION_DATE_ORDER: newest-first | verified={len(eligible)} "
-            f"| candidates={len(queue)} | build_target="
-            f"{'unlimited' if args.episode_source else args.limit} "
-            f"| held={len(held)}"
-        )
-        total = len(queue)
-        shows = len(show_episode_counts)
+        # Resolve deterministic output names for the entire eligible library,
+        # then remove already-validated outputs before applying the batch cap.
         duplicate_stems = {}
-        for episode in queue:
+        for episode in eligible:
             key = (
-                episode['show'],
+                episode["show"],
                 _pod2m4b_safe_stem(
-                    episode['title'] or episode['path'].stem
+                    episode["title"] or episode["path"].stem
                 ).casefold(),
             )
             duplicate_stems[key] = duplicate_stems.get(key, 0) + 1
-        print(
-            f'PROCESSING_ORDER: publication-date-newest-first | episodes={total} | '
-            f'shows={shows} | probe_failed={probe_failed} '
-            f'scanned={available_candidates} deferred={deferred_candidates}'
-        )
-        would_build = 0
-        for index, episode in enumerate(queue, 1):
-            if (not args.episode_source
-                    and built + would_build >= args.limit):
-                deferred_candidates = total - index + 1
-                break
-            show = episode['show']
+        for episode in eligible:
+            show = episode["show"]
+            show_key = _pod2m4b_safe_stem(show).casefold()
+            episode["output_show"] = _pod2m4b_show_output_name(
+                show, sanitized_show_counts.get(show_key, 0) > 1
+            )
             duplicate_key = (
                 show,
                 _pod2m4b_safe_stem(
-                    episode['title'] or episode['path'].stem
+                    episode["title"] or episode["path"].stem
                 ).casefold(),
             )
-            episode['output_stem'] = _pod2m4b_episode_output_stem(
-                episode['title'], episode['path'],
+            episode["output_stem"] = _pod2m4b_episode_output_stem(
+                episode["title"], episode["path"],
                 duplicate_stems[duplicate_key] > 1,
                 show=show,
-                publication_date=episode.get('publication_date') or 'Unknown Date',
+                publication_date=episode.get("publication_date"),
             )
+
+        priority_config_path = Path(__file__).with_name("listening_priority.json")
+        priority_config = listening_priority_planner.load_priority_config(
+            priority_config_path
+        )
+        already_valid = []
+        needs_work = []
+        for episode in eligible:
+            output_path = (
+                args.output / episode["output_show"]
+                / (episode["output_stem"] + ".m4b")
+            )
+            if (
+                not getattr(args, "rebuild_completed", False)
+                and _pod2m4b_manifest_proves_existing_success(output_path, episode)
+            ):
+                already_valid.append(episode)
+                print(
+                    f"PREEXISTING_VALID_SUCCESS: {episode['show']} / "
+                    f"{episode['title']} | output={output_path}"
+                )
+            else:
+                needs_work.append(episode)
+        ranked_queue = sorted(
+            needs_work,
+            key=lambda episode: _pod2m4b_listening_priority_sort_key(
+                episode, priority_config
+            ),
+        )
+        deferred_candidates = 0
+        if not args.episode_source:
+            deferred_candidates = max(0, len(ranked_queue) - args.limit)
+            queue = ranked_queue[:args.limit]
+        else:
+            queue = ranked_queue
+        print(
+            "QUEUE_PRIORITY: four listening/readiness tiers; verified publication "
+            "date newest-first within each show-priority group "
+            f"| priority_shows={priority_config['show_count']} "
+            f"| recent_download_days={priority_config['recent_download_days']}"
+        )
+        print(
+            f"BATCH_SELECTION: verified_candidates={len(eligible)} "
+            f"| selected_episodes={len(queue)} | deferred={deferred_candidates} "
+            f"| hard_max=10 | held_publication_date={len(held)} "
+            f"| preexisting_valid_success={len(already_valid)}"
+        )
+        total = len(queue)
+        shows = len(show_episode_counts)
+        print(
+            f'PROCESSING_ORDER: listening-priority/readiness-tier then '
+            f'publication-date-newest-first | episodes={total} | '
+            f'shows={shows} | probe_failed={probe_failed} '
+            f'scanned={available_candidates} deferred={deferred_candidates}'
+        )
+        for preview_index, preview_episode in enumerate(queue, 1):
+            preview_key = _pod2m4b_listening_priority_sort_key(
+                preview_episode, priority_config
+            )
+            print(
+                f'BATCH_PREVIEW [{preview_index}/{total}]: tier={preview_key[0]} '
+                f'| publication={preview_episode["publication_date"]} '
+                f'| show={preview_episode["show"]} '
+                f'| episode={preview_episode["title"]} '
+                f'| chapter_evidence={preview_key[6]} '
+                f'| artifact_source={preview_key[7]}'
+            )
+        print(f'BATCH_PREVIEW_COMPLETE: selected={total} | max=10')
+        if not args.dry_run and not args.episode_source:
+            if not __import__('sys').stdin.isatty():
+                raise RuntimeError(
+                    "interactive batch confirmation is required; run --dry-run "
+                    "to preview without conversion, or rerun from an interactive "
+                    "Termux terminal"
+                )
+            answer = input("Type CONVERT to build exactly the batch shown above: ").strip()
+            if answer != "CONVERT":
+                print("BATCH_CONVERSION_ABORTED: confirmation did not match")
+                return 2
+        would_build = 0
+        for index, episode in enumerate(queue, 1):
+            show = episode['show']
             print(
                 f'QUEUE [{index}/{total}]: '
                 f'publication={episode["publication_date"]} '
@@ -2555,12 +3281,7 @@ def main():
                 result = _pod2m4b_build_episode(
                     args, show, episode, args.output / 'Podcast-Notes',
                     include_show_html=(show_episode_counts[show] == 1),
-                    output_show=_pod2m4b_show_output_name(
-                        show,
-                        sanitized_show_counts[
-                            _pod2m4b_safe_stem(show).casefold()
-                        ] > 1,
-                    ),
+                    output_show=episode["output_show"],
                 )
                 if result == "built":
                     built += 1

@@ -654,18 +654,29 @@ class SingleModeExecutionTests(unittest.TestCase):
             single_source=self.source,
             single_title=None,
             single_output_name=None,
+            single_show="Test Show",
             output=self.output,
             dry_run=False,
         )
         self.info = {
-            "format": {"duration": "10.0", "tags": {"title": "Episode", "date": "2026-12-21"}},
+            "format": {"duration": "10.0", "tags": {
+                "title": "Episode", "date": "2026-12-21",
+                "description": "00:00 Opening\n00:01 Main topic",
+            }},
             "streams": [{"codec_type": "audio", "tags": {}}],
             "chapters": [],
         }
         self.valid_output_info = {
-            "format": {"duration": "10.0", "tags": {"date": "2026-12-21"}},
+            "format": {"duration": "10.0", "tags": {
+                "title": "episode", "album": "Test Show", "date": "2026-12-21",
+                "description": "[DESCRIPTION]\n00:00 Opening\n00:01 Main topic",
+                "comment": "[DESCRIPTION]\n00:00 Opening\n00:01 Main topic",
+            }},
             "streams": [{"codec_type": "audio", "tags": {}}],
-            "chapters": [{"start_time": "0", "end_time": "10"}],
+            "chapters": [
+                {"start_time": "0", "end_time": "1"},
+                {"start_time": "1", "end_time": "10"},
+            ],
         }
 
     def tearDown(self):
@@ -747,18 +758,30 @@ class SingleModeExecutionTests(unittest.TestCase):
         self.assertFalse(list(self.output.glob("*.partial.m4b")))
         self.assertFalse((self.state / "lock").exists())
 
-    def test_single_mode_refuses_existing_output_without_conversion(self):
+    def test_single_mode_replaces_invalid_legacy_output_after_verified_build(self):
         self.output.mkdir(parents=True)
         final = self.output / "episode.m4b"
-        final.write_bytes(b"preserve-existing")
+        final.write_bytes(b"legacy-output-without-chapter-manifest")
+        commands = []
         with patch.object(pod2m4b, "STATE", self.state), \
-             patch.object(pod2m4b, "probe", return_value=self.info), \
-             patch.object(pod2m4b, "run") as ffmpeg:
-            with self.assertRaisesRegex(RuntimeError, "refusing to overwrite"):
-                pod2m4b._pod2m4b_single(self.args)
+             patch.object(Path, "home", return_value=self.source.parent / "home"), \
+             patch.object(pod2m4b, "probe", side_effect=[self.info, self.valid_output_info]), \
+             patch.object(pod2m4b, "run", side_effect=self._fake_ffmpeg(commands)), \
+             patch.object(
+                 pod2m4b.subprocess, "run",
+                 return_value=subprocess.CompletedProcess(["ffmpeg"], 0, "", ""),
+             ):
+            result = pod2m4b._pod2m4b_single(self.args)
 
-        ffmpeg.assert_not_called()
-        self.assertEqual(final.read_bytes(), b"preserve-existing")
+        self.assertEqual(result, 0)
+        self.assertEqual(final.read_bytes(), b"mock-m4b-output")
+        backups = list((self.source.parent / "home" / ".local" / "backups"
+                        / "pod2m4b" / "legacy-m4b").rglob("episode.m4b"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), b"legacy-output-without-chapter-manifest")
+        manifest = json.loads((self.output / "episode.source.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["status"], "VALID_SUCCESS")
+        self.assertEqual(manifest["show"], "Test Show")
         self.assertFalse((self.state / "lock").exists())
 
     def test_single_mode_cleans_partial_output_when_conversion_command_fails(self):
@@ -1015,7 +1038,10 @@ class MultiShowPipelineTests(unittest.TestCase):
             output_info = {
                 "format": {"duration": "10.0", "tags": {"date": "2026-12-21"}},
                 "streams": [{"codec_type": "audio", "tags": {}}],
-                "chapters": [{"start_time": "0", "end_time": "10"}],
+                "chapters": [
+                    {"start_time": "0", "end_time": "1"},
+                    {"start_time": "1", "end_time": "10"},
+                ],
             }
 
             def fake_probe(path):
@@ -1027,7 +1053,7 @@ class MultiShowPipelineTests(unittest.TestCase):
                     "tags": {
                         "title": Path(path).stem,
                         "date": "2026-12-21",
-                        "lyrics-eng": "Useful episode notes",
+                        "lyrics-eng": "00:00 Opening\n00:01 Main topic",
                     },
                 }
                 return info
@@ -1064,6 +1090,8 @@ class MultiShowPipelineTests(unittest.TestCase):
                 ),
                 patch.object(pod2m4b.shutil, "which", return_value="/usr/bin/ffmpeg"),
                 patch.object(sys, "argv", argv),
+                patch.object(sys, "stdin", SimpleNamespace(isatty=lambda: True)),
+                patch("builtins.input", return_value="CONVERT"),
                 redirect_stdout(stdout),
             ):
                 result = pod2m4b.main()
@@ -1309,17 +1337,47 @@ class LockAndOptionalNotesTests(unittest.TestCase):
             episode = {
                 "path": source, "title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
                 "notes": "Useful embedded notes", "subchapters": [],
+                "info": {"chapters": [
+                    {"start_time": "0", "tags": {"title": "Opening"}},
+                    {"start_time": "5", "tags": {"title": "Main topic"}},
+                ]},
             }
             valid_info = {
                 "format": {"duration": "10.0", "tags": {
+                    "title": "Episode", "album": "Show", "date": "2026-12-21",
                     "description": "Useful embedded notes", "comment": "Useful embedded notes",
                 }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
-                "chapters": [{
-                    "start_time": "0.000", "end_time": "10.000",
-                    "tags": {"title": "Episode"},
-                }],
+                "chapters": [
+                    {"start_time": "0.000", "end_time": "5.000", "tags": {"title": "Opening"}},
+                    {"start_time": "5.000", "end_time": "10.000", "tags": {"title": "Main topic"}},
+                ],
             }
+            _meta, expected_chapters, expected_duration, embedded_notes, timestamp_count = (
+                pod2m4b._pod2m4b_episode_meta(
+                    episode, [], root / "Podcast-Notes" / "Show" / "episode.ffmeta"
+                )
+            )
+            source_sha256 = pod2m4b.orphan_cleanup.sha256_file(source)
+            chapter_artifact = pod2m4b._pod2m4b_validate_chapter_artifact(
+                expected_chapters, timestamp_count, expected_duration, source_sha256,
+                episode["_chapter_artifact_provenance"],
+            )
+            output_sha256 = pod2m4b.orphan_cleanup.sha256_file(output)
+            (show_dir / "Episode.source.json").write_text(json.dumps({
+                "schema_version": 2, "status": "VALID_SUCCESS",
+                "source_path": str(source.resolve()), "source_sha256": source_sha256,
+                "output_path": str(output.resolve()), "output_sha256": output_sha256,
+                "show": "Show", "title": "Episode", "publication_date": "2026-12-21",
+                "duration_ms": expected_duration,
+                "chapter_artifact_sha256": chapter_artifact["artifact_sha256"],
+                "chapter_artifact_provenance": chapter_artifact["artifact_provenance"],
+                "chapter_count": len(expected_chapters),
+                "notes_sha256": __import__("hashlib").sha256(
+                    embedded_notes.encode("utf-8")
+                ).hexdigest(),
+                "cover_present": False,
+            }), encoding="utf-8")
             with (
                 patch.object(pod2m4b, "STATE", state_root),
                 patch.object(pod2m4b, "probe", return_value=valid_info),
@@ -1363,16 +1421,20 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 "publication_date_match": "exact_guid",
                 "publication_date_retrieved_at": "2026-12-21T12:00:00Z",
                 "notes": "New notes", "subchapters": [],
+                "info": {"chapters": [
+                    {"start_time": "0", "tags": {"title": "Opening"}},
+                    {"start_time": "5", "tags": {"title": "Main topic"}},
+                ]},
             }
             valid_info = {
                 "format": {"duration": "10.0", "tags": {
                     "description": "New notes\n\n[PUBLICATION DATE PROVENANCE]\nPublication date: 2026-12-21\nSource: rss\nURL: https://publisher.example/feed.xml\nRaw value: Mon, 21 Dec 2026 00:00:00 GMT\nMatch: exact_guid\nRetrieved at: 2026-12-21T12:00:00Z", "comment": "New notes\n\n[PUBLICATION DATE PROVENANCE]\nPublication date: 2026-12-21\nSource: rss\nURL: https://publisher.example/feed.xml\nRaw value: Mon, 21 Dec 2026 00:00:00 GMT\nMatch: exact_guid\nRetrieved at: 2026-12-21T12:00:00Z",
                 }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
-                "chapters": [{
-                    "start_time": "0.000", "end_time": "10.000",
-                    "tags": {"title": "Episode"},
-                }],
+                "chapters": [
+                    {"start_time": "0.000", "end_time": "5.000", "tags": {"title": "Opening"}},
+                    {"start_time": "5.000", "end_time": "10.000", "tags": {"title": "Main topic"}},
+                ],
             }
 
             encoded_commands = []
@@ -1425,6 +1487,10 @@ class LockAndOptionalNotesTests(unittest.TestCase):
             episode = {
                 "path": source, "title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
                 "notes": "", "subchapters": [],
+                "info": {"chapters": [
+                    {"start_time": "0", "tags": {"title": "Opening"}},
+                    {"start_time": "5", "tags": {"title": "Main topic"}},
+                ]},
             }
             valid_output_info = {
                 "format": {"duration": "10.0", "tags": {
@@ -1432,10 +1498,10 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                     "comment": "[LYRICS-ENG]\\nUseful episode notes",
                 }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
-                "chapters": [{
-                    "start_time": "0.000", "end_time": "10.000",
-                    "tags": {"title": "Episode"},
-                }],
+                "chapters": [
+                    {"start_time": "0.000", "end_time": "5.000", "tags": {"title": "Opening"}},
+                    {"start_time": "5.000", "end_time": "10.000", "tags": {"title": "Main topic"}},
+                ],
             }
 
             def fake_ffmpeg(command):
@@ -1479,6 +1545,10 @@ class LockAndOptionalNotesTests(unittest.TestCase):
             episode = {
                 "path": source, "title": "Episode", "duration_ms": 10000, "publication_date": "2026-12-21",
                 "notes": "[LYRICS-ENG]\\nUseful episode notes", "subchapters": [],
+                "info": {"chapters": [
+                    {"start_time": "0", "tags": {"title": "Opening"}},
+                    {"start_time": "5", "tags": {"title": "Main topic"}},
+                ]},
             }
             valid_output_info = {
                 "format": {"duration": "10.0", "tags": {
@@ -1486,10 +1556,10 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                     "comment": "[LYRICS-ENG]\\nUseful episode notes",
                 }},
                 "streams": [{"codec_type": "audio", "tags": {}}],
-                "chapters": [{
-                    "start_time": "0.000", "end_time": "10.000",
-                    "tags": {"title": "Episode"},
-                }],
+                "chapters": [
+                    {"start_time": "0.000", "end_time": "5.000", "tags": {"title": "Opening"}},
+                    {"start_time": "5.000", "end_time": "10.000", "tags": {"title": "Main topic"}},
+                ],
             }
 
             def fake_ffmpeg(command):
@@ -1784,7 +1854,9 @@ class DownloadOrderTests(unittest.TestCase):
                 result = pod2m4b.main()
 
             self.assertEqual(result, 0)
-            self.assertIn("PUBLICATION_DATE_ORDER: newest-first | verified=3 | candidates=3 | build_target=6", output_log.getvalue())
+            self.assertIn("QUEUE_PRIORITY: four listening/readiness tiers", output_log.getvalue())
+            self.assertIn("BATCH_SELECTION: verified_candidates=3 | selected_episodes=3", output_log.getvalue())
+            self.assertIn("BATCH_PREVIEW_COMPLETE: selected=3 | max=10", output_log.getvalue())
             self.assertIn("SCANNING_SHOW [", output_log.getvalue())
             self.assertIn("PROBING [1/1]: new-download-old-publication.mp3", output_log.getvalue())
             self.assertEqual(
@@ -1797,7 +1869,7 @@ class DownloadOrderTests(unittest.TestCase):
             )
 
 
-    def test_main_limit_counts_new_outputs_not_existing_output_skips(self):
+    def test_main_limit_caps_selected_episodes_including_existing_output_skips(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source_root = root / "source"
@@ -1825,8 +1897,8 @@ class DownloadOrderTests(unittest.TestCase):
             processed = []
             def fake_build(_args, show, episode, *_pos, **_kwargs):
                 processed.append(episode["path"].name)
-                # Six newest episodes already exist. They must not consume
-                # the target; the next two are eligible for creation.
+                # Existing outputs still count toward the selected test batch:
+                # no invocation may inspect or process more than the batch cap.
                 if episode["path"].name in {
                     f"episode-{index}.mp3" for index in range(2, 8)
                 }:
@@ -1851,10 +1923,10 @@ class DownloadOrderTests(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertEqual(
                 processed,
-                [f"episode-{index}.mp3" for index in range(7, -1, -1)],
+                ["episode-7.mp3", "episode-6.mp3"],
             )
-            self.assertIn("built=0 would_build=2 skipped=6", output_log.getvalue())
-            self.assertIn("deferred_by_build_target=0", output_log.getvalue())
+            self.assertIn("built=0 would_build=0 skipped=2", output_log.getvalue())
+            self.assertIn("deferred_by_build_target=6", output_log.getvalue())
 
     def test_probe_failure_is_reported_and_returns_nonzero(self):
         with tempfile.TemporaryDirectory() as directory:
