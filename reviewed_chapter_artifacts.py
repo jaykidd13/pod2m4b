@@ -83,7 +83,7 @@ def load_approved_review(
     transcript_segments = transcript.get("segments")
     if not isinstance(transcript_segments, list) or not transcript_segments:
         raise ValueError("reviewed transcript contains no timed segments")
-    transcript_text = "\\n".join(
+    transcript_text = "\n".join(
         " ".join(str(segment.get("text") or "").split())
         for segment in transcript_segments if isinstance(segment, dict)
     )
