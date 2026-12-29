@@ -170,7 +170,7 @@ class RunnerTests(unittest.TestCase):
     def test_public_transcript_index_is_attempted_without_publisher_sources(self):
         row = {"show": "Sample", "episode_title": "Unknown", "duration_seconds": 600}
         with patch("chapter_batch_discovery.shutil.which", return_value=None), \
-             patch.object(runner.discovery.podcast_transcript_sources, "discover",
+             patch.object(runner.discovery.podcast_transcript_sources, "search_candidate",
                           return_value=None):
             result = runner.discovery.discover_one(row, "", {}, "yt-dlp", 5, 90.0, {})
         self.assertEqual(result["status"], "NO_PUBLIC_CHAPTERS_FOUND")
