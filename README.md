@@ -61,6 +61,39 @@ authorization to apply notes. The batch converter performs its own exact-title
 feed scan and actual-duration timestamp validation before writing any M4B.
 
 
+## Publisher-first chapter and public transcript recovery
+
+The production source order is deliberately cost-ordered:
+
+1. Timestamped chapters already embedded in the local audio or notes.
+2. Exact publisher RSS show notes and structured Podcasting 2.0 / Podlove chapters.
+3. Official publisher episode pages and timestamped publisher descriptions.
+4. Exact mapped official YouTube descriptions and chaptered videos.
+5. Public transcript indexes, only after publisher chapter sources have been checked.
+6. Local Whisper or another local transcription engine, only after public-source exhaustion is recorded.
+
+The public transcript adapter uses the documented, no-key, read-only
+PodcastTranscript.ai library endpoints. It does not submit audio, invoke paid
+transcription, consume credits, or scrape transcript HTML. Search results are
+matched by exact episode title and show identity; when the index omits a show
+name, the result's audio URL must match the exact publisher RSS enclosure.
+Available duration is checked against the local recording.
+
+If the index mirrors timestamped publisher notes, those notes are reused
+directly before the full transcript is downloaded. Trailing parenthesized
+timestamps are supported; narrative summaries containing several timestamps
+are ignored in favor of the clean chapter list. The mirrored source URL and
+provenance are retained. If no usable timestamped notes exist, the full public
+transcript is parsed by the existing `podcast_transcripts.py` parser and
+remains review-only. A transcript segment extending beyond the exact local
+audio duration is rejected.
+
+Discovery evidence is cached in the existing append-only JSONL cache:
+positive chapter/transcript results expire after 30 days; complete negative
+searches expire after 7 days; transient source errors are not cached. Expired
+negative searches are retried automatically. A missing transcript never
+authorizes Whisper by itself.
+
 ## Resumable transcription and human chapter review
 
 The local transcription cache lives under
