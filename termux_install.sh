@@ -56,7 +56,7 @@ git -C "$STAGE" fetch --depth 1 origin "$EXPECTED_COMMIT" || fail "Could not fet
 git -C "$STAGE" checkout --detach FETCH_HEAD || fail "Could not check out the pinned commit."
 INSTALLED_COMMIT="$(git -C "$STAGE" rev-parse HEAD 2>/dev/null)"
 [ "$INSTALLED_COMMIT" = "$EXPECTED_COMMIT" ] || fail "Staged commit does not match requested SHA."
-for file in pod2m4b ffmpeg_progress.py rss_show_matching.py chapter_source_registry.py clock.py publication_dates.py orphan_cleanup.py rss_chapter_preview.py youtube_chapter_discovery.py youtube_episode_search.py official_episode_page_discovery.py chapter_batch_coverage.py chapter_batch_discovery.py chapter_discovery_run.py chapter_recovery_pipeline.py public_chapter_import.py chapter_batch_import.py podlove_chapters.py podcast_transcripts.py chapter_recovery_overrides.json completion_ledger.py transcript_chapter_candidates.py local_transcription.py resumable_whisper_chunks.py reviewed_chapter_artifacts.py prepare_chapter_review.py benchmark_whisper_chunks.py transcribe_priority_queue.py termux_transcribe_local.sh termux_download_first.sh listening_priority_planner.py listening_priority.json; do
+for file in pod2m4b ffmpeg_progress.py rss_show_matching.py chapter_source_registry.py clock.py publication_dates.py orphan_cleanup.py rss_chapter_preview.py youtube_chapter_discovery.py youtube_episode_search.py official_episode_page_discovery.py chapter_batch_coverage.py chapter_batch_discovery.py chapter_discovery_run.py chapter_recovery_pipeline.py public_chapter_import.py chapter_batch_import.py podlove_chapters.py podcast_transcripts.py podcast_transcript_sources.py chapter_recovery_overrides.json completion_ledger.py transcript_chapter_candidates.py local_transcription.py resumable_whisper_chunks.py reviewed_chapter_artifacts.py prepare_chapter_review.py benchmark_whisper_chunks.py transcribe_priority_queue.py termux_transcribe_local.sh termux_download_first.sh listening_priority_planner.py listening_priority.json; do
   [ -s "$STAGE/$file" ] || fail "Release is missing required file: $file"
 done
 
@@ -75,7 +75,7 @@ done
   bash -n "$STAGE/termux_download_first.sh"
 ) || fail "Staged CLI/import smoke test failed."
 
-(cd "$STAGE" && env -u PYTHONPATH "$PYTHON" -c 'import podlove_chapters, podcast_transcripts, completion_ledger, transcript_chapter_candidates, local_transcription, resumable_whisper_chunks, ffmpeg_progress, rss_show_matching, chapter_source_registry, reviewed_chapter_artifacts, prepare_chapter_review, listening_priority_planner, chapter_recovery_pipeline, transcribe_priority_queue') || fail "Staged publisher parser imports failed."
+(cd "$STAGE" && env -u PYTHONPATH "$PYTHON" -c 'import podlove_chapters, podcast_transcripts, podcast_transcript_sources, completion_ledger, transcript_chapter_candidates, local_transcription, resumable_whisper_chunks, ffmpeg_progress, rss_show_matching, chapter_source_registry, reviewed_chapter_artifacts, prepare_chapter_review, listening_priority_planner, chapter_recovery_pipeline, transcribe_priority_queue') || fail "Staged publisher parser imports failed."
 
 mv "$STAGE" "$RELEASE" || fail "Could not publish staged release directory."
 if [ -e "$BIN" ] || [ -L "$BIN" ]; then
