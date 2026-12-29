@@ -35,6 +35,55 @@ class PriorityTranscriptionQueueTests(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.assertEqual([row["source"] for row in rows], [str(source_a), str(source_b)])
 
+    def test_discovery_schema_uses_coverage_identity_and_preserves_duplicate_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = root / "mixue-short.mp3"
+            second = root / "mixue-long.mp3"
+            first.write_bytes(b"first")
+            second.write_bytes(b"second")
+            discovery = root / "discovery.json"
+            coverage = root / "coverage.json"
+            # Actual discovery results omit duration and source path.
+            discovery.write_text(json.dumps({"episodes": [
+                {"show": "Doughboys", "episode_title": "Mixue with Gareth Reynolds",
+                 "status": "NEEDS_REVIEW"},
+                {"show": "Doughboys", "episode_title": "Mixue with Gareth Reynolds",
+                 "status": "NO_PUBLIC_CHAPTERS_FOUND"},
+            ]}))
+            # Coverage order is the original discovery selection order.
+            coverage.write_text(json.dumps({"episodes": [
+                {"show": "Doughboys", "episode_title": "Mixue with Gareth Reynolds",
+                 "duration_seconds": 8432.718, "source": str(first),
+                 "status": "NEEDS_PUBLIC_DISCOVERY"},
+                {"show": "Doughboys", "episode_title": "Mixue with Gareth Reynolds",
+                 "duration_seconds": 8358.556, "source": str(second),
+                 "status": "NEEDS_PUBLIC_DISCOVERY"},
+            ]}))
+            rows = queue.load_inputs(discovery, coverage)
+
+        self.assertEqual([row["source"] for row in rows], [str(first), str(second)])
+        self.assertEqual([row["duration_seconds"] for row in rows],
+                         [8432.718, 8358.556])
+
+    def test_duplicate_title_count_mismatch_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            discovery = root / "discovery.json"
+            coverage = root / "coverage.json"
+            discovery.write_text(json.dumps({"episodes": [
+                {"show": "Doughboys", "episode_title": "Mixue",
+                 "status": "NEEDS_REVIEW"},
+                {"show": "Doughboys", "episode_title": "Mixue",
+                 "status": "NEEDS_REVIEW"},
+            ]}))
+            coverage.write_text(json.dumps({"episodes": [
+                {"show": "Doughboys", "episode_title": "Mixue",
+                 "duration_seconds": 600, "source": "/one.mp3"},
+            ]}))
+            with self.assertRaisesRegex(ValueError, "identity count mismatch"):
+                queue.load_inputs(discovery, coverage)
+
     def test_ambiguous_or_missing_coverage_match_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
