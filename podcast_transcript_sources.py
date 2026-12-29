@@ -225,12 +225,19 @@ def search_candidate(
         if (source_duration is not None
                 and abs(source_duration - float(duration)) > duration_tolerance):
             continue
-        audio_url = str(_first(item, "audio_url", "original_url") or "").strip()
+        audio_urls = [
+            str(item.get(key) or "").strip()
+            for key in ("audio_url", "original_url")
+            if str(item.get(key) or "").strip()
+        ]
+        audio_url = audio_urls[0] if audio_urls else ""
         if not enclosure and feed_url and not provider_show:
             enclosure = _rss_enclosure(feed_url, title, timeout)
-        audio_match = bool(enclosure and audio_url and
-                           _url_identity(enclosure) == _url_identity(audio_url))
-        if enclosure and audio_url and not audio_match:
+        audio_match = bool(enclosure and any(
+            _url_identity(enclosure) == _url_identity(value)
+            for value in audio_urls
+        ))
+        if enclosure and audio_urls and not audio_match:
             continue
         if not show_match and not audio_match:
             continue
