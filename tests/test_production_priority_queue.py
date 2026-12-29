@@ -1,7 +1,10 @@
 """Production queue ordering follows listening priority and verified dates."""
 import importlib.machinery
 import importlib.util
+import io
+from contextlib import redirect_stdout
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 import sys
@@ -81,6 +84,66 @@ class ProductionPriorityQueueTests(unittest.TestCase):
         priority_missing = self.episode("KSR", "missing", "2026-12-28", 1, 0)
         other_timestamped = self.episode("Other", "timestamped", "2026-12-01", 60, 2)
         self.assertLess(self.key(other_timestamped), self.key(priority_missing))
+
+    def test_main_dry_run_selects_and_previews_no_more_than_ten_episodes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_root = root / "source"
+            show_dir = source_root / "Other Show"
+            show_dir.mkdir(parents=True)
+            output_root = root / "output"
+            state_root = root / "state"
+            publication_dates = {}
+            for index in range(12):
+                path = show_dir / f"episode-{index:02d}.mp3"
+                path.write_bytes(b"source-fixture")
+                publication_dates[path.name] = (
+                    __import__("datetime").date(2026, 12, 1)
+                    + __import__("datetime").timedelta(days=index)
+                ).isoformat()
+
+            def fake_probe(path):
+                return {
+                    "format": {
+                        "duration": "600.0",
+                        "tags": {"title": Path(path).stem,
+                                 "date": publication_dates[Path(path).name]},
+                    },
+                    "streams": [{"codec_type": "audio"}],
+                    "chapters": [],
+                }
+
+            processed = []
+            output_log = io.StringIO()
+
+            def fake_build(_args, _show, episode, *_pos, **_kwargs):
+                processed.append(episode["path"].name)
+                return "dry-run"
+
+            argv = [
+                "pod2m4b", "--dry-run", "--limit", "10",
+                "--source", str(source_root), "--output", str(output_root),
+            ]
+            with (
+                patch.object(pod2m4b, "probe", side_effect=fake_probe),
+                patch.object(pod2m4b, "_pod2m4b_build_episode",
+                             side_effect=fake_build),
+                patch.object(pod2m4b, "STATE", state_root),
+                patch.object(sys, "argv", argv),
+                redirect_stdout(output_log),
+            ):
+                result = pod2m4b.main()
+
+            self.assertEqual(result, 0)
+            self.assertEqual(len(processed), 10)
+            self.assertEqual(
+                processed,
+                [f"episode-{index:02d}.mp3" for index in range(11, 1, -1)],
+            )
+            self.assertIn("selected_episodes=10 | deferred=2", output_log.getvalue())
+            self.assertIn("BATCH_PREVIEW_COMPLETE: selected=10 | max=10",
+                          output_log.getvalue())
+            self.assertFalse(output_root.exists())
 
     def test_batch_limit_rejects_more_than_ten(self):
         with patch.object(sys, "argv", ["pod2m4b", "--limit", "11"]):
