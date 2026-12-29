@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import tempfile
 
+import reviewed_chapter_artifacts
+
 
 def create_template(candidate_path: Path, output_path: Path) -> Path:
     candidate_path = Path(candidate_path).expanduser()
@@ -48,7 +50,7 @@ def create_template(candidate_path: Path, output_path: Path) -> Path:
     if raw_source.is_symlink() or not raw_source.is_file():
         raise ValueError("candidate source audio must be a regular, existing file")
     source_path_obj = raw_source.resolve()
-    source_hash = hashlib.sha256(source_path_obj.read_bytes()).hexdigest()
+    source_hash = reviewed_chapter_artifacts.sha256_file(source_path_obj)
     if source_hash != str(candidate.get("source_audio_sha256") or "").lower():
         raise ValueError("candidate source audio hash no longer matches")
     if manifest.get("source_path") != str(source_path_obj):
