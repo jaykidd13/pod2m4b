@@ -129,10 +129,15 @@ Install the complete release instead of copying only the `pod2m4b` Python
 script into `$PREFIX/bin`:
 
 ```sh
-gh api 'repos/jaykidd13/pod2m4b/contents/termux_install.sh?ref=main' --jq .content | base64 -d | bash
+set +e
+POD2M4B_COMMIT="$(gh api repos/jaykidd13/pod2m4b/commits/main --jq .sha)" || exit 1
+[ "${#POD2M4B_COMMIT}" -eq 40 ] || exit 1
+gh api "repos/jaykidd13/pod2m4b/contents/termux_install.sh?ref=$POD2M4B_COMMIT" --jq .content \
+  | base64 -d \
+  | POD2M4B_COMMIT="$POD2M4B_COMMIT" bash
 ```
 
-The installer stages the current main branch under
+The installer fetches only the pinned 40-character commit from `main` under
 `~/.local/share/pod2m4b/releases`, verifies the CLI and companion-module
 imports from outside the checkout, checks both Termux runner scripts with
 `bash -n`, backs up any existing launcher, and atomically installs a small
