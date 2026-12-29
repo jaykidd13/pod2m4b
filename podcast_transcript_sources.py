@@ -202,7 +202,7 @@ def search_candidate(
         raise ValueError("duration tolerance must be finite and non-negative")
 
     enclosure = str(rss_enclosure_url or "").strip()
-    query = " ".join(title.split()[:6])
+    query = " ".join(title.split()[:5])
     search_url = API_BASE + "/transcriptions?" + urllib.parse.urlencode({
         "q": query, "limit": 100, "page": 1,
     })
