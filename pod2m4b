@@ -2039,7 +2039,9 @@ def _pod2m4b_listening_priority_sort_key(episode, priority_config, now_timestamp
     elif sidecar_count:
         evidence_source = sidecar_source
     else:
-        evidence_source = "missing"
+        evidence_source = (
+            "rejected_sidecar" if episode.get("_queue_sidecar_error") else "missing"
+        )
     has_usable_timestamps = timestamp_count >= 2
     now_timestamp = (
         clock.now().timestamp() if now_timestamp is None else float(now_timestamp)
