@@ -480,9 +480,12 @@ def _pod2m4b_backup_existing_files(paths, source_sha256):
             destination = backup_root / original.name
             temporary = destination.with_name(destination.name + ".partial")
             shutil.copy2(original, temporary)
+            with temporary.open("rb") as handle:
+                os.fsync(handle.fileno())
             if orphan_cleanup.sha256_file(temporary) != orphan_cleanup.sha256_file(original):
                 raise RuntimeError(f"legacy backup verification failed: {original}")
             os.replace(temporary, destination)
+            _pod2m4b_fsync_directory(backup_root)
             backups.append((destination, original))
         return backups
     except Exception:
