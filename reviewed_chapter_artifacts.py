@@ -110,20 +110,28 @@ def load_approved_review(
     if manifest.get("segment_count") != len(transcript_segments):
         raise ValueError("transcript segment count does not match its manifest")
     previous_start = -1.0
+    timecoded_count = 0
     for index, segment in enumerate(transcript_segments, 1):
-        if not isinstance(segment, dict) or segment.get("timecode_available") is False:
+        if not isinstance(segment, dict) or segment.get("timecode_available") is not True:
             raise ValueError(f"transcript segment {index} has no verified timecode")
         start = segment.get("start_seconds")
         end = segment.get("end_seconds")
         if (isinstance(start, bool) or not isinstance(start, (int, float))
                 or start < previous_start or start < 0 or start >= manifest_duration):
             raise ValueError(f"transcript segment {index} has invalid or unordered timing")
-        if end is not None and (
-            isinstance(end, bool) or not isinstance(end, (int, float))
-            or end <= start or end > manifest_duration + 0.25
-        ):
+        if (isinstance(end, bool) or not isinstance(end, (int, float))
+                or end <= start or end > manifest_duration + 0.25):
             raise ValueError(f"transcript segment {index} has invalid end timing")
         previous_start = float(start)
+        timecoded_count += 1
+    if manifest.get("timecoded_segment_count") != timecoded_count:
+        raise ValueError("timed transcript segment count does not match its manifest")
+    if abs(float(manifest.get("first_start_seconds") or 0) -
+           float(transcript_segments[0]["start_seconds"])) > 0.01:
+        raise ValueError("first transcript timestamp does not match its manifest")
+    if abs(float(manifest.get("last_end_seconds") or 0) -
+           float(transcript_segments[-1]["end_seconds"])) > 0.01:
+        raise ValueError("last transcript timestamp does not match its manifest")
     segments = transcript_segments
 
     chapters = payload.get("chapters")
