@@ -7,6 +7,7 @@ import publication_dates
 import orphan_cleanup
 import completion_ledger
 import listening_priority_planner
+import reviewed_chapter_artifacts
 from ffmpeg_progress import run_with_progress
 from html.parser import HTMLParser
 from pathlib import Path
@@ -1779,6 +1780,7 @@ def _pod2m4b_chapter_review_required(chapters, publisher_timestamp_count, durati
 def _pod2m4b_validate_chapter_artifact(
     chapters, timestamp_source_count, duration_ms, source_sha256,
     artifact_provenance="publisher_timestamped_source",
+    review_evidence=None,
 ):
     """Validate the complete timestamped chapter plan against its exact source.
 
@@ -1848,10 +1850,44 @@ def _pod2m4b_validate_chapter_artifact(
         "artifact_provenance": artifact_provenance,
         "chapters": normalized,
     }
+    if artifact_provenance == "user_verified_transcript_alignment":
+        if not isinstance(review_evidence, dict) or (
+            review_evidence.get("status") != "VALIDATED_HUMAN_REVIEW"
+            or not re.fullmatch(
+                r"[0-9a-f]{64}",
+                str(review_evidence.get("review_artifact_sha256") or ""),
+            )
+        ):
+            raise ValueError(
+                "user-verified chapter provenance requires a validated human review artifact"
+            )
+        artifact_payload["review_artifact_sha256"] = review_evidence["review_artifact_sha256"]
+        artifact_payload["transcript_text_sha256"] = review_evidence["transcript_text_sha256"]
+        artifact_payload["reviewer"] = review_evidence["reviewer"]
+        artifact_payload["reviewed_at"] = review_evidence["reviewed_at"]
     artifact_payload["artifact_sha256"] = hashlib.sha256(
         json.dumps(artifact_payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
     ).hexdigest()
     return artifact_payload
+
+
+def _pod2m4b_reviewed_chapter_path(source_sha256, directory=None):
+    root = Path(directory).expanduser() if directory else (
+        Path.home() / ".cache/pod2m4b/reviewed-chapters"
+    )
+    return root / (str(source_sha256).lower() + ".json")
+
+
+def _pod2m4b_load_reviewed_chapters(source_path, duration_ms, directory=None):
+    source_path = Path(source_path).expanduser().resolve()
+    source_sha256 = orphan_cleanup.sha256_file(source_path)
+    review_path = _pod2m4b_reviewed_chapter_path(source_sha256, directory)
+    if not review_path.exists():
+        return None
+    return reviewed_chapter_artifacts.load_approved_review(
+        review_path, source_path=source_path,
+        source_sha256=source_sha256, duration_ms=int(duration_ms),
+    )
 
 
 def _pod2m4b_build_episode(
@@ -1895,6 +1931,9 @@ def _pod2m4b_build_episode(
     sidecar = next((p for p in sidecar_candidates if p.is_file()),
                    sidecar_candidates[0])
 
+    episode["_reviewed_chapters_dir"] = getattr(
+        args, "reviewed_chapters_dir", None
+    )
     meta, chapters, total_ms, note_blob, sub_count = _pod2m4b_episode_meta(
         episode, html_paths, sidecar
     )
