@@ -122,6 +122,39 @@ class BatchDiscoveryTests(unittest.TestCase):
         self.assertEqual(result["duration_seconds"], 600)
         self.assertEqual(result["chapter_count"], 2)
 
+    def test_public_transcript_index_is_used_after_chapter_sources(self):
+        transcript = {
+            "status": "TRANSCRIPT_FOUND_REVIEW_REQUIRED",
+            "show": "Sample",
+            "episode_title": "Episode",
+            "timecoded_segment_count": 2,
+            "source": {"type": "PodcastTranscript.ai public transcript library"},
+            "review_required": True,
+            "chapter_artifact_created": False,
+        }
+        with patch.object(discovery.podcast_transcript_sources, "discover",
+                          return_value=transcript) as fetch:
+            result = discovery.discover_one(
+                row("Episode"), "", {}, "missing-yt-dlp", 10, 90
+            )
+        self.assertEqual(result["status"], "TRANSCRIPT_FOUND_REVIEW_REQUIRED")
+        self.assertIn("public_transcript_index_podcasttranscript_ai",
+                      result.get("attempted_sources", []))
+        fetch.assert_called_once()
+
+    def test_transcript_results_are_reusable_from_success_cache(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cache.jsonl"
+            result = {
+                "status": "TRANSCRIPT_FOUND_REVIEW_REQUIRED",
+                "show": "Sample", "episode_title": "Episode",
+                "source": {"type": "PodcastTranscript.ai public transcript library"},
+            }
+            discovery.append_cache(path, "episode-key", result)
+            cached = discovery.load_cache(path)
+        self.assertEqual(cached["episode-key"]["status"],
+                         "TRANSCRIPT_FOUND_REVIEW_REQUIRED")
+
     def test_rss_is_tried_before_youtube(self):
         episode = row("Episode")
         rss_result = self.found()
