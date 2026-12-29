@@ -106,6 +106,29 @@ show-folder order—determines processing priority. RSS discovery and exact
 episode matching can provide publication-date evidence and show-notes recovery.
 
 
+
+## Read-only chapter recovery priority plan
+
+The coverage report can be ranked before a discovery limit is applied. Supply
+priority shows explicitly with `--priority-show` or a local JSON file containing
+`{"priority_shows":["Show One","Show Two"]}`. No listening history or local
+inventory is uploaded or committed. The planner reports all episodes, skips
+already-chaptered outputs when selecting work, reuses exact show/title/duration
+cache hits, and keeps filesystem modification time separate from publication
+date. It performs no network requests and writes only the requested report.
+
+```sh
+python chapter_priority_plan.py "$HOME/.cache/pod2m4b/batch-chapter-coverage.json" \
+  --priority-shows-file "$HOME/.config/pod2m4b/priority-shows.json" \
+  --cache "$HOME/.cache/pod2m4b/chapter-discovery-cache.jsonl" \
+  --limit 40 \
+  --report "$HOME/.cache/pod2m4b/chapter-priority-plan.json"
+```
+
+Use repeated `--priority-show "Show Name"` arguments instead of the JSON file
+when appropriate. The priority plan is a read-only queue proposal; it does not
+start discovery, transcription, sidecar creation, or conversion.
+
 ## Persistent completion ledger
 
 The production converter keeps a versioned ledger at
