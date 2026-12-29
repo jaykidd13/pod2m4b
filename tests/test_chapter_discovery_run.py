@@ -223,5 +223,36 @@ class RunnerTests(unittest.TestCase):
 
 
 
+    def test_run_forwards_curated_youtube_and_public_description_maps(self):
+        youtube_map = {"Sample": {"Notes": {
+            "url": "https://www.youtube.com/watch?v=abcdefghijk",
+            "video_title": "Notes",
+        }}}
+        description_map = {"Sample": {"Notes": {
+            "source_url": "https://example.com/mirror",
+            "video_url": "https://www.youtube.com/watch?v=abcdefghijk",
+            "video_title": "Notes",
+            "video_duration_seconds": 600,
+            "description": "00:00 Start\\n02:00 Next",
+        }}}
+        with tempfile.TemporaryDirectory() as directory:
+            coverage = Path(directory) / "coverage.json"
+            coverage.write_text(json.dumps({"episodes": [{
+                "show": "Sample", "episode_title": "Notes",
+                "duration_seconds": 600, "status": "NEEDS_PUBLIC_DISCOVERY",
+            }]}), encoding="utf-8")
+            cache = Path(directory) / "cache.jsonl"
+            expected = {"episodes": [], "feeds": []}
+            with (
+                patch.object(runner, "fetch_cache"),
+                patch.object(runner, "select_feeds", return_value=({"Sample": FEED}, [])),
+                patch.object(runner.discovery, "build_report", return_value=expected) as build,
+            ):
+                runner.run(coverage, {}, {}, set(), cache, 1, 5, False,
+                           youtube_map, description_map)
+        self.assertEqual(build.call_args.args[2], youtube_map)
+        self.assertEqual(build.call_args.args[-1], description_map)
+
+
 if __name__ == "__main__":
     unittest.main()
