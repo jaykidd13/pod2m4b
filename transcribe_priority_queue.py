@@ -111,6 +111,9 @@ def existing_transcript(output_dir: Path, source: Path, digest: str) -> dict | N
                 and (run_dir / "transcript.json").is_file()
                 and (run_dir / "transcript.srt").is_file()
                 and (run_dir / "transcript.txt").is_file()
+                and manifest.get("transcript_json_sha256") == sha256(run_dir / "transcript.json")
+                and manifest.get("transcript_srt_sha256") == sha256(run_dir / "transcript.srt")
+                and manifest.get("transcript_txt_sha256") == sha256(run_dir / "transcript.txt")
             ):
                 return {
                     "run_dir": str(run_dir),
@@ -152,6 +155,10 @@ def build_review_only_chapter_candidates(transcription: dict, source: Path,
         raise ValueError("transcript manifest is bound to a different source path")
     if manifest.get("audio_sha256") != source_sha256:
         raise ValueError("transcript manifest is bound to a different source audio hash")
+    if manifest.get("source_path") != str(source.resolve()):
+        raise ValueError("transcript manifest is bound to a different source path")
+    if manifest.get("transcript_json_sha256") != sha256(transcript_path):
+        raise ValueError("transcript JSON failed its manifest hash check")
     if manifest.get("source_filename") != source.name:
         raise ValueError("transcript manifest source filename does not match the queue item")
     if manifest.get("source_stable_during_run") is not True:
