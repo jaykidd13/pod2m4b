@@ -11,7 +11,7 @@ import argparse
 import json
 import math
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 
@@ -44,8 +44,10 @@ def load_cache(path: Path | None) -> set[tuple[str, str, int]]:
             record = json.loads(line)
         except json.JSONDecodeError as exc:
             raise ValueError(f"malformed cache JSONL line {number}: {exc}") from exc
-        result = record.get("result", {}) if isinstance(record, dict) else {}
-        if record.get("cache_version") != 1 or result.get("status") != "CHAPTERS_FOUND":
+        if not isinstance(record, dict):
+            continue
+        result = record.get("result", {})
+        if record.get("cache_version") != 1 or not isinstance(result, dict) or result.get("status") != "CHAPTERS_FOUND":
             continue
         show = identity(result.get("show"))
         title = identity(result.get("episode_title"))
@@ -124,8 +126,12 @@ def plan(coverage: list[dict], priority_shows: set[str], cache: set[tuple[str, s
         else:
             action = "PUBLIC_DISCOVERY"
         pubdate = str(row.get("publication_date") or "")
-        # Filesystem mtime is a tie-break/provenance field, never a publication date.
-        sort_mtime = -(mtime_ns or 0) if tier in (1, 3) else 0
+        try:
+            publication_ordinal = date.fromisoformat(pubdate[:10]).toordinal()
+        except ValueError:
+            publication_ordinal = 0
+        # Filesystem mtime is download provenance, never a publication date.
+        sort_mtime = -(mtime_ns or 0)
         ranked.append({
             **row,
             "priority_tier": tier,
@@ -138,12 +144,20 @@ def plan(coverage: list[dict], priority_shows: set[str], cache: set[tuple[str, s
             "download_time_is_publication_date": False,
             "discovery_cache_status": "HIT" if cached else ("MISS" if cache else "NOT_CHECKED"),
             "next_action": action,
-            "_sort": (tier, sort_mtime, pubdate, identity(show), identity(title)),
+            "_sort": (
+                tier,
+                sort_mtime if tier in (1, 3) else -publication_ordinal,
+                -publication_ordinal if tier in (1, 3) else sort_mtime,
+                identity(show), identity(title),
+            ),
         })
     ranked.sort(key=lambda item: item["_sort"])
+    actionable = [item for item in ranked if item["next_action"] != "SKIP_ALREADY_CHAPTERED"]
+    selected_ids = {id(item) for item in (actionable if limit is None else actionable[:limit])}
+    selected_count = len(selected_ids)
     for item in ranked:
         item.pop("_sort", None)
-    selected = ranked if limit is None else ranked[:limit]
+        item["selected_for_processing"] = id(item) in selected_ids
     counts = {str(tier): sum(row["priority_tier"] == tier for row in ranked) for tier in range(1, 5)}
     return {
         "report_version": 1,
@@ -152,11 +166,12 @@ def plan(coverage: list[dict], priority_shows: set[str], cache: set[tuple[str, s
         "sidecars_written": False,
         "priority_shows": sorted(priority_shows),
         "episodes_ranked": len(ranked),
-        "episodes_selected": len(selected),
-        "deferred_after_limit": len(ranked) - len(selected),
+        "actionable_episodes": len(actionable),
+        "episodes_selected": selected_count,
+        "deferred_after_limit": len(actionable) - selected_count,
         "tier_counts": counts,
         "limit_applied_after_ranking": True,
-        "episodes": selected,
+        "episodes": ranked,
         "next_step": "Process selected rows in order; reuse validated cache, review source timestamps, and exhaust free public discovery before transcription.",
     }
 
@@ -184,6 +199,7 @@ def main(argv: list[str] | None = None) -> int:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(f"EPISODES_RANKED={result['episodes_ranked']}")
+        print(f"ACTIONABLE_EPISODES={result['actionable_episodes']}")
         print(f"EPISODES_SELECTED={result['episodes_selected']}")
         print(f"DEFERRED_AFTER_LIMIT={result['deferred_after_limit']}")
         for tier, count in result["tier_counts"].items():
