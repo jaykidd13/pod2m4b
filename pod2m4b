@@ -1430,6 +1430,15 @@ def _pod2m4b_validate_chapter_artifact(
     if not isinstance(chapters, (list, tuple)) or not chapters:
         raise ValueError("chapter artifact contains no chapters")
 
+    first_chapter = chapters[0]
+    if not isinstance(first_chapter, (list, tuple)) or len(first_chapter) < 3:
+        raise ValueError("chapter artifact entry 1 is malformed")
+    first_start = first_chapter[0]
+    if isinstance(first_start, bool) or not isinstance(first_start, int):
+        raise ValueError("chapter artifact entry 1 has non-integer timing")
+    if first_start != 0:
+        raise ValueError("chapter artifact must begin at 00:00")
+
     normalized = []
     previous_end = 0
     for index, chapter in enumerate(chapters, 1):
