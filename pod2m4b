@@ -1936,6 +1936,8 @@ def _pod2m4b_load_reviewed_chapters(source_path, duration_ms, directory=None):
     source_path = Path(source_path).expanduser().resolve()
     source_sha256 = orphan_cleanup.sha256_file(source_path)
     review_path = _pod2m4b_reviewed_chapter_path(source_sha256, directory)
+    if review_path.is_symlink() or review_path.parent.is_symlink():
+        raise ValueError("reviewed chapter artifact path must not use symlinks")
     if not review_path.exists():
         return None
     return reviewed_chapter_artifacts.load_approved_review(
