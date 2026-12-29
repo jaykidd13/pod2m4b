@@ -367,7 +367,31 @@ def fetch_transcript(candidate: dict, row: dict, timeout: int = 20) -> dict:
             and abs(detail_duration - duration) > 90.0):
         raise PublicTranscriptError("transcript detail duration differs from local audio")
 
-    parsed = _segment_payload(detail, duration)
+    try:
+        parsed = _segment_payload(detail, duration)
+    except ValueError as exc:
+        if "exceeds" in str(exc).casefold() and "duration" in str(exc).casefold():
+            return {
+                "status": "TRANSCRIPT_REJECTED_DURATION_MISMATCH",
+                "show": str(row.get("show") or ""),
+                "episode_title": str(row.get("episode_title") or row.get("title") or ""),
+                "duration_seconds": duration,
+                "reason": str(exc),
+                "source": {
+                    "type": "PodcastTranscript.ai public transcript library",
+                    "url": str(candidate.get("source_url") or ""),
+                    "api_url": detail_url,
+                    "record_id": record_id,
+                    "slug": slug,
+                    "match_method": str(candidate.get("match_method") or ""),
+                    "rss_enclosure_url": str(candidate.get("rss_enclosure_url") or ""),
+                },
+                "review_required": True,
+                "chapter_artifact_created": False,
+                "sidecar_written": False,
+                "media_modified": False,
+            }
+        raise
     if parsed["segment_count"] < 1:
         raise PublicTranscriptError("retrieved transcript contains no usable text")
     transcript_text = "\n".join(segment["text"] for segment in parsed["segments"])
