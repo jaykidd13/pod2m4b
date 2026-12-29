@@ -27,7 +27,7 @@ class ResumableWhisperChunkTests(unittest.TestCase):
         self.temp.cleanup()
 
     def runner(self, command, **kwargs):
-        if command[0] == "ffmpeg":
+        if Path(command[0]).name == "ffmpeg":
             start = int(float(command[command.index("-ss") + 1]))
             length = float(command[command.index("-t") + 1])
             self.ffmpeg_calls.append(start)
@@ -77,6 +77,11 @@ class ResumableWhisperChunkTests(unittest.TestCase):
         self.assertEqual(first["cache_hits"], 0)
         self.assertEqual(first["cache_misses"], 3)
         self.assertEqual(self.whisper_calls, [0, 300, 600])
+        for item in first["chunks"]:
+            self.assertFalse(
+                (Path(item["cache_dir"]) / "audio.wav").exists(),
+                "committed chunk caches must not retain large PCM WAV files",
+            )
         first_srt = Path(first["srt_path"]).read_text(encoding="utf-8")
         self.assertIn("00:05:00,000", first_srt)
         self.assertIn("00:10:00,000", first_srt)
