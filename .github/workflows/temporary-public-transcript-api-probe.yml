@@ -7,32 +7,61 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: Inspect documented no-key public transcript read API
+      - name: Verify API episode identity against the official RSS feed
         shell: bash
         run: |
           python - <<'PY'
           import json
           import urllib.parse
           import urllib.request
+          import xml.etree.ElementTree as ET
 
           base = "https://backend.podcasttranscript.ai/api/v1/transcriptions"
-          for title in ("Rules to Win Your Draft", "Ringer Fantasy Football", "Fantasy Football"):
-              url = base + "?" + urllib.parse.urlencode({"q": title, "limit": 10, "page": 1})
-              request = urllib.request.Request(url, headers={
+          title = "Rules to Win Your Draft"
+          url = base + "?" + urllib.parse.urlencode({"q": title, "limit": 10, "page": 1})
+          def get(url):
+              req = urllib.request.Request(url, headers={
                   "User-Agent": "pod2m4b-public-read-api-probe/1.0",
                   "Accept": "application/json",
               })
-              with urllib.request.urlopen(request, timeout=20) as response:
-                  payload = response.read(2 * 1024 * 1024 + 1)
-                  print("QUERY=" + title)
-                  print("HTTP_STATUS=" + str(response.status))
-              if len(payload) > 2 * 1024 * 1024:
-                  raise SystemExit("response exceeded probe cap")
-              data = json.loads(payload.decode("utf-8"))
-              body = data.get("data", data) if isinstance(data, dict) else data
-              rows = body if isinstance(body, list) else []
-              print("TOP_LEVEL_KEYS=" + json.dumps(sorted(data) if isinstance(data, dict) else type(data).__name__))
-              print("DATA_TYPE=" + type(body).__name__ + " RESULT_COUNT=" + str(len(rows)))
-              for row in rows[:3]:
-                  print("ROW=" + json.dumps(row, ensure_ascii=False)[:3500])
+              with urllib.request.urlopen(req, timeout=25) as response:
+                  return response.read(16 * 1024 * 1024 + 1)
+          data = json.loads(get(url).decode("utf-8"))
+          rows = data.get("data", [])
+          exact = [row for row in rows if row.get("title") ==
+                   "Rules to Win Your Draft. Plus, Bill Simmons Pitches Fantasy Football 'Grenades'"]
+          print("SEARCH_ROWS=" + str(len(rows)) + " EXACT_TITLE_MATCHES=" + str(len(exact)))
+          if not exact:
+              raise SystemExit("expected public transcript result not found")
+          row = exact[0]
+          for key in ("id", "slug", "title", "duration", "audio_url", "original_url"):
+              print("API_" + key.upper() + "=" + json.dumps(row.get(key)))
+          print("DESCRIPTION_TIMESTAMP_MARKERS=" + str(sum(
+              1 for line in row.get("description", "").splitlines()
+              if "(" in line and ")" in line and ":" in line
+          )))
+          feed_url = "https://feeds.megaphone.fm/ringer-fantasy-football-show"
+          feed = ET.fromstring(get(feed_url))
+          matches = []
+          for item in feed.iter():
+              if item.tag.rsplit("}", 1)[-1] != "item":
+                  continue
+              item_title = next((child.text or "" for child in item
+                                 if child.tag.rsplit("}", 1)[-1] == "title"), "")
+              if item_title == row["title"]:
+                  enclosure = next((child.attrib.get("url", "") for child in item
+                                    if child.tag.rsplit("}", 1)[-1] == "enclosure"), "")
+                  matches.append(enclosure)
+          print("RSS_EXACT_TITLE_MATCHES=" + str(len(matches)))
+          print("RSS_ENCLOSURE=" + json.dumps(matches[0] if matches else None))
+          print("API_AUDIO_URL_EQUALS_RSS_ENCLOSURE=" + str(bool(matches and
+                row.get("audio_url") == matches[0])))
+          detail_url = base + "/" + row["id"] + "?include=segments"
+          detail = json.loads(get(detail_url).decode("utf-8")).get("data", {})
+          print("DETAIL_KEYS=" + json.dumps(sorted(detail) if isinstance(detail, dict) else type(detail).__name__))
+          if isinstance(detail, dict):
+              print("SEGMENTS_TYPE=" + type(detail.get("segments")).__name__)
+              print("SEGMENT_COUNT=" + str(len(detail.get("segments") or [])))
+              if detail.get("segments"):
+                  print("FIRST_SEGMENT=" + json.dumps(detail["segments"][0], ensure_ascii=False)[:1500])
           PY
