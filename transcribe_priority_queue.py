@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Build or run a resumable local Whisper queue for unresolved discovery episodes.
+
+Default mode is a read-only preflight. --run invokes only an already-installed
+local whisper.cpp executable/model through local_transcription; it downloads
+nothing, uses no network, and never changes source audio or M4B files.
+Transcript/audio alignment remains UNVERIFIED pending human review.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+
+import local_transcription
+
+UNRESOLVED = {"NEEDS_REVIEW", "NO_PUBLIC_CHAPTERS_FOUND"}
+
+
+def identity(value: object) -> str:
+    return " ".join(str(value or "").split()).casefold()
+
+
+def load_inputs(discovery_path: Path, coverage_path: Path) -> list[dict]:
+    discovery = json.loads(discovery_path.read_text(encoding="utf-8"))
+    coverage = json.loads(coverage_path.read_text(encoding="utf-8"))
+    results = discovery.get("episodes") if isinstance(discovery, dict) else None
+    rows = coverage.get("episodes") if isinstance(coverage, dict) else None
+    if not isinstance(results, list) or not isinstance(rows, list):
+        raise ValueError("discovery and coverage reports must each contain an episodes array")
+    selected = [item for item in results if item.get("status") in UNRESOLVED]
+    queue = []
+    used = set()
+    for item in selected:
+        show = identity(item.get("show"))
+        title = identity(item.get("episode_title"))
+        duration = item.get("duration_seconds")
+        if (not show or not title or isinstance(duration, bool)
+                or not isinstance(duration, (int, float))
+                or not math.isfinite(float(duration)) or duration <= 0):
+            raise ValueError("unresolved discovery row has incomplete episode identity/duration")
+        matches = [
+            row for row in rows
+            if identity(row.get("show")) == show
+            and identity(row.get("episode_title") or row.get("title")) == title
+            and isinstance(row.get("duration_seconds"), (int, float))
+            and abs(float(row["duration_seconds"]) - float(duration)) <= 0.01
+        ]
+        if len(matches) != 1:
+            raise ValueError(
+                f"expected one exact coverage match for {item.get('show')} / "
+                f"{item.get('episode_title')}; found {len(matches)}"
+            )
+        row = matches[0]
+        source = str(row.get("source") or "").strip()
+        if not source:
+            raise ValueError(f"coverage row has no local source path: {item.get('episode_title')}")
+        key = (show, title, round(float(duration) * 1000), source)
+        if key in used:
+            raise ValueError(f"duplicate unresolved queue identity: {item.get('episode_title')}")
+        used.add(key)
+        queue.append({
+            "show": str(item["show"]),
+            "episode_title": str(item["episode_title"]),
+            "duration_seconds": float(duration),
+            "discovery_status": item["status"],
+            "source": source,
+        })
+    return queue
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(8 * 1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def existing_transcript(output_dir: Path, source: Path, digest: str) -> dict | None:
+    if not output_dir.is_dir():
+        return None
+    for manifest_path in sorted(output_dir.glob("*/manifest.json")):
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            run_dir = manifest_path.parent
+            if (
+                manifest.get("audio_sha256") == digest
+                and manifest.get("source_filename") == source.name
+                and manifest.get("source_size_bytes") == source.stat().st_size
+                and (run_dir / "transcript.json").is_file()
+                and (run_dir / "transcript.srt").is_file()
+                and (run_dir / "transcript.txt").is_file()
+            ):
+                return {
+                    "run_dir": str(run_dir),
+                    "json_path": str(run_dir / "transcript.json"),
+                    "srt_path": str(run_dir / "transcript.srt"),
+                    "txt_path": str(run_dir / "transcript.txt"),
+                    "manifest_path": str(manifest_path),
+                    "alignment_status": manifest.get("alignment_status", "UNVERIFIED"),
+                }
+        except (OSError, ValueError, TypeError):
+            continue
+    return None
+
+
+def run_queue(queue: list[dict], *, output_dir: Path, executable: str,
+              model: Path, language: str = "en", threads: int | None = None,
+              execute: bool = False) -> dict:
+    results = []
+    for item in queue:
+        source = Path(item["source"]).expanduser()
+        row = {**item, "status": "PLANNED"}
+        if not execute:
+            row["reason"] = "preflight only; pass --run to start local transcription"
+            results.append(row)
+            continue
+        try:
+            if not source.is_file():
+                raise FileNotFoundError(f"source audio not found: {source}")
+            digest = sha256(source)
+            reused = existing_transcript(output_dir, source, digest)
+            if reused:
+                row.update({"status": "TRANSCRIPT_REUSED", **reused})
+            else:
+                result = local_transcription.run_transcription(
+                    source, executable=executable, model=model,
+                    output_dir=output_dir, duration_seconds=item["duration_seconds"],
+                    language=language, threads=threads,
+                )
+                row.update({"status": "TRANSCRIBED", **result})
+            row["alignment_status"] = "UNVERIFIED"
+            row["chapter_generation_eligible"] = False
+        except Exception as exc:
+            row.update({"status": "FAILED", "error": f"{type(exc).__name__}: {exc}"})
+        results.append(row)
+    counts = {}
+    for item in results:
+        counts[item["status"]] = counts.get(item["status"], 0) + 1
+    return {
+        "report_version": 1,
+        "execution_mode": "LOCAL_WHISPER" if execute else "PREFLIGHT_ONLY",
+        "queued": len(queue),
+        "processed": len(results),
+        "counts": counts,
+        "alignment_status": "UNVERIFIED",
+        "chapter_generation_eligible": False,
+        "network_used": False,
+        "model_downloaded": False,
+        "media_modified": False,
+        "sidecars_written": False,
+        "conversion_run": False,
+        "episodes": results,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("discovery_report", type=Path)
+    parser.add_argument("coverage_report", type=Path)
+    parser.add_argument("--output-dir", type=Path,
+                        default=Path.home() / ".cache/pod2m4b/transcripts")
+    parser.add_argument("--executable", default=str(
+        Path.home() / "whisper.cpp/build/bin/whisper-cli"))
+    parser.add_argument("--model", type=Path,
+                        default=Path.home() / "whisper.cpp/models/ggml-base.en.bin")
+    parser.add_argument("--language", default="en")
+    parser.add_argument("--threads", type=int)
+    parser.add_argument("--limit", type=int)
+    parser.add_argument("--run", action="store_true",
+                        help="execute local transcription; default is read-only preflight")
+    parser.add_argument("--report", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        protected = {args.discovery_report.resolve(), args.coverage_report.resolve()}
+        if args.report.resolve() in protected:
+            raise ValueError("--report must differ from both input reports")
+        queue = load_inputs(args.discovery_report, args.coverage_report)
+        if args.limit is not None:
+            if args.limit < 0:
+                raise ValueError("--limit must be non-negative")
+            queue = queue[:args.limit]
+        report = run_queue(
+            queue, output_dir=args.output_dir, executable=args.executable,
+            model=args.model, language=args.language, threads=args.threads,
+            execute=args.run,
+        )
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+                               encoding="utf-8")
+        for status, count in sorted(report["counts"].items()):
+            print(f"{status}={count}")
+        print("ALIGNMENT_STATUS=UNVERIFIED")
+        print("CHAPTER_GENERATION_ELIGIBLE=FALSE")
+        print("NETWORK_USED=NO MEDIA_MODIFIED=NO SIDECARS_WRITTEN=NO")
+        print(f"REPORT={args.report}")
+        return 0 if not report["counts"].get("FAILED") else 1
+    except Exception as exc:
+        print(f"ERROR={type(exc).__name__}: {exc}")
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
