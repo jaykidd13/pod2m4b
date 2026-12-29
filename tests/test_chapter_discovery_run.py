@@ -185,7 +185,7 @@ class RunnerTests(unittest.TestCase):
             patch.object(runner.discovery, "discover_rss", return_value=None),
             patch.object(runner.discovery.official_episode_page_discovery, "discover",
                          return_value=None),
-            patch.object(runner.discovery.podcast_transcript_sources, "discover",
+            patch.object(runner.discovery.podcast_transcript_sources, "search_candidate",
                          return_value=None),
             patch("chapter_batch_discovery.shutil.which", return_value=None),
         ):
