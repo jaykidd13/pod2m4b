@@ -123,6 +123,18 @@ def existing_transcript(output_dir: Path, source: Path, digest: str) -> dict | N
     return None
 
 
+def write_checkpoint(path: Path, report: dict) -> None:
+    """Atomically persist queue progress so an interrupted batch is diagnosable."""
+    path = path.expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\\n",
+        encoding="utf-8",
+    )
+    temporary.replace(path)
+
+
 def run_queue(queue: list[dict], *, output_dir: Path, executable: str,
               model: Path, language: str = "en", threads: int | None = None,
               execute: bool = False) -> dict:
