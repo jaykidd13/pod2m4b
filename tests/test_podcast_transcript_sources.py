@@ -6,6 +6,21 @@ from unittest.mock import patch
 import podcast_transcript_sources as sources
 
 
+class RawResponse:
+    def __init__(self, payload):
+        self.payload = payload.encode("utf-8") if isinstance(payload, str) else payload
+        self.headers = {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self, limit):
+        return self.payload[:limit]
+
+
 class Response:
     def __init__(self, payload):
         self.payload = json.dumps(payload).encode("utf-8")
@@ -132,7 +147,7 @@ class PublicTranscriptSourceTests(unittest.TestCase):
                 "id": "transcript-1", "title": "Episode One", "duration": 600,
                 "audio_url": "https://cdn.example.test/episode-one.mp3",
             }])),
-            Response(feed.decode("utf-8")),
+            RawResponse(feed),
         ]):
             candidate = sources.search_candidate(
                 episode_row(), feed_url="https://example.test/feed.xml"
