@@ -312,6 +312,146 @@ def _pod2m4b_existing_output_valid(path, expected_chapters, expected_duration_ms
         return False
 
 
+
+def _pod2m4b_identity_manifest_path(output):
+    output = Path(output)
+    return output.with_name(output.stem + ".source.json")
+
+
+def _pod2m4b_audit_existing_output(
+    path, expected_chapters, expected_duration_ms, *,
+    source_path, source_sha256, show, title, publication_date,
+    chapter_artifact, expected_notes, expected_cover,
+):
+    """Classify an existing output; file existence/playability alone is not success."""
+    path = Path(path)
+    if not path.exists():
+        return "MISSING"
+    if path.is_symlink() or not path.is_file():
+        return "CORRUPT"
+    manifest_path = _pod2m4b_identity_manifest_path(path)
+    if not manifest_path.is_file() or manifest_path.is_symlink():
+        return "INVALID_LEGACY"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        return "INVALID_LEGACY"
+    if not isinstance(manifest, dict) or manifest.get("schema_version") != 2:
+        return "INVALID_LEGACY"
+    if manifest.get("status") != "VALID_SUCCESS":
+        return "INVALID_LEGACY"
+    try:
+        actual_output_sha = orphan_cleanup.sha256_file(path)
+    except OSError:
+        return "CORRUPT"
+    expected_source_path = str(Path(source_path).expanduser().resolve())
+    identity_fields = {
+        "source_path": expected_source_path,
+        "source_sha256": str(source_sha256).lower(),
+        "output_path": str(path.resolve()),
+        "output_sha256": actual_output_sha,
+        "show": str(show).strip(),
+        "title": str(title).strip(),
+        "publication_date": str(publication_date),
+        "duration_ms": int(expected_duration_ms),
+        "chapter_artifact_sha256": str(chapter_artifact.get("artifact_sha256") or ""),
+        "chapter_artifact_provenance": str(chapter_artifact.get("artifact_provenance") or ""),
+        "chapter_count": len(expected_chapters),
+        "notes_sha256": hashlib.sha256(
+            str(expected_notes or "").encode("utf-8")
+        ).hexdigest(),
+        "cover_present": bool(expected_cover),
+    }
+    for key, expected in identity_fields.items():
+        if manifest.get(key) != expected:
+            if key in {"source_path", "source_sha256", "show", "title"}:
+                return "WRONG_IDENTITY"
+            return "INVALID_LEGACY"
+    try:
+        info = probe(path)
+        audio_count = sum(
+            stream.get("codec_type") == "audio"
+            for stream in info.get("streams", [])
+        )
+        if audio_count != 1:
+            return "CORRUPT"
+        if abs(duration_ms(info) - int(expected_duration_ms)) > 5000:
+            return "CORRUPT"
+        audio_duration_ms = _pod2m4b_audio_stream_duration_ms(info)
+        if audio_duration_ms is not None and abs(
+            audio_duration_ms - int(expected_duration_ms)
+        ) > 5000:
+            return "CORRUPT"
+        _pod2m4b_validate_chapters(info.get("chapters", []), expected_chapters)
+        tags = tagmap(info)
+        if str(tags.get("title") or "").strip() != str(title).strip():
+            return "INVALID_LEGACY"
+        if str(tags.get("album") or "").strip() != str(show).strip():
+            return "INVALID_LEGACY"
+        if publication_dates.parse_full_date(tags.get("date")) != str(publication_date):
+            return "INVALID_LEGACY"
+        _pod2m4b_validate_embedded_notes(info, expected_notes)
+        actual_cover = any(
+            stream.get("disposition", {}).get("attached_pic")
+            for stream in info.get("streams", [])
+        )
+        if bool(actual_cover) != bool(expected_cover):
+            return "INVALID_LEGACY"
+        decoded = subprocess.run(
+            ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error",
+             "-i", str(path), "-map", "0:a:0", "-f", "null", "-"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
+        )
+        if decoded.returncode != 0:
+            return "CORRUPT"
+    except Exception:
+        return "CORRUPT"
+    return "VALID_SUCCESS"
+
+
+def _pod2m4b_backup_existing_files(paths, source_sha256):
+    """Copy and hash-verify legacy artifacts before any replacement."""
+    existing = [Path(path) for path in paths if Path(path).exists()]
+    if not existing:
+        return []
+    stamp = clock.now().strftime("%Y%m%d-%H%M%S")
+    backup_root = (
+        Path.home() / ".local" / "backups" / "pod2m4b" / "legacy-m4b"
+        / str(source_sha256)[:16] / stamp
+    )
+    backup_root.mkdir(parents=True, exist_ok=False)
+    backups = []
+    try:
+        for original in existing:
+            if original.is_symlink() or not original.is_file():
+                raise RuntimeError(
+                    f"refusing to replace non-regular existing artifact: {original}"
+                )
+            destination = backup_root / original.name
+            temporary = destination.with_name(destination.name + ".partial")
+            shutil.copy2(original, temporary)
+            if orphan_cleanup.sha256_file(temporary) != orphan_cleanup.sha256_file(original):
+                raise RuntimeError(f"legacy backup verification failed: {original}")
+            os.replace(temporary, destination)
+            backups.append((destination, original))
+        return backups
+    except Exception:
+        for temporary in backup_root.glob("*.partial"):
+            temporary.unlink(missing_ok=True)
+        raise
+
+
+def _pod2m4b_restore_existing_files(backups, published_paths):
+    """Restore preserved legacy files if replacement publication fails."""
+    backed_up = {Path(original) for _backup, original in backups}
+    for path in published_paths:
+        path = Path(path)
+        if path not in backed_up:
+            path.unlink(missing_ok=True)
+    for backup, original in backups:
+        shutil.copy2(backup, original)
+
+
 def _pod2m4b_record_completion(args, show, episode, output, source_sha256, chapters):
     """Persist completion only after the output has passed full validation."""
     if getattr(args, "dry_run", False):
@@ -1709,34 +1849,36 @@ def _pod2m4b_build_episode(
     )
     if write_txt and has_provenance:
         note_blob = note_blob.rstrip() + "\n\n" + provenance_block + "\n"
+    identity_path = _pod2m4b_identity_manifest_path(output)
     if output.exists():
-        if _pod2m4b_existing_output_valid(output, chapters, total_ms):
+        expected_cover = bool(
+            episode.get("info") and any(
+                stream.get("disposition", {}).get("attached_pic")
+                for stream in episode["info"].get("streams", [])
+            )
+        )
+        audit_status = _pod2m4b_audit_existing_output(
+            output, chapters, total_ms,
+            source_path=source_identity_path,
+            source_sha256=source_identity_sha256,
+            show=show, title=episode["title"],
+            publication_date=publication_date,
+            chapter_artifact=chapter_artifact,
+            expected_notes=embedded_note_text,
+            expected_cover=expected_cover,
+        )
+        if audit_status == "VALID_SUCCESS":
             if write_txt and not notes_out.exists():
                 _pod2m4b_write_notes_if_missing(notes_out, note_blob)
             _pod2m4b_record_completion(
                 args, show, episode, output, source_identity_sha256, chapters
             )
-            print(f"SKIP_VALIDATED: {output}")
+            print(f"SKIP_VALID_SUCCESS: {output}")
             return "skipped"
-        else:
-            recovery_override = _pod2m4b_recovery_override(
-                show, episode["title"], episode["duration_ms"] / 1000
-            )
-            if recovery_override:
-                original_output = output
-                output = show_dir / (stem + ".chapters-recovered.m4b")
-                notes_out = show_dir / (stem + ".chapters-recovered.txt")
-                print(f"PRESERVED_UNVERIFIED_ORIGINAL: {original_output}")
-                if output.exists():
-                    if _pod2m4b_existing_output_valid(output, chapters, total_ms):
-                        print(f"SKIP_VALIDATED_RECOVERY: {output}")
-                    else:
-                        print(f"SKIP_UNVERIFIED_RECOVERY: {output} (preserved)")
-                    return "skipped"
-                print(f"RECOVERY_OUTPUT: {output}")
-            else:
-                print(f"SKIP_UNVERIFIED_EXISTING: {output} (preserved; replacement is disabled)")
-                return "skipped"
+        print(
+            f"LEGACY_OUTPUT_REPAIR_REQUIRED: {output} | "
+            f"classification={audit_status} | replacement=AUTHORIZED_AFTER_VALIDATION"
+        )
     review_required = _pod2m4b_chapter_review_required(
         chapters, sub_count, episode["duration_ms"]
     )
@@ -1862,45 +2004,56 @@ def _pod2m4b_build_episode(
                 "full audio decode failed: " + decode.stderr[-2000:]
             )
 
-        backups = []
+        if orphan_cleanup.sha256_file(episode["path"]) != source_identity_sha256:
+            raise RuntimeError(
+                f"source changed during conversion; refusing identity record: {episode['path']}"
+            )
+        identity_tmp = identity_path.with_suffix(identity_path.suffix + ".partial")
+        manifest_payload = {
+            "schema_version": 2,
+            "status": "VALID_SUCCESS",
+            "source_path": str(source_identity_path),
+            "source_sha256": source_identity_sha256,
+            "output_path": str(output.resolve()),
+            "output_sha256": orphan_cleanup.sha256_file(tmpout),
+            "show": str(show).strip(),
+            "title": str(episode["title"]).strip(),
+            "publication_date": str(publication_date),
+            "duration_ms": int(total_ms),
+            "chapter_artifact_sha256": chapter_artifact["artifact_sha256"],
+            "chapter_artifact_provenance": chapter_artifact["artifact_provenance"],
+            "chapter_count": len(chapters),
+            "notes_sha256": hashlib.sha256(
+                embedded_note_text.encode("utf-8")
+            ).hexdigest(),
+            "cover_present": bool(cover is not None),
+        }
+        identity_tmp.write_text(
+            json.dumps(manifest_payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        backup_paths = [output, identity_path]
+        if tmpnotes is not None:
+            backup_paths.append(notes_out)
+        backups = _pod2m4b_backup_existing_files(
+            backup_paths, source_identity_sha256
+        )
         published = []
-        stamp = clock.now().strftime("%Y%m%d-%H%M%S")
         try:
-            publish_paths = [output] + ([] if tmpnotes is None else [notes_out])
-            for old in publish_paths:
-                if old.exists():
-                    raise RuntimeError(
-                        f"output appeared during conversion; refusing overwrite: {old}"
-                    )
-            os.rename(tmpout, output)
+            os.replace(tmpout, output)
             published.append(output)
             tmpout = None
             if tmpnotes is not None:
-                os.rename(tmpnotes, notes_out)
+                os.replace(tmpnotes, notes_out)
                 published.append(notes_out)
                 tmpnotes = None
+            os.replace(identity_tmp, identity_path)
+            published.append(identity_path)
         except Exception:
-            for path in published:
-                try:
-                    path.unlink()
-                except OSError:
-                    pass
-            for backup, old in backups:
-                if backup.exists() and not old.exists():
-                    backup.rename(old)
+            _pod2m4b_restore_existing_files(backups, published)
             raise
-        identity_path = output.with_name(output.stem + '.source.json')
-        identity_tmp = identity_path.with_suffix(identity_path.suffix + '.partial')
-        if orphan_cleanup.sha256_file(episode['path']) != source_identity_sha256:
-            raise RuntimeError(f"source changed during conversion; refusing identity record: {episode['path']}")
-        identity_tmp.write_text(json.dumps({
-            'source_path': str(episode['path'].expanduser().resolve()),
-            'source_sha256': source_identity_sha256,
-            'output_sha256': orphan_cleanup.sha256_file(output),
-            'output_path': str(output.resolve()),
-            'schema_version': 1,
-        }, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-        os.replace(identity_tmp, identity_path)
+        finally:
+            identity_tmp.unlink(missing_ok=True)
         _pod2m4b_record_completion(
             args, show, episode, output, source_identity_sha256, chapters
         )
