@@ -67,10 +67,12 @@ class PriorityTranscriptionQueueTests(unittest.TestCase):
                     "duration_seconds": 600, "source": str(source)}
             fake = {"source_filename": "episode.mp3", "alignment_status": "UNVERIFIED",
                     "chapter_generation_eligible": False, "manifest_path": "/cache/run/manifest.json"}
-            with patch.object(queue, "sha256", return_value="a" * 64), \\
-                 patch.object(queue, "existing_transcript", return_value=None), \\
-                 patch.object(queue.local_transcription, "run_transcription",
-                              return_value=fake) as transcribe:
+            with (
+                patch.object(queue, "sha256", return_value="a" * 64),
+                patch.object(queue, "existing_transcript", return_value=None),
+                patch.object(queue.local_transcription, "run_transcription",
+                             return_value=fake) as transcribe,
+            ):
                 report = queue.run_queue([item], output_dir=Path(directory) / "cache",
                                          executable="whisper-cli", model=Path("/model"),
                                          execute=True)
