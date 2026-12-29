@@ -1666,7 +1666,8 @@ def _pod2m4b_fetch_rss_notes(feed_url, item_title, timeout=20,
 
 def _pod2m4b_fetch_rss_chapter_text(feed_url, item_title, duration_seconds,
                                     timeout=20, max_feed_bytes=8 * 1024 * 1024,
-                                    max_chapter_bytes=2 * 1024 * 1024):
+                                    max_chapter_bytes=2 * 1024 * 1024,
+                                    show_name=""):
     """Recover inline Podlove PSC or Podcasting 2.0 JSON chapters for one exact RSS item.
 
     Inline PSC is parsed by the shared strict parser. JSON chapter starts are
@@ -1707,6 +1708,7 @@ def _pod2m4b_fetch_rss_chapter_text(feed_url, item_title, duration_seconds,
     root = ET.fromstring(payload)
     matches = []
     matched_items = 0
+    matched_item = None
     for item in root.iter():
         if item.tag.rsplit("}", 1)[-1].split(":")[-1].casefold() not in ("item", "entry"):
             continue
@@ -1716,6 +1718,7 @@ def _pod2m4b_fetch_rss_chapter_text(feed_url, item_title, duration_seconds,
         if title.casefold() != wanted:
             continue
         matched_items += 1
+        matched_item = item
         for child in item:
             if child.tag.rsplit("}", 1)[-1].split(":")[-1].casefold() == "chapters":
                 chapter_url = child.attrib.get("url", "").strip()
@@ -1727,6 +1730,50 @@ def _pod2m4b_fetch_rss_chapter_text(feed_url, item_title, duration_seconds,
     if len(matches) > 1:
         raise RuntimeError("exact RSS item has multiple chapter JSON links")
     if not matches:
+        # The public transcript library mirrors publisher descriptions. If the
+        # exact RSS enclosure matches its audio URL, reuse timestamped notes
+        # directly and avoid downloading or analyzing a transcript.
+        enclosure_url = ""
+        if matched_item is not None:
+            for child in matched_item:
+                child_name = child.tag.rsplit("}", 1)[-1].split(":")[-1].casefold()
+                if child_name == "enclosure" and child.attrib.get("url"):
+                    enclosure_url = child.attrib["url"].strip()
+                    break
+                if (child_name == "link" and child.attrib.get("href")
+                        and child.attrib.get("rel", "").casefold() == "enclosure"):
+                    enclosure_url = child.attrib["href"].strip()
+                    break
+        publisher_show = str(show_name or "").strip()
+        if not publisher_show:
+            for container in root.iter():
+                if container.tag.rsplit("}", 1)[-1].split(":")[-1].casefold() not in ("channel", "feed"):
+                    continue
+                publisher_show = next((
+                    " ".join("".join(child.itertext()).split())
+                    for child in container
+                    if child.tag.rsplit("}", 1)[-1].split(":")[-1].casefold() == "title"
+                ), "")
+                if publisher_show:
+                    break
+        if enclosure_url and publisher_show:
+            try:
+                import podcast_transcript_sources
+                candidate = podcast_transcript_sources.search_candidate(
+                    {
+                        "show": publisher_show,
+                        "episode_title": item_title,
+                        "duration_seconds": float(duration_seconds),
+                    },
+                    timeout=timeout,
+                    rss_enclosure_url=enclosure_url,
+                )
+                if candidate:
+                    mirrored_notes = str(candidate.get("description") or "")
+                    if len(timestamp_items(mirrored_notes, float(duration_seconds))) >= 2:
+                        return mirrored_notes
+            except Exception as exc:
+                print(f"PUBLIC_TRANSCRIPT_INDEX_NOTES_FALLBACK_FAILED: {exc}")
         return ""
     chapter_url = urljoin(feed_url, matches[0])
     chapter_parsed = urlparse(chapter_url)
@@ -3453,7 +3500,7 @@ def main():
                         try:
                             rss_chapters = _pod2m4b_fetch_rss_chapter_text(
                                 args.rss_feed_url, args.rss_item_title or title,
-                                dur / 1000
+                                dur / 1000, show_name=sd.name
                             )
                             if rss_chapters:
                                 note_text += "\n\n[RSS CHAPTERS]\n" + rss_chapters
