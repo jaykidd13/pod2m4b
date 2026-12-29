@@ -323,6 +323,7 @@ def _pod2m4b_audit_existing_output(
     path, expected_chapters, expected_duration_ms, *,
     source_path, source_sha256, show, title, publication_date,
     chapter_artifact, expected_notes, expected_cover,
+    expected_companion_txt_sha256=None,
 ):
     """Classify an existing output; file existence/playability alone is not success."""
     path = Path(path)
@@ -361,12 +362,18 @@ def _pod2m4b_audit_existing_output(
         "notes_sha256": hashlib.sha256(
             str(expected_notes or "").encode("utf-8")
         ).hexdigest(),
+        "companion_txt_sha256": expected_companion_txt_sha256,
         "cover_present": bool(expected_cover),
     }
     for key, expected in identity_fields.items():
         if manifest.get(key) != expected:
             if key in {"source_path", "source_sha256", "show", "title"}:
                 return "WRONG_IDENTITY"
+            return "INVALID_LEGACY"
+    if expected_companion_txt_sha256 is not None:
+        companion = path.with_suffix(".txt")
+        if (companion.is_symlink() or not companion.is_file()
+                or orphan_cleanup.sha256_file(companion) != expected_companion_txt_sha256):
             return "INVALID_LEGACY"
     try:
         info = probe(path)
@@ -428,6 +435,13 @@ def _pod2m4b_manifest_proves_existing_success(output, episode):
             return False
         source_path = Path(episode["path"]).expanduser().resolve()
         source_sha256 = orphan_cleanup.sha256_file(source_path)
+        companion_hash = manifest.get("companion_txt_sha256")
+        companion_path = output.with_suffix(".txt")
+        if companion_hash is not None and (
+            companion_path.is_symlink() or not companion_path.is_file()
+            or orphan_cleanup.sha256_file(companion_path) != companion_hash
+        ):
+            return False
         if (
             manifest.get("schema_version") != 2
             or manifest.get("status") != "VALID_SUCCESS"
@@ -662,6 +676,15 @@ def _pod2m4b_recover_transaction(output):
     journal.unlink()
     _pod2m4b_fsync_directory(journal.parent)
     return "ROLLED_BACK"
+
+
+def _pod2m4b_ledger_consumed_skip(ledger_record, output_exists):
+    """A consumed marker never bypasses audit of an existing output."""
+    return bool(
+        isinstance(ledger_record, dict)
+        and ledger_record.get("status") == "consumed"
+        and not output_exists
+    )
 
 
 def _pod2m4b_record_completion(args, show, episode, output, source_sha256, chapters):
@@ -1195,6 +1218,7 @@ def _pod2m4b_single(args):
                 show=single_show, title=title, publication_date=publication_date,
                 chapter_artifact=chapter_artifact, expected_notes=note_text,
                 expected_cover=expected_cover,
+                expected_companion_txt_sha256=None,
             )
             if audit_status == "VALID_SUCCESS":
                 print(f"SKIP_VALID_SUCCESS: {output}")
@@ -1306,6 +1330,7 @@ def _pod2m4b_single(args):
             "chapter_artifact_provenance": chapter_artifact["artifact_provenance"],
             "chapter_count": len(chapters),
             "notes_sha256": hashlib.sha256(note_text.encode("utf-8")).hexdigest(),
+            "companion_txt_sha256": None,
             "cover_present": bool(cover is not None),
         }
         identity_tmp.write_text(
@@ -2230,7 +2255,7 @@ def _pod2m4b_build_episode(
         source_identity_sha256, show, episode["title"], str(source_identity_path)
     )
     if ledger_record and not getattr(args, "rebuild_completed", False):
-        if ledger_record.get("status") == "consumed":
+        if _pod2m4b_ledger_consumed_skip(ledger_record, output.exists()):
             print(f"SKIP_LEDGER_CONSUMED: {show} / {episode['title']}")
             return "skipped"
         if not output.exists():
@@ -2284,6 +2309,10 @@ def _pod2m4b_build_episode(
             chapter_artifact=chapter_artifact,
             expected_notes=embedded_note_text,
             expected_cover=expected_cover,
+            expected_companion_txt_sha256=(
+                hashlib.sha256(note_blob.encode("utf-8")).hexdigest()
+                if (not no_txt and (write_txt or notes_out.exists())) else None
+            ),
         )
         if audit_status == "VALID_SUCCESS":
             if write_txt and not notes_out.exists():
@@ -2447,6 +2476,9 @@ def _pod2m4b_build_episode(
             "notes_sha256": hashlib.sha256(
                 embedded_note_text.encode("utf-8")
             ).hexdigest(),
+            "companion_txt_sha256": (
+                orphan_cleanup.sha256_file(tmpnotes) if tmpnotes is not None else None
+            ),
             "cover_present": bool(cover is not None),
         }
         identity_tmp.write_text(
