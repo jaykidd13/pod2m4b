@@ -296,6 +296,27 @@ Description text""",
 
 
 class TimestampSuffixTests(unittest.TestCase):
+    def test_timestamped_summary_is_ignored_in_favor_of_clean_chapter_list(self):
+        notes = """Stefon Diggs is a Commander (02:32)! Updates (10:25), strategy (19:41), and Bill Simmons joins (01:03:11).
+Intro (00:00)
+Stefon Diggs (02:32)
+SF substation (10:25)
+XX rules to win your league (19:41)
+Bill Simmons throws grenades (01:03:11)
+Another Millennial Banger (01:35:54)
+"""
+        self.assertEqual(
+            pod2m4b.timestamp_items(notes, 6210),
+            [
+                (0, "Intro"),
+                (152000, "Stefon Diggs"),
+                (625000, "SF substation"),
+                (1181000, "XX rules to win your league"),
+                (3791000, "Bill Simmons throws grenades"),
+                (5754000, "Another Millennial Banger"),
+            ],
+        )
+
     def test_trailing_parenthesized_publisher_timestamps_are_recognized(self):
         notes = """Intro (00:00)
 Stefon Diggs (02:32)
