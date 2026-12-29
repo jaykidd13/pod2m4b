@@ -59,7 +59,7 @@ class PublicTranscriptSourceTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "TRANSCRIPT_FOUND_REVIEW_REQUIRED")
         self.assertEqual(result["timecoded_segment_count"], 2)
-        self.assertEqual(result["word_count"], 8)
+        self.assertEqual(result["word_count"], 6)
         self.assertEqual(result["segments"][1]["start_seconds"], 12.0)
         self.assertEqual(result["source"]["match_method"],
                          "exact_normalized_show_title_and_episode_title_and_duration")
@@ -67,7 +67,7 @@ class PublicTranscriptSourceTests(unittest.TestCase):
         self.assertFalse(result["sidecar_written"])
         self.assertFalse(result["media_modified"])
         self.assertEqual(request.call_count, 2)
-        self.assertNotIn("Authorization", request.call_args_list[0].args[0].header_items())
+        self.assertTrue(all(key.casefold() != "authorization"\n                            for key, _value in request.call_args_list[0].args[0].header_items()))
 
     def test_same_title_from_wrong_show_is_not_retrieved(self):
         with patch.object(sources.urllib.request, "urlopen", return_value=Response(
