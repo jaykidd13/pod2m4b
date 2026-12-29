@@ -26,7 +26,7 @@ class LocalWhisperTranscriptionTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def fake_whisper(self, command, **kwargs):
+    def fake_popen(self, command, **kwargs):
         prefix = Path(command[command.index("-of") + 1])
         prefix.with_suffix(".srt").write_text(
             "1\n00:00:00,000 --> 00:00:02,000\nOpening words.\n\n"
@@ -37,11 +37,11 @@ class LocalWhisperTranscriptionTests(unittest.TestCase):
             "Opening words.\nSecond topic.\n", encoding="utf-8"
         )
         kwargs["stderr"].write("whisper complete")
-        return SimpleNamespace(returncode=0)
+        return SimpleNamespace(returncode=0, poll=lambda: 0, wait=lambda: 0)
 
     def test_transcription_preserves_outputs_and_marks_alignment_unverified(self):
         before = hashlib.sha256(self.source.read_bytes()).hexdigest()
-        with patch("local_transcription.subprocess.run", side_effect=self.fake_whisper):
+        with patch("local_transcription.subprocess.Popen", side_effect=self.fake_popen):
             result = local_transcription.run_transcription(
                 self.source, executable=str(self.executable), model=self.model,
                 output_dir=self.output, duration_seconds=10.0,
@@ -62,13 +62,11 @@ class LocalWhisperTranscriptionTests(unittest.TestCase):
         self.assertFalse(manifest["network_used"])
 
     def test_nonzero_whisper_exit_preserves_run_logs(self):
-        with patch(
-            "local_transcription.subprocess.run",
-            side_effect=lambda command, **kwargs: (
-                kwargs["stderr"].write("model failure"),
-                SimpleNamespace(returncode=2),
-            )[1],
-        ):
+        def failed_popen(command, **kwargs):
+            kwargs["stderr"].write("model failure")
+            return SimpleNamespace(returncode=2, poll=lambda: 2, wait=lambda: 2)
+
+        with patch("local_transcription.subprocess.Popen", side_effect=failed_popen):
             with self.assertRaisesRegex(RuntimeError, "exited 2"):
                 local_transcription.run_transcription(
                     self.source, executable=str(self.executable), model=self.model,
@@ -93,8 +91,8 @@ class LocalWhisperTranscriptionTests(unittest.TestCase):
             prefix.with_suffix(".srt").write_text("not a caption file", encoding="utf-8")
             prefix.with_suffix(".txt").write_text("text", encoding="utf-8")
             kwargs["stderr"].write("")
-            return SimpleNamespace(returncode=0)
-        with patch("local_transcription.subprocess.run", side_effect=empty_srt):
+            return SimpleNamespace(returncode=0, poll=lambda: 0, wait=lambda: 0)
+        with patch("local_transcription.subprocess.Popen", side_effect=empty_srt):
             with self.assertRaisesRegex(RuntimeError, "no usable timed segments"):
                 local_transcription.run_transcription(
                     self.source, executable=str(self.executable), model=self.model,
