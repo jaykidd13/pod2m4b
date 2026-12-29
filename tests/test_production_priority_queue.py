@@ -76,7 +76,7 @@ class ProductionPriorityQueueTests(unittest.TestCase):
         )
         episode["duration_ms"] = 5_000_000
         key = self.key(episode)
-        self.assertGreaterEqual(key[0], 1)
+        self.assertEqual(key[0], 2)
         self.assertEqual(key[6], 14)
         self.assertEqual(
             key[7], "user_verified_transcript_alignment"
