@@ -11,53 +11,26 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-      - name: Check exact local priority episodes against the free public transcript index
+      - name: Inspect exact timestamp extraction from mirrored publisher notes
         shell: bash
         run: |
           python - <<'PY'
-          import json
           import rss_chapter_preview
           import podcast_transcript_sources
 
-          cases = [
-              {
-                  "show": "Gary Parrish Show",
-                  "episode_title": "Grizzlies Weekend, Spurs in Town Tomorrow, Memphis FB Star Returning, Cooper Flagg, JT Doc (12/28/26)",
-                  "duration_seconds": 6220.292188,
-                  "feed_url": "https://www.spreaker.com/show/5829714/episodes/feed",
-              },
-              {
-                  "show": "Gary Parrish Show",
-                  "episode_title": "Grizzlies v Spurs, Biggest NBA Draws, Weird Moments in MNF, Ole Miss MBB Hot Start (12/29/26)",
-                  "duration_seconds": 5439.702729,
-                  "feed_url": "https://www.spreaker.com/show/5829714/episodes/feed",
-              },
-              {
-                  "show": "The Ringer Fantasy Football Show",
-                  "episode_title": "Rules to Win Your Draft. Plus, Bill Simmons Pitches Fantasy Football 'Grenades'",
-                  "duration_seconds": 6210,
-                  "feed_url": "https://feeds.megaphone.fm/ringer-fantasy-football-show",
-              },
-          ]
-          for row in cases:
-              print("EPISODE=" + row["show"] + " | " + row["episode_title"])
-              try:
-                  candidate = podcast_transcript_sources.search_candidate(
-                      row, feed_url=row["feed_url"]
-                  )
-                  if not candidate:
-                      print("PUBLIC_INDEX_MATCH=NOT_FOUND")
-                      continue
-                  chapters = rss_chapter_preview.pod2m4b.timestamp_items(
-                      candidate.get("description", ""), row["duration_seconds"]
-                  )
-                  print("PUBLIC_INDEX_MATCH=EXACT")
-                  print("MATCH_METHOD=" + candidate["match_method"])
-                  print("SOURCE_URL=" + candidate["source_url"])
-                  print("TIMESTAMPED_DESCRIPTION_CHAPTERS=" + str(len(chapters)))
-                  print("DESCRIPTION_PREVIEW=" + repr(candidate.get("description", "")[:3000]))
-                  print("AUDIO_URL=" + candidate.get("audio_url", ""))
-              except Exception as exc:
-                  print("PUBLIC_INDEX_RESULT=REVIEW_REQUIRED")
-                  print("ERROR=" + str(exc))
+          row = {
+              "show": "The Ringer Fantasy Football Show",
+              "episode_title": "Rules to Win Your Draft. Plus, Bill Simmons Pitches Fantasy Football 'Grenades'",
+              "duration_seconds": 6210,
+          }
+          candidate = podcast_transcript_sources.search_candidate(
+              row, feed_url="https://feeds.megaphone.fm/ringer-fantasy-football-show"
+          )
+          if not candidate:
+              raise SystemExit("exact Ringer public transcript record not found")
+          description = candidate.get("description", "")
+          chapters = rss_chapter_preview.pod2m4b.timestamp_items(description, row["duration_seconds"])
+          print("CHAPTER_COUNT=" + str(len(chapters)))
+          print("CHAPTERS=" + repr(chapters))
+          print("DESCRIPTION_LINES=" + repr(description.splitlines()[4:12]))
           PY
