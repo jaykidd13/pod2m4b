@@ -3,6 +3,7 @@
 
 No model downloads, network access, media writes, or chapter publication occur.
 Full SRT/TXT output and a provenance manifest are preserved under the cache.
+Live progress heartbeats are emitted while Whisper runs.
 Transcript/audio alignment remains explicitly UNVERIFIED for human review.
 """
 from __future__ import annotations
@@ -113,7 +114,6 @@ def run_transcription(
     stdout_path = run_dir / "whisper.stdout.log"
     stderr_path = run_dir / "whisper.stderr.log"
     started = time.monotonic()
-    last_size = 0
     with stdout_path.open("w", encoding="utf-8") as stdout_log, \
          stderr_path.open("w", encoding="utf-8") as stderr_log:
         process = subprocess.Popen(
@@ -145,7 +145,6 @@ def run_transcription(
                     )
                     if progress_callback is not None:
                         progress_callback(event)
-                    last_size = output_size
                 except OSError as exc:
                     print(f"WHISPER_PROGRESS_READ_ERROR={exc}", flush=True)
             return_code = process.wait()
