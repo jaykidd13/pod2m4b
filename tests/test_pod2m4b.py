@@ -919,6 +919,82 @@ class EpisodeFirstChapterTests(unittest.TestCase):
              (30000, "Sidecar section")],
         )
 
+    def test_publisher_timestamps_skip_transcript_override_lookup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            episode = {
+                "show": "Sample Show",
+                "title": "Episode C",
+                "duration_ms": 120000,
+                "notes": "00:00 Publisher intro\n00:30 Publisher topic",
+            }
+            with patch.object(
+                pod2m4b, "_pod2m4b_recovery_override",
+                return_value={
+                    "source_type": "user_verified_transcript_chapter_index",
+                    "chapter_items": [(0, "Transcript intro*"),
+                                      (30000, "Transcript topic*")],
+                    "source_url": "https://example.test/transcript",
+                },
+            ) as recovery:
+                _meta, chapters, _total, notes, count = (
+                    pod2m4b._pod2m4b_episode_meta(
+                        episode, [], root / "missing.ffmeta"
+                    )
+                )
+        recovery.assert_not_called()
+        self.assertEqual(count, 2)
+        self.assertEqual(
+            [(start, title) for start, _end, title in chapters],
+            [(0, "Publisher intro"), (30000, "Publisher topic")],
+        )
+        self.assertEqual(
+            episode["_chapter_artifact_provenance"],
+            "publisher_timestamped_source",
+        )
+        self.assertNotIn("[RECOVERED TIMESTAMPED TRANSCRIPT]", notes)
+
+    def test_publisher_titles_win_when_approved_sidecar_fills_timeline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "episode.mp3"
+            source.write_bytes(b"fixture")
+            sidecar = root / "episode.ffmeta"
+            sidecar.write_text(";FFMETADATA1\n", encoding="utf-8")
+            episode = {
+                "show": "Sample Show",
+                "title": "Episode D",
+                "path": source,
+                "duration_ms": 120000,
+                "notes": "00:00 Publisher intro\n00:30 Publisher topic",
+            }
+            imported = [
+                (0, 30000, "Imported intro"),
+                (30000, 60000, "Imported topic"),
+                (60000, 120000, "Imported extra"),
+            ]
+            with patch.object(
+                pod2m4b, "_pod2m4b_read_sidecar", return_value=imported
+            ), patch.object(
+                pod2m4b, "_pod2m4b_validate_imported_sidecar_artifact",
+                return_value=3,
+            ):
+                _meta, chapters, _total, _notes, count = (
+                    pod2m4b._pod2m4b_episode_meta(
+                        episode, [], sidecar
+                    )
+                )
+        self.assertEqual(count, 3)
+        self.assertEqual(
+            [(start, title) for start, _end, title in chapters],
+            [(0, "Publisher intro"), (30000, "Publisher topic"),
+             (60000, "Imported extra")],
+        )
+        self.assertEqual(
+            episode["_chapter_artifact_provenance"],
+            "publisher_timestamped_source",
+        )
+
     def test_adjacent_timestamp_links_are_split_into_distinct_lines(self):
         with tempfile.TemporaryDirectory() as directory:
             html = Path(directory) / "episode.html"
