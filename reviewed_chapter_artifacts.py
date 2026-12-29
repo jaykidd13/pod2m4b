@@ -30,7 +30,10 @@ def load_approved_review(
 ) -> dict:
     """Return normalized chapters only after independent human review checks pass."""
     review_path = Path(review_path).expanduser()
-    source_path = Path(source_path).expanduser().resolve()
+    raw_source_path = Path(source_path).expanduser()
+    if raw_source_path.is_symlink():
+        raise ValueError("source audio must not be a symlink")
+    source_path = raw_source_path.resolve()
     if review_path.is_symlink() or not review_path.is_file():
         raise ValueError("review artifact must be a regular, non-symlink file")
     if source_path.is_symlink() or not source_path.is_file():
@@ -52,7 +55,9 @@ def load_approved_review(
         raise ValueError("chapter review artifact has no reviewer identity")
     reviewed_at = str(payload.get("reviewed_at") or "")
     try:
-        datetime.fromisoformat(reviewed_at.replace("Z", "+00:00"))
+        reviewed_datetime = datetime.fromisoformat(reviewed_at.replace("Z", "+00:00"))
+        if reviewed_datetime.tzinfo is None:
+            raise ValueError("reviewed_at must include an explicit timezone")
     except ValueError:
         raise ValueError("chapter review artifact has no valid ISO-8601 reviewed_at") from None
 
@@ -73,6 +78,8 @@ def load_approved_review(
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValueError) as exc:
         raise ValueError(f"review transcript provenance is unreadable: {exc}") from exc
+    if not isinstance(transcript, dict) or not isinstance(manifest, dict):
+        raise ValueError("transcript and manifest must be JSON objects")
     transcript_hash = str(transcript.get("text_sha256") or "").lower()
     if not re.fullmatch(r"[0-9a-f]{64}", transcript_hash):
         raise ValueError("transcript has no valid normalized-text SHA-256")
