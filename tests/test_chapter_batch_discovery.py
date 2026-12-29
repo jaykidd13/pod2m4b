@@ -122,15 +122,13 @@ class BatchDiscoveryTests(unittest.TestCase):
         self.assertEqual(result["duration_seconds"], 600)
         self.assertEqual(result["chapter_count"], 2)
 
-    def test_public_transcript_index_runs_after_publisher_chapter_sources(self):
-        transcript = {
-            "status": "TRANSCRIPT_FOUND_REVIEW_REQUIRED",
-            "show": "Sample",
-            "episode_title": "Episode",
-            "timecoded_segment_count": 2,
-            "source": {"type": "PodcastTranscript.ai public transcript library"},
-            "review_required": True,
-            "chapter_artifact_created": False,
+    def test_public_transcript_index_uses_mirrored_timestamped_notes_after_publisher_sources(self):
+        candidate = {
+            "source_url": "https://podcasttranscript.ai/library/episode",
+            "description": "(00:00) Publisher intro\\n(01:30) Publisher topic",
+            "match_method": "exact_episode_title_and_publisher_rss_enclosure",
+            "rss_enclosure_url": "https://example.test/audio.mp3",
+            "audio_url": "https://example.test/audio.mp3",
         }
         order = []
         with patch.object(discovery, "discover_rss",
@@ -144,19 +142,48 @@ class BatchDiscoveryTests(unittest.TestCase):
              patch.object(discovery.shutil, "which", return_value="yt-dlp"), \
              patch.object(discovery.youtube_episode_search, "discover",
                           side_effect=lambda *_args: order.append("automatic_youtube")), \
-             patch.object(discovery.podcast_transcript_sources, "discover",
-                          side_effect=lambda *_args: (order.append("public_transcript"), transcript)[1]):
+             patch.object(discovery.podcast_transcript_sources, "search_candidate",
+                          side_effect=lambda *_args, **_kwargs: (order.append("public_transcript"), candidate)[1]), \
+             patch.object(discovery.podcast_transcript_sources, "fetch_transcript") as fetch:
             result = discovery.discover_one(
                 row("Episode"), "https://example.test/feed.xml",
                 {"Sample": {"Episode": {"url": "https://youtube.test/watch?v=abc"}}},
                 "yt-dlp", 10, 90,
                 {"Sample": {"Episode": {"description": "public notes"}}},
             )
-        self.assertEqual(result["status"], "TRANSCRIPT_FOUND_REVIEW_REQUIRED")
+        self.assertEqual(result["status"], "CHAPTERS_FOUND")
+        self.assertEqual(result["chapter_count"], 2)
+        self.assertEqual(result["source"]["type"], "Public mirrored publisher show notes")
+        fetch.assert_not_called()
         self.assertEqual(order, [
             "rss", "publisher_page", "public_description", "mapped_youtube",
             "automatic_youtube", "public_transcript",
         ])
+
+    def test_public_transcript_index_retrieves_transcript_when_mirror_has_no_timestamps(self):
+        candidate = {
+            "source_url": "https://podcasttranscript.ai/library/episode",
+            "description": "An ordinary un-timestamped episode description.",
+            "match_method": "exact_episode_title_and_publisher_rss_enclosure",
+        }
+        transcript = {
+            "status": "TRANSCRIPT_FOUND_REVIEW_REQUIRED",
+            "show": "Sample",
+            "episode_title": "Episode",
+            "timecoded_segment_count": 2,
+            "source": {"type": "PodcastTranscript.ai public transcript library"},
+            "review_required": True,
+            "chapter_artifact_created": False,
+        }
+        with patch.object(discovery.podcast_transcript_sources, "search_candidate",
+                          return_value=candidate), \
+             patch.object(discovery.podcast_transcript_sources, "fetch_transcript",
+                          return_value=transcript) as fetch:
+            result = discovery.discover_one(
+                row("Episode"), "", {}, "missing-yt-dlp", 10, 90
+            )
+        self.assertEqual(result["status"], "TRANSCRIPT_FOUND_REVIEW_REQUIRED")
+        fetch.assert_called_once()
 
     def test_transcript_results_are_reusable_from_success_cache(self):
         with tempfile.TemporaryDirectory() as directory:
