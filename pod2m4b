@@ -1425,19 +1425,28 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     # Both publisher timestamped notes and source-embedded chapters are
     # authoritative timestamp artifacts tied to this exact audio file.
     chapter_marker_count = max(len(note_items), len(embedded_items))
+    episode["_chapter_artifact_provenance"] = (
+        "publisher_timestamped_source" if chapter_marker_count else ""
+    )
     recovery_override = _pod2m4b_recovery_override(
         episode.get("show", ""), episode.get("title", ""),
         episode["duration_ms"] / 1000,
     )
-    if recovery_override:
+    if (recovery_override
+            and recovery_override.get("source_type")
+            == "user_verified_transcript_chapter_index"):
         for start, title in recovery_override["chapter_items"]:
             by_start[start] = title
-        # Transcript-derived overrides are not publisher timestamp evidence.
-        # They require a separately persisted, source-hash-bound alignment artifact.
+        chapter_marker_count = max(
+            chapter_marker_count, len(recovery_override["chapter_items"])
+        )
+        episode["_chapter_artifact_provenance"] = (
+            "user_verified_transcript_alignment"
+        )
         source_url = str(recovery_override.get("source_url") or "").strip()
         if source_url:
             note_blob += "\n\n[RECOVERED TIMESTAMPED TRANSCRIPT]\nSource: " + source_url
-            note_blob += "\nChapter labels are transcript-derived and marked with *."
+        note_blob += "\nChapter labels are transcript-derived and marked with *."
     if sidecar.is_file():
         parsed = _pod2m4b_read_sidecar(sidecar, episode["duration_ms"])
         if episode.get("path"):
@@ -1445,6 +1454,10 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
                 sidecar, episode, parsed
             )
             chapter_marker_count = max(chapter_marker_count, sidecar_artifact_count)
+            if not note_items and not embedded_items:
+                episode["_chapter_artifact_provenance"] = (
+                    "approved_public_chapter_sidecar"
+                )
         for start, _end, title in parsed:
             by_start[start] = title
     subchapters = sorted(by_start.items())
@@ -1480,7 +1493,8 @@ def _pod2m4b_chapter_review_required(chapters, publisher_timestamp_count, durati
 
 
 def _pod2m4b_validate_chapter_artifact(
-    chapters, timestamp_source_count, duration_ms, source_sha256
+    chapters, timestamp_source_count, duration_ms, source_sha256,
+    artifact_provenance="publisher_timestamped_source",
 ):
     """Validate the complete timestamped chapter plan against its exact source.
 
@@ -1493,7 +1507,13 @@ def _pod2m4b_validate_chapter_artifact(
     if (isinstance(timestamp_source_count, bool)
             or not isinstance(timestamp_source_count, int)
             or timestamp_source_count < 1):
-        raise ValueError("no verified publisher timestamp source is present")
+        raise ValueError("no verified timestamped chapter evidence is present")
+    if artifact_provenance not in {
+        "publisher_timestamped_source",
+        "user_verified_transcript_alignment",
+        "approved_public_chapter_sidecar",
+    }:
+        raise ValueError("chapter artifact provenance is not approved")
     if (isinstance(duration_ms, bool) or not isinstance(duration_ms, int)
             or duration_ms <= 0):
         raise ValueError("chapter artifact has no valid source duration")
@@ -1540,7 +1560,8 @@ def _pod2m4b_validate_chapter_artifact(
         "status": "VALIDATED",
         "source_sha256": source_sha256,
         "duration_ms": duration_ms,
-        "timestamp_source_count": timestamp_source_count,
+        "chapter_evidence_count": timestamp_source_count,
+        "artifact_provenance": artifact_provenance,
         "chapters": normalized,
     }
     artifact_payload["artifact_sha256"] = hashlib.sha256(
@@ -1623,6 +1644,7 @@ def _pod2m4b_build_episode(
         chapter_artifact = _pod2m4b_validate_chapter_artifact(
             chapters, int(sub_count or 0), int(episode["duration_ms"]),
             source_identity_sha256,
+            episode.get("_chapter_artifact_provenance", "publisher_timestamped_source"),
         )
         print(
             f"CHAPTER_ARTIFACT_VALIDATED: {show} / {episode['title']} | "
