@@ -257,6 +257,8 @@ def main(argv: list[str] | None = None) -> int:
         checkpoint_path = args.checkpoint or args.report.with_suffix(
             args.report.suffix + ".checkpoint.json"
         )
+        if checkpoint_path.resolve() in protected | {args.report.resolve()}:
+            raise ValueError("--checkpoint must differ from both input reports and --report")
         report = run_queue(
             queue, output_dir=args.output_dir, executable=args.executable,
             model=args.model, language=args.language, threads=args.threads,
