@@ -491,15 +491,165 @@ def _pod2m4b_backup_existing_files(paths, source_sha256):
         raise
 
 
+def _pod2m4b_fsync_directory(path):
+    try:
+        descriptor = os.open(
+            str(Path(path)), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+        )
+    except OSError:
+        return
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 def _pod2m4b_restore_existing_files(backups, published_paths):
-    """Restore preserved legacy files if replacement publication fails."""
+    """Restore through verified same-directory atomic renames; retain backups."""
     backed_up = {Path(original) for _backup, original in backups}
-    for path in published_paths:
-        path = Path(path)
-        if path not in backed_up:
-            path.unlink(missing_ok=True)
+    for raw_path in published_paths:
+        path = Path(raw_path)
+        if path in backed_up or not path.exists():
+            continue
+        if path.is_symlink() or not path.is_file():
+            raise RuntimeError(f"refusing to remove non-regular published artifact: {path}")
+        path.unlink()
+        _pod2m4b_fsync_directory(path.parent)
     for backup, original in backups:
-        shutil.copy2(backup, original)
+        backup, original = Path(backup), Path(original)
+        if backup.is_symlink() or not backup.is_file():
+            raise RuntimeError(f"verified rollback backup is unavailable: {backup}")
+        original.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, name = tempfile.mkstemp(
+            prefix="." + original.name + ".restore.", suffix=".partial",
+            dir=str(original.parent),
+        )
+        os.close(descriptor)
+        temporary = Path(name)
+        try:
+            shutil.copy2(backup, temporary)
+            if orphan_cleanup.sha256_file(temporary) != orphan_cleanup.sha256_file(backup):
+                raise RuntimeError(f"rollback restore hash mismatch: {original}")
+            with temporary.open("rb") as handle:
+                os.fsync(handle.fileno())
+            os.replace(temporary, original)
+            _pod2m4b_fsync_directory(original.parent)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def _pod2m4b_transaction_journal_path(output):
+    output = Path(output)
+    return output.with_name(output.name + ".transaction.json")
+
+
+def _pod2m4b_write_transaction_journal(output, source_sha256, backups,
+                                       expected_targets):
+    """Persist the complete replacement intent before the first publication rename."""
+    output = Path(output).resolve()
+    normalized_targets = {
+        str(Path(path).resolve()): str(digest).lower()
+        for path, digest in expected_targets.items()
+    }
+    if str(output) not in normalized_targets:
+        raise ValueError("transaction journal must include the final M4B output")
+    for target, digest in normalized_targets.items():
+        if Path(target).parent != output.parent:
+            raise ValueError("transaction targets must share the output directory")
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("transaction target has an invalid expected SHA-256")
+    backup_rows = []
+    for backup, original in backups:
+        backup, original = Path(backup), Path(original).resolve()
+        if backup.is_symlink() or not backup.is_file():
+            raise RuntimeError(f"transaction backup is unavailable: {backup}")
+        backup_rows.append({
+            "backup_path": str(backup.resolve()),
+            "original_path": str(original),
+            "sha256": orphan_cleanup.sha256_file(backup),
+        })
+    payload = {
+        "schema_version": 1,
+        "status": "PUBLISHING",
+        "source_sha256": str(source_sha256).lower(),
+        "output_path": str(output),
+        "expected_targets": normalized_targets,
+        "backups": backup_rows,
+    }
+    journal = _pod2m4b_transaction_journal_path(output)
+    if journal.is_symlink():
+        raise RuntimeError(f"transaction journal is a symlink: {journal}")
+    descriptor, name = tempfile.mkstemp(
+        prefix="." + journal.name + ".", suffix=".tmp", dir=str(journal.parent)
+    )
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
+            handle.write("\\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, journal)
+        _pod2m4b_fsync_directory(journal.parent)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return journal
+
+
+def _pod2m4b_recover_transaction(output):
+    """Finalize a fully published transaction or atomically roll back a partial one."""
+    output = Path(output).resolve()
+    journal = _pod2m4b_transaction_journal_path(output)
+    if journal.is_symlink():
+        raise RuntimeError(f"transaction journal is a symlink: {journal}")
+    if not journal.exists():
+        return "NONE"
+    try:
+        payload = json.loads(journal.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise RuntimeError(f"pending transaction journal is unreadable: {journal}: {exc}") from exc
+    if (not isinstance(payload, dict) or payload.get("schema_version") != 1
+            or payload.get("status") != "PUBLISHING"
+            or payload.get("output_path") != str(output)):
+        raise RuntimeError(f"pending transaction journal has invalid identity: {journal}")
+    expected = payload.get("expected_targets")
+    rows = payload.get("backups")
+    if not isinstance(expected, dict) or not expected or not isinstance(rows, list):
+        raise RuntimeError(f"pending transaction journal is incomplete: {journal}")
+    targets = []
+    for raw_path, expected_hash in expected.items():
+        target = Path(raw_path)
+        if (target.parent.resolve() != output.parent
+                or not re.fullmatch(r"[0-9a-f]{64}", str(expected_hash))):
+            raise RuntimeError(f"pending transaction has an unsafe target: {target}")
+        targets.append(target)
+    backups = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise RuntimeError("pending transaction contains a malformed backup record")
+        backup = Path(str(row.get("backup_path") or ""))
+        original = Path(str(row.get("original_path") or ""))
+        if (backup.is_symlink() or not backup.is_file()
+                or original.parent.resolve() != output.parent
+                or orphan_cleanup.sha256_file(backup) != row.get("sha256")):
+            raise RuntimeError(f"pending transaction backup failed verification: {backup}")
+        backups.append((backup, original))
+    all_published = True
+    for target in targets:
+        if target.is_symlink() or not target.is_file():
+            all_published = False
+            break
+        if orphan_cleanup.sha256_file(target) != expected[str(target)]:
+            all_published = False
+            break
+    if all_published:
+        journal.unlink()
+        _pod2m4b_fsync_directory(journal.parent)
+        return "COMMITTED"
+    _pod2m4b_restore_existing_files(backups, targets)
+    journal.unlink()
+    _pod2m4b_fsync_directory(journal.parent)
+    return "ROLLED_BACK"
 
 
 def _pod2m4b_record_completion(args, show, episode, output, source_sha256, chapters):
