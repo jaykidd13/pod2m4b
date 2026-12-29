@@ -17,7 +17,7 @@ if [ -z "$PYTHON" ] || [ ! -x "$PYTHON" ]; then
   exit 2
 fi
 
-python "$SCRIPT_DIR/local_transcription.py" "$@" 2>&1 | tee "$LOG"
+"$PYTHON" "$SCRIPT_DIR/local_transcription.py" "$@" 2>&1 | tee "$LOG"
 RC=${PIPESTATUS[0]}
 
 {
