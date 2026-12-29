@@ -111,7 +111,7 @@ class CompletionLedgerIntegrationTests(unittest.TestCase):
         self.assertEqual(result, "skipped")
         self.assertIn("SKIP_LEDGER_CONSUMED", log.getvalue())
 
-    def test_consumed_state_wins_even_if_expected_output_still_exists(self):
+    def test_consumed_state_does_not_bypass_existing_output_audit(self):
         output = self.output_root / "Example Show" / (
             "2026-12-01 - Example Show - Episode One.m4b"
         )
@@ -121,8 +121,9 @@ class CompletionLedgerIntegrationTests(unittest.TestCase):
         log = io.StringIO()
         with redirect_stdout(log):
             result = self._build()
-        self.assertEqual(result, "skipped")
-        self.assertIn("SKIP_LEDGER_CONSUMED", log.getvalue())
+        self.assertEqual(result, "review")
+        self.assertIn("LEGACY_OUTPUT_REPAIR_REQUIRED", log.getvalue())
+        self.assertNotIn("SKIP_LEDGER_CONSUMED", log.getvalue())
         self.assertEqual(output.read_bytes(), b"existing consumed output")
 
     def test_mark_consumed_cli_persists_explicit_user_state_under_lock(self):
