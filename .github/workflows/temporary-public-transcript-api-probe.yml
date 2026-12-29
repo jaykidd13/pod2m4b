@@ -55,6 +55,7 @@ jobs:
                   print("MATCH_METHOD=" + candidate["match_method"])
                   print("SOURCE_URL=" + candidate["source_url"])
                   print("TIMESTAMPED_DESCRIPTION_CHAPTERS=" + str(len(chapters)))
+                  print("DESCRIPTION_PREVIEW=" + repr(candidate.get("description", "")[:3000]))
                   print("AUDIO_URL=" + candidate.get("audio_url", ""))
               except Exception as exc:
                   print("PUBLIC_INDEX_RESULT=REVIEW_REQUIRED")
