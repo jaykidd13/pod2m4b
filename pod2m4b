@@ -1962,10 +1962,14 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     episode["_chapter_artifact_provenance"] = (
         "publisher_timestamped_source" if chapter_marker_count else ""
     )
-    recovery_override = _pod2m4b_recovery_override(
-        episode.get("show", ""), episode.get("title", ""),
-        episode["duration_ms"] / 1000,
-    )
+    # Publisher timestamps are authoritative. Do not even consult the
+    # transcript recovery override when publisher chapter evidence exists.
+    recovery_override = None
+    if chapter_marker_count == 0:
+        recovery_override = _pod2m4b_recovery_override(
+            episode.get("show", ""), episode.get("title", ""),
+            episode["duration_ms"] / 1000,
+        )
     if (recovery_override
             and recovery_override.get("source_type")
             == "user_verified_transcript_chapter_index"):
@@ -2001,8 +2005,10 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
                 f"{episode.get('show', '')} / {episode.get('title', '')} | {exc}"
             )
             parsed = []
+        # Approved imported chapters may fill missing boundaries, but may
+        # not replace titles already supplied by the publisher.
         for start, _end, title in parsed:
-            by_start[start] = title
+            by_start.setdefault(start, title)
 
     # A human-reviewed transcript artifact is considered only when no publisher
     # timestamp evidence or approved public sidecar exists. The artifact must
