@@ -14,7 +14,7 @@ import math
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import rss_chapter_preview
@@ -133,12 +133,26 @@ def load_public_description_map(path: Path | None) -> dict:
     return data
 
 
+POSITIVE_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60
+NEGATIVE_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60
+
+
+def cache_ttl_seconds(result: dict) -> int | None:
+    status = result.get("status")
+    if status in {"CHAPTERS_FOUND", "TRANSCRIPT_FOUND_REVIEW_REQUIRED"}:
+        return POSITIVE_CACHE_TTL_SECONDS
+    if status == "NO_PUBLIC_CHAPTERS_FOUND" and not result.get("errors"):
+        return NEGATIVE_CACHE_TTL_SECONDS
+    return None
+
+
 def load_cache(path: Path | None) -> dict[str, dict]:
     cache: dict[str, dict] = {}
     if path is None or not path.exists():
         return cache
     if not path.is_file():
         raise ValueError(f"cache path is not a regular file: {path}")
+    now = datetime.now(timezone.utc)
     for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
             continue
@@ -149,21 +163,46 @@ def load_cache(path: Path | None) -> dict[str, dict]:
         if not isinstance(row, dict) or row.get("cache_version") != 1:
             raise ValueError(f"cache JSONL line {line_number} has an unsupported record")
         key, result = row.get("key"), row.get("result")
-        if isinstance(key, str) and isinstance(result, dict) and result.get("status") in {
-            "CHAPTERS_FOUND", "TRANSCRIPT_FOUND_REVIEW_REQUIRED"
-        }:
+        if not isinstance(key, str) or not isinstance(result, dict):
+            continue
+        expires_at = row.get("expires_at")
+        if expires_at:
+            try:
+                expiry = datetime.fromisoformat(str(expires_at))
+                if expiry.tzinfo is None:
+                    expiry = expiry.replace(tzinfo=timezone.utc)
+            except ValueError as exc:
+                raise ValueError(
+                    f"cache JSONL line {line_number} has an invalid expiry: {exc}"
+                ) from exc
+            if expiry <= now:
+                cache.pop(key, None)
+                continue
+        status = result.get("status")
+        if status in {"CHAPTERS_FOUND", "TRANSCRIPT_FOUND_REVIEW_REQUIRED"}:
             cache[key] = result
+        elif status == "NO_PUBLIC_CHAPTERS_FOUND" and expires_at:
+            cache[key] = result
+        else:
+            cache.pop(key, None)
     return cache
 
 
-def append_cache(path: Path, key: str, result: dict) -> None:
+def append_cache(
+    path: Path, key: str, result: dict, ttl_seconds: int | None = None
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(timezone.utc)
     record = {
         "cache_version": 1,
         "key": key,
-        "cached_at": datetime.now(timezone.utc).isoformat(),
+        "cached_at": now.isoformat(),
         "result": result,
     }
+    if ttl_seconds is not None:
+        if isinstance(ttl_seconds, bool) or ttl_seconds <= 0:
+            raise ValueError("cache TTL must be a positive integer")
+        record["expires_at"] = (now + timedelta(seconds=ttl_seconds)).isoformat()
     with path.open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
 
@@ -500,10 +539,9 @@ def build_report(coverage_path: Path, feeds: dict[str, str], youtube_map: dict,
                 public_descriptions,
             )
             result["cache_status"] = "MISS"
-            if save_cache and result.get("status") in {
-                "CHAPTERS_FOUND", "TRANSCRIPT_FOUND_REVIEW_REQUIRED"
-            }:
-                append_cache(cache_path, key, result)
+            ttl_seconds = cache_ttl_seconds(result)
+            if save_cache and ttl_seconds is not None:
+                append_cache(cache_path, key, result, ttl_seconds)
         result["cache_key"] = key
         results.append(result)
     counts = {}
@@ -516,7 +554,7 @@ def build_report(coverage_path: Path, feeds: dict[str, str], youtube_map: dict,
         "media_modified": False,
         "sidecars_written": False,
         "cache_written": bool(save_cache and any(
-            item["status"] == "CHAPTERS_FOUND" and item["cache_status"] == "MISS"
+            item["cache_status"] == "MISS" and cache_ttl_seconds(item) is not None
             for item in results
         )),
         "cache_mode": "REFRESH" if refresh else "READ_WRITE" if save_cache else "READ_ONLY",
