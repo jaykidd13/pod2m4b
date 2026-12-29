@@ -27,7 +27,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Validate Termux runner and installer shell syntax
-        run: bash -n termux_recovery_preflight.sh termux_download_first.sh termux_install.sh termux_recovery_manifest.sh termux_issue62_acceptance.sh termux_ranked_chapter_recovery.sh termux_listening_priority_acceptance.sh
+        run: bash -n termux_recovery_preflight.sh termux_download_first.sh termux_install.sh termux_recovery_manifest.sh termux_issue62_acceptance.sh termux_ranked_chapter_recovery.sh termux_listening_priority_acceptance.sh termux_transcribe_local.sh
       - name: Install FFmpeg for muxer integration tests
         run: |
           sudo apt-get update \
