@@ -278,7 +278,9 @@ def select_feeds(shows: list[str], explicit: dict[str, str], candidates: dict,
 
 
 def run(coverage: Path, explicit: dict, candidates: dict, accepted: set[str],
-        cache: Path, limit: int, timeout: int, save_cache: bool = False) -> dict:
+        cache: Path, limit: int, timeout: int, save_cache: bool = False,
+        youtube_map: dict | None = None,
+        public_descriptions: dict | None = None) -> dict:
     rows = discovery.load_coverage(coverage)
     queue = [r for r in rows if r.get("status") == "NEEDS_PUBLIC_DISCOVERY"]
     all_shows = {r["show"] for r in queue}
@@ -310,7 +312,8 @@ def run(coverage: Path, explicit: dict, candidates: dict, accepted: set[str],
             feeds, log = select_feeds(shows, explicit, candidates, accepted, timeout,
                                       cached_feeds)
             report = discovery.build_report(
-                coverage, feeds, {}, cache, save_cache, False, limit, "yt-dlp", timeout, 90.0
+                coverage, feeds, youtube_map or {}, cache, save_cache, False,
+                limit, "yt-dlp", timeout, 90.0, public_descriptions or {},
             )
         finally:
             discovery.discover_rss = previous
@@ -355,6 +358,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--feed", action="append", default=[], metavar="SHOW=URL")
     parser.add_argument("--accept-title", action="append", default=[], metavar="SHOW",
                         help="trust a single feed URL despite a different channel title")
+    parser.add_argument("--youtube-map", type=Path,
+                        help="JSON: exact show -> exact episode title -> {url, video_title}")
+    parser.add_argument("--description-map", type=Path,
+                        help="JSON: curated public descriptions keyed by exact show and episode title")
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--save-cache", action="store_true",
                         help="append found chapters to --cache; default is read-only")
@@ -364,15 +371,21 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         protected = {args.coverage_json.resolve(), args.cache.resolve()}
+        if args.youtube_map:
+            protected.add(args.youtube_map.resolve())
+        if args.description_map:
+            protected.add(args.description_map.resolve())
         if args.candidates:
             protected.add(args.candidates.resolve())
         if args.report.resolve() in protected:
             raise ValueError("--report must differ from the input and cache files")
         candidates = (json.loads(args.candidates.read_text(encoding="utf-8"))
                       if args.candidates else {})
+        youtube_map = discovery.load_youtube_map(args.youtube_map)
+        public_descriptions = discovery.load_public_description_map(args.description_map)
         report = run(args.coverage_json, discovery.parse_feeds(args.feed), candidates,
                      set(args.accept_title), args.cache, args.limit, args.timeout,
-                     args.save_cache)
+                     args.save_cache, youtube_map, public_descriptions)
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         print(summarize(report))
