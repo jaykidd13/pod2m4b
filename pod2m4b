@@ -489,15 +489,64 @@ def _pod2m4b_backup_existing_files(paths, source_sha256):
         raise
 
 
+def _pod2m4b_fsync_directory(path):
+    """Best-effort directory fsync after atomic publication/restore."""
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    try:
+        descriptor = os.open(str(Path(path)), flags)
+    except OSError:
+        return
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 def _pod2m4b_restore_existing_files(backups, published_paths):
-    """Restore preserved legacy files if replacement publication fails."""
+    """Restore preserved files through verified same-directory atomic renames.
+
+    A rollback must not copy bytes directly over the original: interruption
+    during copy could leave the only user-visible copy truncated. Backups stay
+    intact so a failed restore can be retried.
+    """
     backed_up = {Path(original) for _backup, original in backups}
-    for path in published_paths:
-        path = Path(path)
-        if path not in backed_up:
-            path.unlink(missing_ok=True)
+    for raw_path in published_paths:
+        path = Path(raw_path)
+        if path in backed_up or not path.exists():
+            continue
+        if path.is_symlink() or not path.is_file():
+            raise RuntimeError(
+                f"refusing to remove non-regular newly published artifact: {path}"
+            )
+        path.unlink()
+        _pod2m4b_fsync_directory(path.parent)
+
     for backup, original in backups:
-        shutil.copy2(backup, original)
+        backup = Path(backup)
+        original = Path(original)
+        if backup.is_symlink() or not backup.is_file():
+            raise RuntimeError(f"verified rollback backup is unavailable: {backup}")
+        original.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix="." + original.name + ".restore.",
+            suffix=".partial",
+            dir=str(original.parent),
+        )
+        os.close(descriptor)
+        temporary = Path(temporary_name)
+        try:
+            shutil.copy2(backup, temporary)
+            backup_hash = orphan_cleanup.sha256_file(backup)
+            if orphan_cleanup.sha256_file(temporary) != backup_hash:
+                raise RuntimeError(
+                    f"rollback restore verification failed: {original}"
+                )
+            with temporary.open("rb") as handle:
+                os.fsync(handle.fileno())
+            os.replace(temporary, original)
+            _pod2m4b_fsync_directory(original.parent)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def _pod2m4b_record_completion(args, show, episode, output, source_sha256, chapters):
