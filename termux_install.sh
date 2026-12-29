@@ -60,9 +60,10 @@ done
   env -u PYTHONPATH "$PYTHON" "$STAGE/chapter_batch_discovery.py" --help >/dev/null
   env -u PYTHONPATH "$PYTHON" "$STAGE/chapter_discovery_run.py" --help >/dev/null
   env -u PYTHONPATH "$PYTHON" "$STAGE/chapter_batch_import.py" --help >/dev/null
+  env -u PYTHONPATH "$PYTHON" "$STAGE/chapter_recovery_pipeline.py" --help >/dev/null
 ) || fail "Staged CLI/import smoke test failed."
 
-(cd "$STAGE" && env -u PYTHONPATH "$PYTHON" -c 'import podlove_chapters, podcast_transcripts, completion_ledger, transcript_chapter_candidates') || fail "Staged publisher parser imports failed."
+(cd "$STAGE" && env -u PYTHONPATH "$PYTHON" -c 'import podlove_chapters, podcast_transcripts, completion_ledger, transcript_chapter_candidates, listening_priority_planner, chapter_recovery_pipeline') || fail "Staged publisher parser imports failed."
 
 mv "$STAGE" "$RELEASE" || fail "Could not publish staged release directory."
 if [ -e "$BIN" ] || [ -L "$BIN" ]; then
