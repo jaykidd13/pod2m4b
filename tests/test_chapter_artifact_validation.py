@@ -49,6 +49,20 @@ class ChapterArtifactValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no verified publisher timestamp"):
             self.validate(chapters=ten, timestamp_source_count=0)
 
+    def test_user_verified_transcript_alignment_is_an_approved_provenance(self):
+        artifact = self.validate(
+            artifact_provenance="user_verified_transcript_alignment"
+        )
+        self.assertEqual(
+            artifact["artifact_provenance"],
+            "user_verified_transcript_alignment",
+        )
+
+    def test_unapproved_transcript_provenance_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "provenance is not approved"):
+            self.validate(artifact_provenance="unreviewed_transcript")
+
+
     def test_rejects_invalid_source_hash(self):
         with self.assertRaisesRegex(ValueError, "source SHA-256"):
             self.validate(source_sha256="not-a-hash")
