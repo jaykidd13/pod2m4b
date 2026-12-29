@@ -33,7 +33,12 @@ class ReviewedChapterArtifactTests(unittest.TestCase):
         self.manifest.write_text(json.dumps({
             "audio_sha256": self.source_hash,
             "source_path": str(self.source.resolve()),
+            "duration_seconds": 480.0,
+            "segment_count": len(transcript_segments),
             "transcript_text_sha256": self.transcript_payload["text_sha256"],
+            "transcript_json_sha256": hashlib.sha256(
+                self.transcript.read_bytes()
+            ).hexdigest(),
             "source_stable_during_run": True,
         }))
         self.review = self.root / "review.json"
@@ -109,7 +114,12 @@ class ReviewedChapterArtifactTests(unittest.TestCase):
         self.manifest_payload["transcript_text_sha256"] = (
             self.transcript_payload["text_sha256"]
         )
-        self.manifest.write_text(json.dumps(self.manifest_payload))
+        self.manifest_payload["segment_count"] = len(
+            self.transcript_payload["segments"]
+        )
+        self.manifest_payload["transcript_json_sha256"] = hashlib.sha256(
+            json.dumps(self.transcript_payload).encode()
+        ).hexdigest()
         self.review_payload = json.loads(self.review.read_text())
         self.review_payload["transcript_text_sha256"] = (
             self.transcript_payload["text_sha256"]
