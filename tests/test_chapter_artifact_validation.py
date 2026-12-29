@@ -84,6 +84,15 @@ class ChapterArtifactValidationTests(unittest.TestCase):
             "user_verified_transcript_alignment",
         )
         self.assertTrue(chapters[0][2].endswith("*"))
+        artifact = pod2m4b._pod2m4b_validate_chapter_artifact(
+            chapters, evidence_count, duration_ms, self.source_sha256,
+            episode["_chapter_artifact_provenance"],
+        )
+        self.assertEqual(artifact["status"], "VALIDATED")
+        self.assertEqual(
+            artifact["artifact_provenance"],
+            "user_verified_transcript_alignment",
+        )
 
     def test_unverified_public_transcript_override_is_not_applied(self):
         episode = {
