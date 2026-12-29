@@ -153,6 +153,7 @@ def transcribe(
             **config,
         }
         cached = _valid_cached_chunk(chunk_dir, expected)
+        cache_hit = cached is not None
         if cached is None:
             if chunk_dir.exists() or chunk_dir.is_symlink():
                 if chunk_dir.is_symlink() or not chunk_dir.is_dir():
@@ -218,7 +219,7 @@ def transcribe(
         chunks.append({
             "index": index, "start_seconds": start,
             "duration_seconds": round(length, 3),
-            "cache_dir": str(chunk_dir), "cache_hit": cached is not None,
+            "cache_dir": str(chunk_dir), "cache_hit": cache_hit,
         })
         for segment in cached["segments"]:
             absolute_start = float(segment["start_seconds"]) + start
