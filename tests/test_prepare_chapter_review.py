@@ -31,10 +31,17 @@ class PrepareChapterReviewTests(unittest.TestCase):
             manifest.write_text(json.dumps({
                 "audio_sha256": source_hash,
                 "source_path": str(source.resolve()),
+                "duration_seconds": 480,
+                "source_stable_during_run": True,
                 "transcript_text_sha256": text_hash,
+                "transcript_json_sha256": hashlib.sha256(
+                    transcript.read_bytes()
+                ).hexdigest(),
             }))
             candidate = root / "chapter_candidates.json"
             candidate.write_text(json.dumps({
+                "status": "CANDIDATES_READY",
+                "review_required": True,
                 "conversion_eligible": False,
                 "alignment_status": "UNVERIFIED",
                 "source_audio_path": str(source),
@@ -70,7 +77,13 @@ class PrepareChapterReviewTests(unittest.TestCase):
             manifest = root / "manifest.json"
             manifest.write_text(json.dumps({
                 "audio_sha256": "b" * 64,
+                "source_path": str(source.resolve()),
+                "duration_seconds": 500,
+                "source_stable_during_run": True,
                 "transcript_text_sha256": "a" * 64,
+                "transcript_json_sha256": hashlib.sha256(
+                    transcript.read_bytes()
+                ).hexdigest(),
             }))
             candidate = root / "chapter_candidates.json"
             candidate.write_text(json.dumps({
