@@ -58,10 +58,16 @@ jobs:
                 row.get("audio_url") == matches[0])))
           detail_url = base + "/" + row["id"] + "?include=segments"
           detail = json.loads(get(detail_url).decode("utf-8")).get("data", {})
-          print("DETAIL_KEYS=" + json.dumps(sorted(detail) if isinstance(detail, dict) else type(detail).__name__))
-          if isinstance(detail, dict):
-              print("SEGMENTS_TYPE=" + type(detail.get("segments")).__name__)
-              print("SEGMENT_COUNT=" + str(len(detail.get("segments") or [])))
-              if detail.get("segments"):
-                  print("FIRST_SEGMENT=" + json.dumps(detail["segments"][0], ensure_ascii=False)[:1500])
+          print("DETAIL_WRAPPER_KEYS=" + json.dumps(sorted(detail) if isinstance(detail, dict) else type(detail).__name__))
+          transcription = detail.get("transcription", detail) if isinstance(detail, dict) else {}
+          print("TRANSCRIPTION_KEYS=" + json.dumps(sorted(transcription) if isinstance(transcription, dict) else type(transcription).__name__))
+          if isinstance(transcription, dict):
+              print("SEGMENTS_TYPE=" + type(transcription.get("segments")).__name__)
+              print("SEGMENT_COUNT=" + str(len(transcription.get("segments") or [])))
+              if transcription.get("segments"):
+                  print("FIRST_SEGMENT=" + json.dumps(transcription["segments"][0], ensure_ascii=False)[:1500])
+              for key in ("transcript", "transcript_text", "text", "duration", "podcast_title", "title"):
+                  if key in transcription:
+                      value = transcription[key]
+                      print("DETAIL_" + key.upper() + "=" + json.dumps(value, ensure_ascii=False)[:1200])
           PY
