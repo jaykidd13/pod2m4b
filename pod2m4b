@@ -1779,7 +1779,11 @@ def _pod2m4b_fetch_rss_chapter_text(feed_url, item_title, duration_seconds,
                 if candidate:
                     mirrored_notes = str(candidate.get("description") or "")
                     if len(timestamp_items(mirrored_notes, float(duration_seconds))) >= 2:
-                        return mirrored_notes
+                        return (
+                            "[PUBLIC TRANSCRIPT INDEX MIRRORED PUBLISHER NOTES]\\n"
+                            f"Source: {candidate.get('source_url', '')}\\n"
+                            + mirrored_notes
+                        )
             except Exception as exc:
                 print(f"PUBLIC_TRANSCRIPT_INDEX_NOTES_FALLBACK_FAILED: {exc}")
         return ""
@@ -2036,6 +2040,9 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     episode["_chapter_artifact_provenance"] = (
         "publisher_timestamped_source" if chapter_marker_count else ""
     )
+    if (chapter_marker_count
+            and "[PUBLIC TRANSCRIPT INDEX MIRRORED PUBLISHER NOTES]" in note_blob):
+        episode["_chapter_artifact_provenance"] = "public_mirrored_publisher_notes"
     # Publisher timestamps are authoritative. Do not even consult the
     # transcript recovery override when publisher chapter evidence exists.
     recovery_override = None
@@ -2166,6 +2173,7 @@ def _pod2m4b_validate_chapter_artifact(
         raise ValueError("no verified timestamped chapter evidence is present")
     if artifact_provenance not in {
         "publisher_timestamped_source",
+        "public_mirrored_publisher_notes",
         "user_verified_transcript_alignment",
         "user_verified_transcript_chapter_index",
         "approved_public_chapter_sidecar",
