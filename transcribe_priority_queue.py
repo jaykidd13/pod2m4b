@@ -123,17 +123,62 @@ def existing_transcript(output_dir: Path, source: Path, digest: str) -> dict | N
     return None
 
 
+def write_checkpoint(path: Path, report: dict) -> None:
+    """Atomically persist queue progress so an interrupted batch is diagnosable."""
+    path = path.expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(path)
+
+
 def run_queue(queue: list[dict], *, output_dir: Path, executable: str,
               model: Path, language: str = "en", threads: int | None = None,
-              execute: bool = False) -> dict:
-    results = []
-    for item in queue:
+              execute: bool = False, checkpoint_path: Path | None = None) -> dict:
+    results: list[dict] = []
+    checkpoint_path = checkpoint_path.expanduser() if checkpoint_path else None
+
+    def checkpoint(current: dict | None = None) -> None:
+        if checkpoint_path is None:
+            return
+        counts: dict[str, int] = {}
+        for completed in results:
+            status = completed["status"]
+            counts[status] = counts.get(status, 0) + 1
+        write_checkpoint(checkpoint_path, {
+            "checkpoint_version": 1,
+            "execution_mode": "LOCAL_WHISPER" if execute else "PREFLIGHT_ONLY",
+            "queued": len(queue),
+            "processed": len(results),
+            "next_index": len(results) + 1 if len(results) < len(queue) else None,
+            "current_episode": current,
+            "counts": counts,
+            "episodes": results,
+        })
+
+    checkpoint()
+    for index, item in enumerate(queue, start=1):
         source = Path(item["source"]).expanduser()
         row = {**item, "status": "PLANNED"}
         if not execute:
             row["reason"] = "preflight only; pass --run to start local transcription"
             results.append(row)
+            checkpoint()
             continue
+
+        current = {
+            "index": index, "show": item["show"],
+            "episode_title": item["episode_title"],
+            "source": item["source"], "status": "IN_PROGRESS",
+        }
+        checkpoint(current)
+        print(
+            f"EPISODE_START={index}/{len(queue)} | {item['show']} | "
+            f"{item['episode_title']}", flush=True,
+        )
         try:
             if not source.is_file():
                 raise FileNotFoundError(f"source audio not found: {source}")
@@ -146,6 +191,7 @@ def run_queue(queue: list[dict], *, output_dir: Path, executable: str,
                     source, executable=executable, model=model,
                     output_dir=output_dir, duration_seconds=item["duration_seconds"],
                     language=language, threads=threads,
+                    progress_callback=lambda event: checkpoint({**current, **event}),
                 )
                 row.update({"status": "TRANSCRIBED", **result})
             row["alignment_status"] = "UNVERIFIED"
@@ -153,7 +199,13 @@ def run_queue(queue: list[dict], *, output_dir: Path, executable: str,
         except Exception as exc:
             row.update({"status": "FAILED", "error": f"{type(exc).__name__}: {exc}"})
         results.append(row)
-    counts = {}
+        checkpoint()
+        print(
+            f"EPISODE_RESULT={index}/{len(queue)} | {item['episode_title']} | "
+            f"{row['status']}", flush=True,
+        )
+
+    counts: dict[str, int] = {}
     for item in results:
         counts[item["status"]] = counts.get(item["status"], 0) + 1
     return {
@@ -162,6 +214,7 @@ def run_queue(queue: list[dict], *, output_dir: Path, executable: str,
         "queued": len(queue),
         "processed": len(results),
         "counts": counts,
+        "checkpoint_path": str(checkpoint_path) if checkpoint_path else None,
         "alignment_status": "UNVERIFIED",
         "chapter_generation_eligible": False,
         "network_used": False,
@@ -171,7 +224,6 @@ def run_queue(queue: list[dict], *, output_dir: Path, executable: str,
         "conversion_run": False,
         "episodes": results,
     }
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -189,6 +241,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run", action="store_true",
                         help="execute local transcription; default is read-only preflight")
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument(
+        "--checkpoint", type=Path,
+        help="atomic progress checkpoint (default: REPORT.checkpoint.json)",
+    )
     args = parser.parse_args(argv)
     try:
         protected = {args.discovery_report.resolve(), args.coverage_report.resolve()}
@@ -199,10 +255,15 @@ def main(argv: list[str] | None = None) -> int:
             if args.limit < 0:
                 raise ValueError("--limit must be non-negative")
             queue = queue[:args.limit]
+        checkpoint_path = args.checkpoint or args.report.with_suffix(
+            args.report.suffix + ".checkpoint.json"
+        )
+        if checkpoint_path.resolve() in protected | {args.report.resolve()}:
+            raise ValueError("--checkpoint must differ from both input reports and --report")
         report = run_queue(
             queue, output_dir=args.output_dir, executable=args.executable,
             model=args.model, language=args.language, threads=args.threads,
-            execute=args.run,
+            execute=args.run, checkpoint_path=checkpoint_path,
         )
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
@@ -213,6 +274,7 @@ def main(argv: list[str] | None = None) -> int:
         print("CHAPTER_GENERATION_ELIGIBLE=FALSE")
         print("NETWORK_USED=NO MEDIA_MODIFIED=NO SIDECARS_WRITTEN=NO")
         print(f"REPORT={args.report}")
+        print(f"CHECKPOINT={checkpoint_path}")
         return 0 if not report["counts"].get("FAILED") else 1
     except Exception as exc:
         print(f"ERROR={type(exc).__name__}: {exc}")

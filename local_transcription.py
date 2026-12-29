@@ -3,6 +3,7 @@
 
 No model downloads, network access, media writes, or chapter publication occur.
 Full SRT/TXT output and a provenance manifest are preserved under the cache.
+Live progress heartbeats are emitted while Whisper runs.
 Transcript/audio alignment remains explicitly UNVERIFIED for human review.
 """
 from __future__ import annotations
@@ -15,6 +16,9 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
+import re
+from typing import Callable
 from pathlib import Path
 
 import podcast_transcripts
@@ -70,6 +74,7 @@ def run_transcription(
     duration_seconds: float | None = None,
     language: str = "en",
     threads: int | None = None,
+    progress_callback: Callable[[dict], None] | None = None,
 ) -> dict:
     source = source.expanduser().resolve()
     model = model.expanduser().resolve()
@@ -108,15 +113,53 @@ def run_transcription(
 
     stdout_path = run_dir / "whisper.stdout.log"
     stderr_path = run_dir / "whisper.stderr.log"
+    started = time.monotonic()
     with stdout_path.open("w", encoding="utf-8") as stdout_log, \
          stderr_path.open("w", encoding="utf-8") as stderr_log:
-        result = subprocess.run(
-            command, stdout=stdout_log, stderr=stderr_log,
-            text=True, check=False,
+        process = subprocess.Popen(
+            command, stdout=stdout_log, stderr=stderr_log, text=True,
         )
-    if result.returncode:
+        try:
+            while process.poll() is None:
+                time.sleep(30)
+                try:
+                    output_size = stdout_path.stat().st_size
+                    with stdout_path.open("r", encoding="utf-8", errors="replace") as log:
+                        log.seek(max(0, output_size - 16384))
+                        tail = log.read()
+                    matches = re.findall(
+                        r"\[(\d{2}:\d{2}:\d{2}\.\d{3})\s+-->", tail
+                    )
+                    event = {
+                        "status": "IN_PROGRESS",
+                        "elapsed_seconds": round(time.monotonic() - started, 1),
+                        "output_bytes": output_size,
+                        "last_timestamp": matches[-1] if matches else None,
+                    }
+                    print(
+                        "WHISPER_HEARTBEAT="
+                        f"elapsed:{event['elapsed_seconds']}s,"
+                        f"bytes:{output_size},"
+                        f"last_timestamp:{event['last_timestamp'] or 'not-yet-visible'}",
+                        flush=True,
+                    )
+                    if progress_callback is not None:
+                        progress_callback(event)
+                except OSError as exc:
+                    print(f"WHISPER_PROGRESS_READ_ERROR={exc}", flush=True)
+            return_code = process.wait()
+        except BaseException:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            raise
+    if return_code:
         raise RuntimeError(
-            f"whisper-cli exited {result.returncode}; partial files and logs retained in {run_dir}"
+            f"whisper-cli exited {return_code}; partial files and logs retained in {run_dir}"
         )
 
     srt_path = prefix.with_suffix(".srt")
