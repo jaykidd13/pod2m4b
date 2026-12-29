@@ -1316,6 +1316,74 @@ def _pod2m4b_recovery_override(show, title, duration_seconds):
     return None
 
 
+def _pod2m4b_validate_imported_sidecar_artifact(sidecar, episode, parsed_chapters):
+    """Require an approved manifest binding imported chapters to exact local audio."""
+    manifest_path = Path(str(sidecar) + ".json")
+    if not manifest_path.is_file():
+        raise RuntimeError(
+            f"chapter sidecar has no source-bound validation manifest: {manifest_path}"
+        )
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"chapter artifact manifest is unreadable: {manifest_path}") from exc
+    if (not isinstance(manifest, dict)
+            or manifest.get("schema_version") != 1
+            or manifest.get("status") != "VALIDATED"
+            or manifest.get("review_status") != "APPROVED"
+            or manifest.get("artifact_type") != "public_chapter_import"):
+        raise RuntimeError("chapter artifact manifest is not validated and approved")
+
+    normalize = lambda value: " ".join(str(value or "").split()).casefold()
+    if normalize(manifest.get("show")) != normalize(episode.get("show")):
+        raise RuntimeError("chapter artifact manifest show identity mismatch")
+    if normalize(manifest.get("episode_title")) != normalize(episode.get("title")):
+        raise RuntimeError("chapter artifact manifest episode identity mismatch")
+
+    source_path = Path(episode["path"]).expanduser().resolve()
+    if manifest.get("source_audio_path") != str(source_path):
+        raise RuntimeError("chapter artifact manifest source path mismatch")
+    source_sha256 = str(manifest.get("source_audio_sha256") or "").lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", source_sha256):
+        raise RuntimeError("chapter artifact manifest has no valid source SHA-256")
+    if orphan_cleanup.sha256_file(source_path) != source_sha256:
+        raise RuntimeError("chapter artifact source SHA-256 mismatch")
+
+    duration_ms_value = int(episode.get("duration_ms") or 0)
+    if (isinstance(manifest.get("duration_ms"), bool)
+            or not isinstance(manifest.get("duration_ms"), int)
+            or manifest["duration_ms"] != duration_ms_value):
+        raise RuntimeError("chapter artifact source duration mismatch")
+    if manifest.get("sidecar_path") != str(Path(sidecar).expanduser().resolve()):
+        raise RuntimeError("chapter artifact sidecar path mismatch")
+    expected_sidecar_sha256 = hashlib.sha256(
+        Path(sidecar).read_bytes()
+    ).hexdigest()
+    if manifest.get("sidecar_sha256") != expected_sidecar_sha256:
+        raise RuntimeError("chapter artifact sidecar SHA-256 mismatch")
+
+    source = manifest.get("source")
+    if (not isinstance(source, dict) or not str(source.get("type") or "").strip()
+            or not str(source.get("url") or "").startswith(("http://", "https://"))):
+        raise RuntimeError("chapter artifact manifest has invalid public source provenance")
+    manifest_chapters = manifest.get("chapters")
+    if not isinstance(manifest_chapters, list) or len(manifest_chapters) != len(parsed_chapters):
+        raise RuntimeError("chapter artifact manifest chapter count mismatch")
+    for index, (item, parsed) in enumerate(zip(manifest_chapters, parsed_chapters), 1):
+        if not isinstance(item, dict):
+            raise RuntimeError(f"chapter artifact manifest entry {index} is malformed")
+        expected = (
+            item.get("start_ms"), item.get("end_ms"),
+            " ".join(str(item.get("title") or "").split()),
+        )
+        actual = (parsed[0], parsed[1], " ".join(str(parsed[2] or "").split()))
+        if expected != actual:
+            raise RuntimeError(
+                f"chapter artifact manifest entry {index} differs from sidecar"
+            )
+    return len(parsed_chapters)
+
+
 def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     """Build episode-local chapters; HTML and embedded timestamps share one timeline."""
     note_blob = episode["notes"]
@@ -1372,6 +1440,11 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
             note_blob += "\nChapter labels are transcript-derived and marked with *."
     if sidecar.is_file():
         parsed = _pod2m4b_read_sidecar(sidecar, episode["duration_ms"])
+        if episode.get("path"):
+            sidecar_artifact_count = _pod2m4b_validate_imported_sidecar_artifact(
+                sidecar, episode, parsed
+            )
+            chapter_marker_count = max(chapter_marker_count, sidecar_artifact_count)
         for start, _end, title in parsed:
             by_start[start] = title
     subchapters = sorted(by_start.items())
