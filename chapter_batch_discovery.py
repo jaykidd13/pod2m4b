@@ -383,9 +383,43 @@ def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
     # never a chapter artifact or conversion authorization.
     attempted.append("public_transcript_index_podcasttranscript_ai")
     try:
-        found = podcast_transcript_sources.discover(row, timeout)
-        if found:
-            return found
+        candidate = podcast_transcript_sources.search_candidate(
+            row, timeout, duration_tolerance, feed_url=feed_url
+        )
+        if candidate:
+            description = str(candidate.get("description") or "")
+            mirrored_chapters = rss_chapter_preview.pod2m4b.timestamp_items(
+                description, float(row["duration_seconds"])
+            )
+            if len(mirrored_chapters) >= 2:
+                return {
+                    "status": "CHAPTERS_FOUND",
+                    "show": show,
+                    "episode_title": title,
+                    "duration_seconds": float(row["duration_seconds"]),
+                    "source": {
+                        "type": "Public mirrored publisher show notes",
+                        "url": candidate["source_url"],
+                        "provider": "PodcastTranscript.ai public library",
+                        "match_method": candidate["match_method"],
+                        "description_provenance": "publisher_notes_mirrored_by_public_transcript_library",
+                        "rss_enclosure_url": candidate.get("rss_enclosure_url", ""),
+                        "audio_url": candidate.get("audio_url", ""),
+                    },
+                    "chapters": [
+                        {"start_seconds": round(start_ms / 1000, 3), "title": label}
+                        for start_ms, label in mirrored_chapters
+                    ],
+                    "chapter_count": len(mirrored_chapters),
+                    "review_required": True,
+                    "sidecar_written": False,
+                    "media_modified": False,
+                }
+            found = podcast_transcript_sources.fetch_transcript(
+                candidate, row, timeout
+            )
+            if found:
+                return found
     except Exception as exc:
         errors.append({"source": "public_transcript_index_podcasttranscript_ai",
                        "error": str(exc)})
