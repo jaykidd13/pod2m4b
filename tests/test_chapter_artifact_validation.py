@@ -3,6 +3,7 @@ import importlib.machinery
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 LOADER = importlib.machinery.SourceFileLoader(
@@ -136,7 +137,7 @@ class ChapterArtifactValidationTests(unittest.TestCase):
                 (450_000, 600_000, "Closing*"),
             ],
         }
-        with __import__("unittest").mock.patch.object(
+        with patch.object(
             pod2m4b, "_pod2m4b_load_reviewed_chapters", return_value=evidence
         ):
             _meta, chapters, _total, notes, count = pod2m4b._pod2m4b_episode_meta(
