@@ -80,7 +80,17 @@ def load_approved_review(
         raise ValueError(f"review transcript provenance is unreadable: {exc}") from exc
     if not isinstance(transcript, dict) or not isinstance(manifest, dict):
         raise ValueError("transcript and manifest must be JSON objects")
+    transcript_segments = transcript.get("segments")
+    if not isinstance(transcript_segments, list) or not transcript_segments:
+        raise ValueError("reviewed transcript contains no timed segments")
+    transcript_text = "\\n".join(
+        " ".join(str(segment.get("text") or "").split())
+        for segment in transcript_segments if isinstance(segment, dict)
+    )
+    recomputed_text_hash = hashlib.sha256(transcript_text.encode("utf-8")).hexdigest()
     transcript_hash = str(transcript.get("text_sha256") or "").lower()
+    if transcript_hash != recomputed_text_hash:
+        raise ValueError("transcript normalized-text hash does not match its segments")
     if not re.fullmatch(r"[0-9a-f]{64}", transcript_hash):
         raise ValueError("transcript has no valid normalized-text SHA-256")
     if str(payload.get("transcript_text_sha256") or "").lower() != transcript_hash:
@@ -90,9 +100,7 @@ def load_approved_review(
             or manifest.get("transcript_text_sha256") != transcript_hash
             or manifest.get("source_stable_during_run") is not True):
         raise ValueError("transcript manifest is not bound to this exact stable source audio")
-    segments = transcript.get("segments")
-    if not isinstance(segments, list) or not segments:
-        raise ValueError("reviewed transcript contains no timed segments")
+    segments = transcript_segments
 
     chapters = payload.get("chapters")
     if not isinstance(chapters, list) or not 4 <= len(chapters) <= 10:
