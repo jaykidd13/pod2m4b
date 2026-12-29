@@ -2343,12 +2343,17 @@ def _pod2m4b_build_episode(
             expected_cover=expected_cover,
             expected_companion_txt_sha256=(
                 hashlib.sha256(note_blob.encode("utf-8")).hexdigest()
-                if (not no_txt and (write_txt or notes_out.exists())) else None
+                if (not no_txt and write_txt) else (
+                    orphan_cleanup.sha256_file(notes_out)
+                    if (not no_txt and notes_out.is_file()) else None
+                )
             ),
         )
         if audit_status == "VALID_SUCCESS":
             if write_txt and not notes_out.exists():
                 _pod2m4b_write_notes_if_missing(notes_out, note_blob)
+            if not no_txt and notes_out.is_file():
+                _pod2m4b_update_companion_manifest(identity_path, notes_out)
             _pod2m4b_record_completion(
                 args, show, episode, output, source_identity_sha256, chapters
             )
@@ -2381,7 +2386,10 @@ def _pod2m4b_build_episode(
 
     # A replacement refreshes an existing companion TXT so it cannot describe
     # an older conversion while the M4B contains newer chapter/metadata content.
-    should_write_txt = (not no_txt) and (write_txt or notes_out.exists())
+    should_write_txt = (not no_txt) and (
+        not notes_out.exists()
+        or (output.exists() and audit_status != "VALID_SUCCESS" and write_txt)
+    )
 
     print(
         f"EPISODE: {show} / {episode['title']} | "
@@ -2509,7 +2517,10 @@ def _pod2m4b_build_episode(
                 embedded_note_text.encode("utf-8")
             ).hexdigest(),
             "companion_txt_sha256": (
-                orphan_cleanup.sha256_file(tmpnotes) if tmpnotes is not None else None
+                orphan_cleanup.sha256_file(tmpnotes) if tmpnotes is not None else (
+                    orphan_cleanup.sha256_file(notes_out)
+                    if (not no_txt and notes_out.is_file()) else None
+                )
             ),
             "cover_present": bool(cover is not None),
         }
