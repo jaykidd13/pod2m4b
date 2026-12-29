@@ -107,7 +107,7 @@ gate and media/chapter validation.
 
 To preview without writing M4Bs, pass the option through Bash:
 ```sh
-gh api repos/jaykidd13/pod2m4b/contents/termux_download_first.sh --jq .content | base64 -d | bash -s -- --dry-run
+gh api repos/jaykidd13/pod2m4b/contents/termux_download_first.sh --jq .content | base64 -d | bash -s -- --dry-run --limit 10
 ```
 
 To refresh the isolated checkout and display the current Detroit clock without
