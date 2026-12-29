@@ -16,10 +16,10 @@ class ReviewedChapterArtifactTests(unittest.TestCase):
         self.source_hash = hashlib.sha256(self.source.read_bytes()).hexdigest()
         self.transcript = self.root / "transcript.json"
         transcript_segments = [
-            {"start_seconds": 0, "end_seconds": 10, "text": "opening"},
-            {"start_seconds": 120, "end_seconds": 130, "text": "topic two"},
-            {"start_seconds": 240, "end_seconds": 250, "text": "topic three"},
-            {"start_seconds": 360, "end_seconds": 370, "text": "topic four"},
+            {"start_seconds": 0, "end_seconds": 10, "text": "opening", "timecode_available": True},
+            {"start_seconds": 120, "end_seconds": 130, "text": "topic two", "timecode_available": True},
+            {"start_seconds": 240, "end_seconds": 250, "text": "topic three", "timecode_available": True},
+            {"start_seconds": 360, "end_seconds": 370, "text": "topic four", "timecode_available": True},
         ]
         transcript_text_hash = hashlib.sha256(
             "\n".join(item["text"] for item in transcript_segments).encode()
@@ -35,6 +35,9 @@ class ReviewedChapterArtifactTests(unittest.TestCase):
             "source_path": str(self.source.resolve()),
             "duration_seconds": 480.0,
             "segment_count": len(transcript_segments),
+            "timecoded_segment_count": len(transcript_segments),
+            "first_start_seconds": 0.0,
+            "last_end_seconds": 370.0,
             "transcript_text_sha256": self.transcript_payload["text_sha256"],
             "transcript_json_sha256": hashlib.sha256(
                 self.transcript.read_bytes()
@@ -105,7 +108,7 @@ class ReviewedChapterArtifactTests(unittest.TestCase):
 
     def test_transcript_boundary_must_be_near_reviewed_audio_boundary(self):
         self.transcript_payload["segments"] = [
-            {"start_seconds": 0, "text": "only opening"}
+            {"start_seconds": 0, "end_seconds": 10, "text": "only opening", "timecode_available": True}
         ]
         self.transcript_payload["text_sha256"] = hashlib.sha256(
             "only opening".encode()
@@ -117,6 +120,9 @@ class ReviewedChapterArtifactTests(unittest.TestCase):
         self.manifest_payload["segment_count"] = len(
             self.transcript_payload["segments"]
         )
+        self.manifest_payload["timecoded_segment_count"] = 1
+        self.manifest_payload["first_start_seconds"] = 0.0
+        self.manifest_payload["last_end_seconds"] = 10.0
         self.manifest_payload["transcript_json_sha256"] = hashlib.sha256(
             json.dumps(self.transcript_payload).encode()
         ).hexdigest()
