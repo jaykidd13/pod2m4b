@@ -62,7 +62,7 @@ class ProductionPriorityQueueTests(unittest.TestCase):
 
     def test_cumulative_listening_priority_precedes_date_within_priority_tier(self):
         rows = [
-            self.episode("Cinephobe", "Cinephobe newer", "2026-12-29", 1, 2),
+            self.episode("Gary Parrish Show", "Gary Parrish newer", "2026-12-29", 1, 2),
             self.episode("KSR", "KSR older", "2026-12-01", 1, 2),
         ]
         self.assertEqual(
