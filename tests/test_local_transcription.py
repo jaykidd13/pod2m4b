@@ -58,6 +58,7 @@ class LocalWhisperTranscriptionTests(unittest.TestCase):
         self.assertTrue(Path(result["manifest_path"]).is_file())
         manifest = json.loads(Path(result["manifest_path"]).read_text())
         self.assertEqual(manifest["audio_sha256"], before)
+        self.assertEqual(manifest["source_path"], str(self.source.resolve()))
         self.assertFalse(manifest["media_modified"])
         self.assertFalse(manifest["network_used"])
 

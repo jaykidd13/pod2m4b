@@ -17,9 +17,11 @@ Every new M4B now requires a complete, contiguous, timestamped chapter artifact
 bound to the exact source audio SHA-256. Chapter count alone cannot satisfy the
 gate. Imported public chapter sidecars require an approved companion manifest
 that binds show, episode, source path/hash, duration, sidecar hash, and chapter
-timeline. Both single and batch conversion enforce the same gate. Automatic
-transcript-to-chapter generation is still not production-integrated; generated
-chapters without a verified, source-bound alignment artifact remain blocked.
+timeline. Both single and batch conversion enforce the same gate. The local
+Whisper queue can now write source-bound, review-only topic chapter candidates
+beside completed transcripts. Those candidates remain `UNVERIFIED` and are never
+accepted by the production M4B gate; verified timestamp alignment and a
+validated source-bound chapter artifact are still required before conversion.
 
 Each batch selects no more than 10 episodes (default 6), previews the exact
 selection, and requires interactive `CONVERT` confirmation before conversion.
