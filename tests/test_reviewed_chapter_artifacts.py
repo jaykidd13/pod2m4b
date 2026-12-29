@@ -22,7 +22,7 @@ class ReviewedChapterArtifactTests(unittest.TestCase):
             {"start_seconds": 360, "end_seconds": 370, "text": "topic four"},
         ]
         transcript_text_hash = hashlib.sha256(
-            "\\n".join(item["text"] for item in transcript_segments).encode()
+            "\n".join(item["text"] for item in transcript_segments).encode()
         ).hexdigest()
         self.transcript_payload = {
             "text_sha256": transcript_text_hash,
