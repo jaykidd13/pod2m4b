@@ -142,14 +142,20 @@ def _transcribe_unlocked(
     if threads is not None and threads < 1:
         raise ValueError("threads must be positive")
     run = runner or subprocess.run
+    transcription_started = time.monotonic()
     source_hash = sha256_file(source)
     model_hash = sha256_file(model)
     executable_hash = sha256_file(executable)
+    ffmpeg_path = shutil.which("ffmpeg")
+    if not ffmpeg_path:
+        raise FileNotFoundError("ffmpeg executable is required for chunk extraction")
+    ffmpeg_hash = sha256_file(Path(ffmpeg_path))
     config = {
-        "schema_version": 1,
+        "schema_version": 2,
         "source_sha256": source_hash,
         "model_sha256": model_hash,
         "executable_sha256": executable_hash,
+        "ffmpeg_sha256": ffmpeg_hash,
         "language": language,
         "threads": threads,
         "chunk_seconds": int(chunk_seconds),
@@ -181,7 +187,7 @@ def _transcribe_unlocked(
         )
         chunk_dir = root / f"chunk-{index:05d}"
         expected = {
-            "schema_version": 1,
+            "schema_version": 2,
             "status": "COMPLETE",
             "index": index,
             "start_seconds": start,
@@ -201,7 +207,7 @@ def _transcribe_unlocked(
             try:
                 wav = temporary / "audio.wav"
                 ffmpeg = [
-                    "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
+                    str(ffmpeg_path), "-nostdin", "-hide_banner", "-loglevel", "error",
                     "-ss", str(start), "-i", str(source), "-t", f"{length:.3f}",
                     "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
                     "-y", str(wav),
@@ -241,11 +247,17 @@ def _transcribe_unlocked(
                     with durable_file.open("rb") as handle:
                         os.fsync(handle.fileno())
                 _fsync_directory(temporary)
+                wav_hash = sha256_file(wav)
+                srt_hash = sha256_file(srt)
+                txt_hash = sha256_file(txt)
+                wav.unlink()
+                _fsync_directory(temporary)
                 manifest = {
                     **expected,
-                    "wav_sha256": sha256_file(wav),
-                    "srt_sha256": sha256_file(srt),
-                    "txt_sha256": sha256_file(txt),
+                    "wav_sha256": wav_hash,
+                    "wav_retained": False,
+                    "srt_sha256": srt_hash,
+                    "txt_sha256": txt_hash,
                     "completed_at_unix": int(time.time()),
                     "elapsed_seconds": round(time.monotonic() - started, 3),
                 }
@@ -313,6 +325,8 @@ def _transcribe_unlocked(
         "chunk_cache_root": str(root), "chunk_config_sha256": config_hash,
         "source_sha256": source_hash, "model_sha256": model_hash,
         "executable_sha256": executable_hash,
+        "ffmpeg_sha256": ffmpeg_hash,
+        "elapsed_seconds": round(time.monotonic() - transcription_started, 3),
         "transcript_segment_count": len(all_segments),
     }
 def transcribe(
