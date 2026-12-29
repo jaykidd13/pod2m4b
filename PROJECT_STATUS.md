@@ -6,6 +6,7 @@ Updated: 2026-12-29
 
 - Feature integration commit: `9de8fb2f18987476a806543bbc42b082a371021d` (PR #116).
 - PR #116 merged the user-verified *If Books Could Kill — Expecting Better* 14-chapter recovery index, regression coverage, recovery summary improvements, Android-portable tests, and a self-bootstrapping read-only coverage runner.
+- PR #117 merged the local-only Whisper transcription runner and Termux clipboard wrapper as `7ce71bc861534b31479e3655a52b74217746f254`.
 - PR #116's full Python regression matrix passed on Python 3.11, 3.12, 3.13, and 3.14. The Sam Tallent RSS, mirrored-description, and combined Sam/Nate read-only acceptance jobs passed.
 - Last user-reported installed release: `2fc23e4d7b4da9d60443e61d4ace68e797b51897` (2026-12-28). The merged `9de8fb2` release is not yet confirmed installed on the device.
 - The staged Termux installer remains the supported install path. It creates a versioned release, verifies imports and CLI startup, backs up the launcher, and does not touch media.
@@ -15,6 +16,7 @@ Updated: 2026-12-29
 - **Publisher notes preservation:** timestamped show notes remain intact while chapter timestamps are extracted.
 - **Publisher transcript parsers:** standard-library-only support for SRT, WebVTT, Podcasting 2.0 JSON, HTML, and timestamp-prefixed text.
 - **Transcript chapter candidates:** read-only, review-required candidates; no automatic title/boundary approval and no padding to hit a target count.
+- **Local Whisper runner:** uses an already-installed `whisper.cpp` executable/model; saves complete SRT/TXT, parsed JSON, audio/transcript hashes, manifest, and logs under the project cache. It never downloads a model, writes media, or creates chapters. Alignment remains `UNVERIFIED`.
 - **Recovery overrides:** exact show/title matching, at least four chronological chapters, local-duration bounds, and separate `.chapters-recovered.m4b` output when an existing M4B is unverified.
 - **Expecting Better:** 14 user-confirmed chapter starts and exact titles are now in `chapter_recovery_overrides.json`; the titles retain the required `*` generated marker. The override is ready for the next production build when the source audio is present. No media was changed by the repository work.
 - **Ranked chapter recovery:** public source evidence is the primary rank; configured listening priority breaks ties. Summaries now distinguish newly queued episodes from prior-report reuse and show terminal-state/source-registry totals.
@@ -31,7 +33,7 @@ Updated: 2026-12-29
 ## Remaining milestones and current boundaries
 
 1. **Install merged main on Termux.** Then run the read-only whole-library coverage inventory from the installed release. Do not convert as part of this acceptance step.
-2. **Finish local transcription evidence.** Complete the Cinephobe Whisper run and preserve the full SRT/TXT under the project cache. Check transcript coverage and exact source identity before using it for editorial chaptering.
+2. **Run local transcription.** After installing PR #117, run `termux_transcribe_local.sh` on the Cinephobe source. Preserve the full SRT/TXT and manifest under the project cache. Check transcript coverage and exact source identity; keep alignment `UNVERIFIED` until human review.
 3. **Human chapter review.** For episodes without publisher timestamps, create 4–10 meaningful chapters; for episodes around an hour or longer, aim for at least 10 when justified. Do not pad or invent boundaries. Mark generated titles with `*`.
 4. **Existing-output identity reconciliation.** Match existing M4Bs to source episodes using exact identifiers where available, show/title, and duration. Do not overwrite or delete existing outputs.
 5. **Public source discovery.** Exercise candidate RSS/official-page sources against held episodes; only exact, independently verified show/episode matches may become trusted evidence.
