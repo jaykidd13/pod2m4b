@@ -106,6 +106,7 @@ def existing_transcript(output_dir: Path, source: Path, digest: str) -> dict | N
             if (
                 manifest.get("audio_sha256") == digest
                 and manifest.get("source_filename") == source.name
+                and manifest.get("source_path") == str(source.resolve())
                 and manifest.get("source_size_bytes") == source.stat().st_size
                 and (run_dir / "transcript.json").is_file()
                 and (run_dir / "transcript.srt").is_file()
@@ -142,8 +143,13 @@ def build_review_only_chapter_candidates(transcription: dict, source: Path,
     """Create source-bound, explicitly non-publishable topic candidates."""
     manifest_path = Path(transcription["manifest_path"])
     transcript_path = Path(transcription["json_path"])
+    if (manifest_path.is_symlink() or transcript_path.is_symlink()
+            or not manifest_path.is_file() or not transcript_path.is_file()):
+        raise ValueError("transcript provenance artifacts must be regular files")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     transcript = json.loads(transcript_path.read_text(encoding="utf-8"))
+    if manifest.get("source_path") != str(source.resolve()):
+        raise ValueError("transcript manifest is bound to a different source path")
     if manifest.get("audio_sha256") != source_sha256:
         raise ValueError("transcript manifest is bound to a different source audio hash")
     if manifest.get("source_filename") != source.name:
@@ -185,6 +191,7 @@ def build_review_only_chapter_candidates(transcription: dict, source: Path,
     )
     temporary.replace(artifact_path)
     if sha256(source) != source_sha256:
+        artifact_path.unlink(missing_ok=True)
         raise ValueError("source audio changed while chapter candidates were generated")
     return {
         "chapter_candidates_path": str(artifact_path),
