@@ -990,6 +990,39 @@ class RecoveryOverrideTests(unittest.TestCase):
 
 
 class EpisodeFirstChapterTests(unittest.TestCase):
+    def test_mirrored_publisher_notes_preserve_source_provenance(self):
+        notes = (
+            "[PUBLIC TRANSCRIPT INDEX MIRRORED PUBLISHER NOTES]\\n"
+            "Source: https://podcasttranscript.ai/library/exact-episode\\n"
+            "Intro (00:00)\\n"
+            "Main topic (00:30)"
+        )
+        episode = {
+            "show": "Sample Show",
+            "title": "Episode A",
+            "duration_ms": 120000,
+            "notes": notes,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            _meta, chapters, _total, parsed_notes, count = (
+                pod2m4b._pod2m4b_episode_meta(
+                    episode, [], Path(directory) / "missing.ffmeta"
+                )
+            )
+        self.assertEqual(count, 2)
+        self.assertEqual(
+            episode["_chapter_artifact_provenance"],
+            "public_mirrored_publisher_notes",
+        )
+        self.assertIn("https://podcasttranscript.ai/library/exact-episode", parsed_notes)
+        artifact = pod2m4b._pod2m4b_validate_chapter_artifact(
+            chapters, count, 120000, "a" * 64,
+            "public_mirrored_publisher_notes",
+        )
+        self.assertEqual(
+            artifact["artifact_provenance"], "public_mirrored_publisher_notes"
+        )
+
     def test_html_show_notes_timestamps_become_episode_local_chapters(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
