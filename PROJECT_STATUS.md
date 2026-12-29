@@ -4,7 +4,7 @@ Updated: 2026-12-29
 
 ## Current repository and device release
 
-- Current `main`: `9de8fb2f18987476a806543bbc42b082a371021d`.
+- Feature integration commit: `9de8fb2f18987476a806543bbc42b082a371021d` (PR #116).
 - PR #116 merged the user-verified *If Books Could Kill — Expecting Better* 14-chapter recovery index, regression coverage, recovery summary improvements, Android-portable tests, and a self-bootstrapping read-only coverage runner.
 - PR #116's full Python regression matrix passed on Python 3.11, 3.12, 3.13, and 3.14. The Sam Tallent RSS, mirrored-description, and combined Sam/Nate read-only acceptance jobs passed.
 - Last user-reported installed release: `2fc23e4d7b4da9d60443e61d4ace68e797b51897` (2026-12-28). The merged `9de8fb2` release is not yet confirmed installed on the device.
@@ -62,10 +62,11 @@ pod2m4b --dry-run
 For the full read-only chapter coverage inventory:
 
 ```sh
-bash "$HOME/.local/share/pod2m4b/releases/$(readlink "$HOME/.local/share/pod2m4b/current")/termux_batch_chapter_coverage.sh"
+RELEASE="$(ls -1dt "$HOME/.local/share/pod2m4b/releases"/main-* 2>/dev/null | head -n 1)"
+bash "$RELEASE/termux_batch_chapter_coverage.sh"
 ```
 
-If the installed release does not expose a `current` symlink, run the script from the exact release directory printed by the installer.
+This selects the newest timestamped `main-*` release directory created by the installer.
 
 ## Safety invariants
 
