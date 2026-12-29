@@ -1055,6 +1055,7 @@ class MultiShowPipelineTests(unittest.TestCase):
                 patch.object(pod2m4b, "STATE", state_root),
                 patch.object(pod2m4b, "probe", side_effect=fake_probe),
                 patch.object(pod2m4b, "run", side_effect=fake_ffmpeg),
+                patch.object(pod2m4b, "run_with_progress", side_effect=lambda cmd, **kwargs: pod2m4b.run(cmd)),
                 patch.object(
                     pod2m4b.subprocess, "run",
                     return_value=subprocess.CompletedProcess(
@@ -1383,6 +1384,7 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 patch.object(pod2m4b, "STATE", state_root),
                 patch.object(pod2m4b, "probe", return_value=valid_info),
                 patch.object(pod2m4b, "run", side_effect=fake_ffmpeg),
+                patch.object(pod2m4b, "run_with_progress", side_effect=lambda cmd, **kwargs: pod2m4b.run(cmd)),
                 patch.object(
                     pod2m4b.subprocess, "run",
                     return_value=subprocess.CompletedProcess(
@@ -1443,6 +1445,7 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 patch.object(pod2m4b, "STATE", state_root),
                 patch.object(pod2m4b, "probe", return_value=valid_output_info),
                 patch.object(pod2m4b, "run", side_effect=fake_ffmpeg),
+                patch.object(pod2m4b, "run_with_progress", side_effect=lambda cmd, **kwargs: pod2m4b.run(cmd)),
                 patch.object(
                     pod2m4b.subprocess, "run",
                     return_value=subprocess.CompletedProcess(
@@ -1496,6 +1499,7 @@ class LockAndOptionalNotesTests(unittest.TestCase):
                 patch.object(pod2m4b, "STATE", state_root),
                 patch.object(pod2m4b, "probe", return_value=valid_output_info),
                 patch.object(pod2m4b, "run", side_effect=fake_ffmpeg),
+                patch.object(pod2m4b, "run_with_progress", side_effect=lambda cmd, **kwargs: pod2m4b.run(cmd)),
                 patch.object(
                     pod2m4b.subprocess, "run",
                     return_value=subprocess.CompletedProcess(
