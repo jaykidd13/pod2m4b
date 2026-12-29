@@ -87,6 +87,8 @@ class PrepareChapterReviewTests(unittest.TestCase):
             }))
             candidate = root / "chapter_candidates.json"
             candidate.write_text(json.dumps({
+                "status": "CANDIDATES_READY",
+                "review_required": True,
                 "conversion_eligible": False,
                 "alignment_status": "UNVERIFIED",
                 "source_audio_path": str(source),
