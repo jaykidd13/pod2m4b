@@ -630,3 +630,36 @@ bash termux_batch_chapter_coverage.sh
 The runner saves the source audit JSON, coverage JSON, and complete log under
 `$HOME/.cache/pod2m4b`, and copies the report to the Android clipboard. It
 does not download, create sidecars, convert, rename, delete, or modify media.
+
+## Local Whisper transcription (offline, review-required)
+
+If a local `whisper.cpp` executable and model are already installed, transcribe
+one local episode without downloading a model or sending audio anywhere. The
+Termux wrapper preserves the full SRT, TXT, parsed JSON, model/audio provenance,
+and Whisper logs in the private project cache. It refuses to overwrite earlier
+runs by creating a unique run directory.
+
+```sh
+bash termux_transcribe_local.sh \
+  "/sdcard/Android/media/com.bambuna.podcastaddict/podcast/Show/episode.mp3"
+```
+
+Defaults:
+- Executable: `$HOME/whisper.cpp/build/bin/whisper-cli`
+- Model: `$HOME/whisper.cpp/models/ggml-base.en.bin`
+- Output: `$HOME/.cache/pod2m4b/transcripts`
+
+Override the model or executable when needed:
+
+```sh
+bash termux_transcribe_local.sh "/path/to/episode.mp3" \
+  --executable "$HOME/whisper.cpp/build/bin/whisper-cli" \
+  --model "$HOME/whisper.cpp/models/ggml-base.en.bin"
+```
+
+The runner uses the existing local model only, writes no media, and does not
+generate chapters. It records the audio SHA-256 and checks that source size and
+modification time stayed stable during the run. Transcript/audio alignment is
+always marked `UNVERIFIED`; duration or transcript timestamps alone do not
+authorize chapter generation. Human review/alignment is required before the
+existing transcript chapter-candidate workflow can be used.
