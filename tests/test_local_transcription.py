@@ -32,11 +32,11 @@ class LocalWhisperTranscriptionTests(unittest.TestCase):
         srt = output / "transcript.srt"
         txt = output / "transcript.txt"
         srt.write_text(
-            "1\\n00:00:00,000 --> 00:00:02,000\\nOpening words.\\n\\n"
-            "2\\n00:00:02,000 --> 00:00:05,000\\nSecond topic.\\n",
+            "1\n00:00:00,000 --> 00:00:02,000\nOpening words.\n\n"
+            "2\n00:00:02,000 --> 00:00:05,000\nSecond topic.\n",
             encoding="utf-8",
         )
-        txt.write_text("Opening words.\\nSecond topic.\\n", encoding="utf-8")
+        txt.write_text("Opening words.\nSecond topic.\n", encoding="utf-8")
         return {
             "srt_path": str(srt), "txt_path": str(txt),
             "chunk_count": 1, "cache_hits": 0, "cache_misses": 1,
