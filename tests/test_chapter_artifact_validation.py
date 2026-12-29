@@ -1,0 +1,78 @@
+"""Strict validation for timestamped chapter artifacts used by conversion."""
+import importlib.machinery
+import importlib.util
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+LOADER = importlib.machinery.SourceFileLoader(
+    "pod2m4b_artifact_gate_test", str(ROOT / "pod2m4b")
+)
+SPEC = importlib.util.spec_from_loader(LOADER.name, LOADER)
+pod2m4b = importlib.util.module_from_spec(SPEC)
+LOADER.exec_module(pod2m4b)
+
+
+class ChapterArtifactValidationTests(unittest.TestCase):
+    def setUp(self):
+        self.duration_ms = 600_000
+        self.chapters = [
+            (0, 120_000, "Opening"),
+            (120_000, 420_000, "Main topic"),
+            (420_000, 600_000, "Closing"),
+        ]
+        self.source_sha256 = "a" * 64
+
+    def validate(self, **overrides):
+        values = {
+            "chapters": self.chapters,
+            "timestamp_source_count": 3,
+            "duration_ms": self.duration_ms,
+            "source_sha256": self.source_sha256,
+        }
+        values.update(overrides)
+        return pod2m4b._pod2m4b_validate_chapter_artifact(**values)
+
+    def test_valid_publisher_artifact_is_bound_to_source_and_full_duration(self):
+        artifact = self.validate()
+        self.assertEqual(artifact["status"], "VALIDATED")
+        self.assertEqual(artifact["source_sha256"], self.source_sha256)
+        self.assertEqual(artifact["duration_ms"], self.duration_ms)
+        self.assertEqual(artifact["chapters"][-1]["end_ms"], self.duration_ms)
+        self.assertEqual(len(artifact["artifact_sha256"]), 64)
+
+    def test_rejects_missing_timestamp_provenance_even_with_many_chapters(self):
+        ten = [
+            (index * 60_000, (index + 1) * 60_000, f"Topic {index}*")
+            for index in range(10)
+        ]
+        with self.assertRaisesRegex(ValueError, "no verified publisher timestamp"):
+            self.validate(chapters=ten, timestamp_source_count=0)
+
+    def test_rejects_invalid_source_hash(self):
+        with self.assertRaisesRegex(ValueError, "source SHA-256"):
+            self.validate(source_sha256="not-a-hash")
+
+    def test_rejects_chapter_gap_or_overlap(self):
+        bad = [(0, 120_000, "Opening"), (121_000, 420_000, "Main"), (420_000, 600_000, "End")]
+        with self.assertRaisesRegex(ValueError, "gap, overlap"):
+            self.validate(chapters=bad)
+
+    def test_rejects_chapter_plan_that_does_not_cover_source_end(self):
+        bad = [(0, 120_000, "Opening"), (120_000, 420_000, "Main"), (420_000, 599_000, "End")]
+        with self.assertRaisesRegex(ValueError, "complete source duration"):
+            self.validate(chapters=bad)
+
+    def test_rejects_empty_titles_and_nonzero_first_start(self):
+        with self.assertRaisesRegex(ValueError, "no title"):
+            self.validate(chapters=[(0, 600_000, "   ")])
+        with self.assertRaisesRegex(ValueError, "begin at 00:00"):
+            self.validate(chapters=[(1, 600_000, "Opening")])
+
+    def test_rejects_boolean_or_non_integer_timing(self):
+        with self.assertRaisesRegex(ValueError, "non-integer timing"):
+            self.validate(chapters=[(False, 600_000, "Opening")])
+
+
+if __name__ == "__main__":
+    unittest.main()
