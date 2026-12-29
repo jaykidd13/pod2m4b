@@ -168,9 +168,17 @@ def _transcribe_unlocked(
     all_text = []
     chunks = []
     count = math.ceil(duration / chunk_seconds)
+    # Avoid tiny tail chunks that Whisper often cannot decode meaningfully.
+    # Fold a remainder under 60 seconds into the preceding chunk (maximum 6 min).
+    remainder = duration - (count - 1) * chunk_seconds
+    if count > 1 and remainder < 60:
+        count -= 1
     for index in range(count):
         start = index * chunk_seconds
-        length = min(float(chunk_seconds), duration - start)
+        length = (
+            duration - start if index == count - 1
+            else float(chunk_seconds)
+        )
         chunk_dir = root / f"chunk-{index:05d}"
         expected = {
             "schema_version": 1,
