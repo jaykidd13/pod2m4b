@@ -42,6 +42,8 @@ class LocalWhisperTranscriptionTests(unittest.TestCase):
             "chunk_count": 1, "cache_hits": 0, "cache_misses": 1,
             "chunk_cache_root": str(output / "chunk-cache"),
             "chunk_config_sha256": "c" * 64,
+            "ffmpeg_sha256": "e" * 64,
+            "elapsed_seconds": 12.3,
         }
 
     def test_transcription_preserves_outputs_and_marks_alignment_unverified(self):
