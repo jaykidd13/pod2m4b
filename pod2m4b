@@ -445,6 +445,7 @@ def _pod2m4b_manifest_proves_existing_success(output, episode):
             or manifest.get("chapter_artifact_provenance") not in {
                 "publisher_timestamped_source",
                 "user_verified_transcript_alignment",
+                "user_verified_transcript_chapter_index",
                 "approved_public_chapter_sidecar",
             }
             or not isinstance(manifest.get("chapter_count"), int)
@@ -1737,7 +1738,7 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
             chapter_marker_count, len(recovery_override["chapter_items"])
         )
         episode["_chapter_artifact_provenance"] = (
-            "user_verified_transcript_alignment"
+            "user_verified_transcript_chapter_index"
         )
         source_url = str(recovery_override.get("source_url") or "").strip()
         if source_url:
@@ -2393,7 +2394,7 @@ def _pod2m4b_listening_priority_sort_key(episode, priority_config, now_timestamp
     if "_queue_override_timestamp_count" in episode:
         override_count = int(episode["_queue_override_timestamp_count"] or 0)
         override_source = (
-            "user_verified_transcript_alignment" if override_count else ""
+            "user_verified_transcript_chapter_index" if override_count else ""
         )
     else:
         override = _pod2m4b_recovery_override(
@@ -2403,7 +2404,7 @@ def _pod2m4b_listening_priority_sort_key(episode, priority_config, now_timestamp
                 and override.get("source_type")
                 == "user_verified_transcript_chapter_index"):
             override_count = len(override["chapter_items"])
-            override_source = "user_verified_transcript_alignment"
+            override_source = "user_verified_transcript_chapter_index"
         episode["_queue_override_timestamp_count"] = override_count
 
     timestamp_count = max(
