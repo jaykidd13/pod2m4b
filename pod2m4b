@@ -766,16 +766,28 @@ def _pod2m4b_single(args):
         meta, chapters, total_ms = ffmeta_text(
             title, [episode], 0, global_tags=global_tags
         )
-        publisher_timestamp_count = len(note_chapters) + len(embedded_chapters)
+        publisher_timestamp_count = max(len(note_chapters), len(embedded_chapters))
         if _pod2m4b_chapter_review_required(
             chapters, publisher_timestamp_count, duration
         ):
             print(
-                "REVIEW_REQUIRED_INSUFFICIENT_PUBLISHER_CHAPTERS: "
-                f"{title} | chapters={len(chapters)} | "
-                f"duration_seconds={duration / 1000:.1f} | "
-                "single-episode mode does not generate topic chapters"
+                "CHAPTER_ARTIFACT_REJECTED: "
+                f"{title} | no verified timestamped publisher/source chapters"
             )
+            return 2
+        source_identity_sha256 = orphan_cleanup.sha256_file(source)
+        try:
+            chapter_artifact = _pod2m4b_validate_chapter_artifact(
+                chapters, publisher_timestamp_count, duration,
+                source_identity_sha256,
+            )
+            print(
+                f"CHAPTER_ARTIFACT_VALIDATED: {title} | "
+                f"chapters={len(chapter_artifact['chapters'])} | "
+                f"source_sha256={source_identity_sha256}"
+            )
+        except (TypeError, ValueError) as exc:
+            print(f"CHAPTER_ARTIFACT_REJECTED: {title} | {exc}")
             return 2
 
         output = args.output / output_name
@@ -1340,7 +1352,9 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     by_start = {start: title for start, title in embedded_items}
     for start, title in note_items:
         by_start.setdefault(start, title)
-    chapter_marker_count = len(note_items)
+    # Both publisher timestamped notes and source-embedded chapters are
+    # authoritative timestamp artifacts tied to this exact audio file.
+    chapter_marker_count = max(len(note_items), len(embedded_items))
     recovery_override = _pod2m4b_recovery_override(
         episode.get("show", ""), episode.get("title", ""),
         episode["duration_ms"] / 1000,
@@ -1348,7 +1362,8 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
     if recovery_override:
         for start, title in recovery_override["chapter_items"]:
             by_start[start] = title
-        chapter_marker_count = max(chapter_marker_count, len(recovery_override["chapter_items"]))
+        # Transcript-derived overrides are not publisher timestamp evidence.
+        # They require a separately persisted, source-hash-bound alignment artifact.
         source_url = str(recovery_override.get("source_url") or "").strip()
         if source_url:
             note_blob += "\n\n[RECOVERED TIMESTAMPED TRANSCRIPT]\nSource: " + source_url
@@ -1382,15 +1397,72 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
 
 
 def _pod2m4b_chapter_review_required(chapters, publisher_timestamp_count, duration_ms):
-    """Require review when publisher timestamps are absent and duration targets are unmet."""
-    if int(publisher_timestamp_count or 0) > 0:
-        return False
-    duration_ms = max(0, int(duration_ms or 0))
-    # Tiny synthetic clips and short inserts are not podcast episodes.
-    if duration_ms < 120_000:
-        return False
-    target = 10 if duration_ms >= 3_600_000 else 5 if duration_ms >= 1_800_000 else 4
-    return len(chapters) < target
+    """Every conversion requires at least one validated timestamp source."""
+    try:
+        return int(publisher_timestamp_count or 0) < 1
+    except (TypeError, ValueError, OverflowError):
+        return True
+
+
+def _pod2m4b_validate_chapter_artifact(
+    chapters, timestamp_source_count, duration_ms, source_sha256
+):
+    """Validate the complete timestamped chapter plan against its exact source.
+
+    This is deliberately independent of chapter-count targets: ten invented or
+    un-attested chapters are not a substitute for a timestamp artifact.
+    Publisher notes and chapters embedded in the source audio qualify. Generated
+    transcript chapters must first be persisted as a source-hash-bound artifact
+    with verified alignment; static review overrides do not qualify by themselves.
+    """
+    if (isinstance(timestamp_source_count, bool)
+            or not isinstance(timestamp_source_count, int)
+            or timestamp_source_count < 1):
+        raise ValueError("no verified publisher timestamp source is present")
+    if (isinstance(duration_ms, bool) or not isinstance(duration_ms, int)
+            or duration_ms <= 0):
+        raise ValueError("chapter artifact has no valid source duration")
+    source_sha256 = str(source_sha256 or "").lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", source_sha256):
+        raise ValueError("chapter artifact is not bound to a valid source SHA-256")
+    if not isinstance(chapters, (list, tuple)) or not chapters:
+        raise ValueError("chapter artifact contains no chapters")
+
+    normalized = []
+    previous_end = 0
+    for index, chapter in enumerate(chapters, 1):
+        if not isinstance(chapter, (list, tuple)) or len(chapter) < 3:
+            raise ValueError(f"chapter artifact entry {index} is malformed")
+        start, end, title = chapter[:3]
+        if (isinstance(start, bool) or not isinstance(start, int)
+                or isinstance(end, bool) or not isinstance(end, int)):
+            raise ValueError(f"chapter artifact entry {index} has non-integer timing")
+        title = " ".join(str(title or "").split())
+        if not title:
+            raise ValueError(f"chapter artifact entry {index} has no title")
+        if start != previous_end or end <= start or end > duration_ms:
+            raise ValueError(
+                f"chapter artifact entry {index} has a gap, overlap, or out-of-range boundary"
+            )
+        normalized.append({"start_ms": start, "end_ms": end, "title": title})
+        previous_end = end
+    if normalized[0]["start_ms"] != 0:
+        raise ValueError("chapter artifact must begin at 00:00")
+    if previous_end != duration_ms:
+        raise ValueError("chapter artifact does not cover the complete source duration")
+
+    artifact_payload = {
+        "schema_version": 1,
+        "status": "VALIDATED",
+        "source_sha256": source_sha256,
+        "duration_ms": duration_ms,
+        "timestamp_source_count": timestamp_source_count,
+        "chapters": normalized,
+    }
+    artifact_payload["artifact_sha256"] = hashlib.sha256(
+        json.dumps(artifact_payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    return artifact_payload
 
 
 def _pod2m4b_build_episode(
@@ -1463,6 +1535,21 @@ def _pod2m4b_build_episode(
     write_txt = not no_txt and bool(note_blob.strip())
     source_identity_path = episode['path'].expanduser().resolve()
     source_identity_sha256 = orphan_cleanup.sha256_file(source_identity_path)
+    try:
+        chapter_artifact = _pod2m4b_validate_chapter_artifact(
+            chapters, int(sub_count or 0), int(episode["duration_ms"]),
+            source_identity_sha256,
+        )
+        print(
+            f"CHAPTER_ARTIFACT_VALIDATED: {show} / {episode['title']} | "
+            f"chapters={chapter_artifact['chapters'].__len__()} | "
+            f"source_sha256={source_identity_sha256}"
+        )
+    except (TypeError, ValueError) as exc:
+        print(
+            f"CHAPTER_ARTIFACT_REJECTED: {show} / {episode['title']} | {exc}"
+        )
+        return "review"
     ledger_record = completion_ledger.get_record(
         source_identity_sha256, show, episode["title"], str(source_identity_path)
     )
