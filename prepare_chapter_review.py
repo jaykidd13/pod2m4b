@@ -10,10 +10,13 @@ import tempfile
 
 
 def create_template(candidate_path: Path, output_path: Path) -> Path:
-    candidate_path = Path(candidate_path).expanduser().resolve()
-    output_path = Path(output_path).expanduser()
+    candidate_path = Path(candidate_path).expanduser()
     if candidate_path.is_symlink() or not candidate_path.is_file():
         raise ValueError("candidate file must be a regular, non-symlink file")
+    candidate_path = candidate_path.resolve()
+    output_path = Path(output_path).expanduser()
+    if output_path.exists() and output_path.is_symlink():
+        raise ValueError("review template output must not be a symlink")
     candidate = json.loads(candidate_path.read_text(encoding="utf-8"))
     if candidate.get("conversion_eligible") is not False:
         raise ValueError("candidate artifact is not marked review-only")
