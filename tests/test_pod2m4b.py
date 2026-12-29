@@ -992,9 +992,9 @@ class RecoveryOverrideTests(unittest.TestCase):
 class EpisodeFirstChapterTests(unittest.TestCase):
     def test_mirrored_publisher_notes_preserve_source_provenance(self):
         notes = (
-            "[PUBLIC TRANSCRIPT INDEX MIRRORED PUBLISHER NOTES]\\n"
-            "Source: https://podcasttranscript.ai/library/exact-episode\\n"
-            "Intro (00:00)\\n"
+            "[PUBLIC TRANSCRIPT INDEX MIRRORED PUBLISHER NOTES]\n"
+            "Source: https://podcasttranscript.ai/library/exact-episode\n"
+            "Intro (00:00)\n"
             "Main topic (00:30)"
         )
         episode = {
