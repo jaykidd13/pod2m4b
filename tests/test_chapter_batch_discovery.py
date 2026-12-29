@@ -185,6 +185,28 @@ class BatchDiscoveryTests(unittest.TestCase):
         self.assertEqual(result["status"], "TRANSCRIPT_FOUND_REVIEW_REQUIRED")
         fetch.assert_called_once()
 
+    def test_duration_mismatched_public_transcript_is_rejected_without_failing_search(self):
+        candidate = {
+            "source_url": "https://podcasttranscript.ai/library/episode",
+            "description": "No timestamped publisher notes.",
+            "match_method": "exact_episode_title_and_publisher_rss_enclosure",
+        }
+        rejected = {
+            "status": "TRANSCRIPT_REJECTED_DURATION_MISMATCH",
+            "reason": "transcript segment 2847 exceeds local audio duration",
+            "source": {"type": "PodcastTranscript.ai public transcript library"},
+        }
+        with patch.object(discovery.podcast_transcript_sources, "search_candidate",
+                          return_value=candidate), \
+             patch.object(discovery.podcast_transcript_sources, "fetch_transcript",
+                          return_value=rejected):
+            result = discovery.discover_one(
+                row("Episode"), "", {}, "missing-yt-dlp", 10, 90
+            )
+        self.assertEqual(result["status"], "NO_PUBLIC_CHAPTERS_FOUND")
+        self.assertEqual(len(result["rejected_sources"]), 1)
+        self.assertIn("duration", result["rejected_sources"][0]["reason"])
+
     def test_transcript_results_are_reusable_from_success_cache(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "cache.jsonl"
