@@ -546,7 +546,10 @@ def _pod2m4b_transaction_journal_path(output):
 def _pod2m4b_write_transaction_journal(output, source_sha256, backups,
                                        expected_targets):
     """Persist the complete replacement intent before the first publication rename."""
-    output = Path(output).resolve()
+    raw_output = Path(output)
+    if raw_output.is_symlink():
+        raise RuntimeError(f"transaction output is a symlink: {raw_output}")
+    output = raw_output.resolve()
     normalized_targets = {
         str(Path(path).resolve()): str(digest).lower()
         for path, digest in expected_targets.items()
@@ -598,7 +601,10 @@ def _pod2m4b_write_transaction_journal(output, source_sha256, backups,
 
 def _pod2m4b_recover_transaction(output):
     """Finalize a fully published transaction or atomically roll back a partial one."""
-    output = Path(output).resolve()
+    raw_output = Path(output)
+    if raw_output.is_symlink():
+        raise RuntimeError(f"transaction output is a symlink: {raw_output}")
+    output = raw_output.resolve()
     journal = _pod2m4b_transaction_journal_path(output)
     if journal.is_symlink():
         raise RuntimeError(f"transaction journal is a symlink: {journal}")
