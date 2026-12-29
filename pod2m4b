@@ -1312,10 +1312,8 @@ def _pod2m4b_single(args):
         )
         try:
             os.replace(tmpout, output)
-            published.append(output)
             tmpout = None
             os.replace(identity_tmp, identity_path)
-            published.append(identity_path)
             recovered = _pod2m4b_recover_transaction(output)
             if recovered != "COMMITTED":
                 raise RuntimeError(
@@ -2460,14 +2458,11 @@ def _pod2m4b_build_episode(
         )
         try:
             os.replace(tmpout, output)
-            published.append(output)
             tmpout = None
             if tmpnotes is not None:
                 os.replace(tmpnotes, notes_out)
-                published.append(notes_out)
                 tmpnotes = None
             os.replace(identity_tmp, identity_path)
-            published.append(identity_path)
             recovered = _pod2m4b_recover_transaction(output)
             if recovered != "COMMITTED":
                 raise RuntimeError(
