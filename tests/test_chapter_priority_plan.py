@@ -37,6 +37,46 @@ class ChapterPriorityPlanTests(unittest.TestCase):
             self.assertTrue(limited["limit_applied_after_ranking"])
             self.assertTrue(all(r["download_time_is_publication_date"] is False for r in result["episodes"]))
 
+    def test_publication_date_orders_priority_tiers_not_download_mtime(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            newer_pub_old_download = root / "newer-publication.mp3"
+            older_pub_recent_download = root / "older-publication.mp3"
+            newer_pub_old_download.write_bytes(b"a")
+            older_pub_recent_download.write_bytes(b"b")
+            import os
+            # Deliberately make download times contradict publication dates.
+            os.utime(newer_pub_old_download, (100, 100))
+            os.utime(older_pub_recent_download, (200, 200))
+            rows = [
+                {"show": "Priority", "episode_title": "Tier 3 older publication",
+                 "duration_seconds": 100, "publication_date": "2026-01-01",
+                 "source": str(older_pub_recent_download)},
+                {"show": "Priority", "episode_title": "Tier 3 newer publication",
+                 "duration_seconds": 100, "publication_date": "2026-02-01",
+                 "source": str(newer_pub_old_download)},
+                {"show": "Priority", "episode_title": "Tier 1 older publication",
+                 "duration_seconds": 100, "publication_date": "2026-01-01",
+                 "source_chapter_count": 3, "source": str(older_pub_recent_download)},
+                {"show": "Priority", "episode_title": "Tier 1 newer publication",
+                 "duration_seconds": 100, "publication_date": "2026-02-01",
+                 "source_chapter_count": 3, "source": str(newer_pub_old_download)},
+            ]
+            result = planner.plan(rows, {"priority"})
+            self.assertEqual(
+                [(row["priority_tier"], row["episode_title"]) for row in result["episodes"]],
+                [
+                    (1, "Tier 1 newer publication"),
+                    (1, "Tier 1 older publication"),
+                    (3, "Tier 3 newer publication"),
+                    (3, "Tier 3 older publication"),
+                ],
+            )
+            self.assertNotEqual(
+                result["episodes"][0]["download_mtime_ns"],
+                result["episodes"][1]["download_mtime_ns"],
+            )
+
     def test_existing_chaptered_output_is_skipped(self):
         row = {"show": "Priority", "episode_title": "Done", "duration_seconds": 60,
                "source_chapter_count": 4, "existing_m4b": {"chapter_count": 12}}
