@@ -2386,9 +2386,9 @@ def _pod2m4b_build_episode(
 
     # A replacement refreshes an existing companion TXT so it cannot describe
     # an older conversion while the M4B contains newer chapter/metadata content.
-    should_write_txt = (not no_txt) and (
+    should_write_txt = write_txt and (
         not notes_out.exists()
-        or (output.exists() and audit_status != "VALID_SUCCESS" and write_txt)
+        or (output.exists() and audit_status != "VALID_SUCCESS")
     )
 
     print(
