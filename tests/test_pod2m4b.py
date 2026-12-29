@@ -342,7 +342,7 @@ class RssStructuredChapterTests(unittest.TestCase):
             def __exit__(self, *_args): return False
             def read(self, _limit): return xml
 
-        description = "(00:00) Intro\\n(01:30) Main topic"
+        description = "(00:00) Intro\n(01:30) Main topic"
         with patch.object(pod2m4b.urllib.request, "urlopen", return_value=Response()), \
              patch("podcast_transcript_sources.search_candidate", return_value={
                  "description": description,
