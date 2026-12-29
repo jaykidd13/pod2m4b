@@ -95,8 +95,19 @@ echo "EXISTING_M4B_OVERWRITE=DISABLED"
 echo "QUEUE_POLICY=LISTENING_PRIORITY_TIERS_THEN_VERIFIED_PUBLICATION_DATE_NEWEST_FIRST"
 echo "BATCH_HARD_MAX=10"
 echo "Starting production converter: show listening-priority tiers, publication-date order, exact preview, interactive confirmation..."
-if [ "$MODE" = DRY_RUN ]; then python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --limit "$LIMIT" --dry-run
-else python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --limit "$LIMIT"; fi
-RC=$?
+if [ "$MODE" = DRY_RUN ]; then
+  python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --limit "$LIMIT" --dry-run
+  RC=$?
+else
+  # This script is commonly piped into Bash from gh api, so stdin is not the
+  # terminal. Route the converter's confirmation prompt explicitly through it.
+  if [ -r /dev/tty ]; then
+    python "$APP/pod2m4b" --source "$SRC" --output "$OUT" --limit "$LIMIT" < /dev/tty
+    RC=$?
+  else
+    echo "BLOCKED: interactive terminal unavailable; no conversion started."
+    RC=1
+  fi
+fi
 echo "CONVERTER_EXIT_CODE=$RC"
 finish
