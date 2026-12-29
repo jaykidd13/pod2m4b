@@ -98,8 +98,32 @@ def load_approved_review(
     if (manifest.get("audio_sha256") != actual_source_hash
             or manifest.get("source_path") != str(source_path)
             or manifest.get("transcript_text_sha256") != transcript_hash
-            or manifest.get("source_stable_during_run") is not True):
+            or manifest.get("source_stable_during_run") is not True
+            or manifest.get("transcript_json_sha256") != sha256_file(transcript_path)):
         raise ValueError("transcript manifest is not bound to this exact stable source audio")
+    try:
+        manifest_duration = float(manifest.get("duration_seconds"))
+    except (TypeError, ValueError):
+        raise ValueError("transcript manifest has no valid duration") from None
+    if abs(manifest_duration * 1000 - int(duration_ms)) > 10:
+        raise ValueError("transcript manifest duration does not match reviewed source duration")
+    if manifest.get("segment_count") != len(transcript_segments):
+        raise ValueError("transcript segment count does not match its manifest")
+    previous_start = -1.0
+    for index, segment in enumerate(transcript_segments, 1):
+        if not isinstance(segment, dict) or segment.get("timecode_available") is False:
+            raise ValueError(f"transcript segment {index} has no verified timecode")
+        start = segment.get("start_seconds")
+        end = segment.get("end_seconds")
+        if (isinstance(start, bool) or not isinstance(start, (int, float))
+                or start < previous_start or start < 0 or start >= manifest_duration):
+            raise ValueError(f"transcript segment {index} has invalid or unordered timing")
+        if end is not None and (
+            isinstance(end, bool) or not isinstance(end, (int, float))
+            or end <= start or end > manifest_duration + 0.25
+        ):
+            raise ValueError(f"transcript segment {index} has invalid end timing")
+        previous_start = float(start)
     segments = transcript_segments
 
     chapters = payload.get("chapters")
