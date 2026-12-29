@@ -77,7 +77,7 @@ class PublicTranscriptSourceTests(unittest.TestCase):
         self.assertEqual(result["word_count"], 6)
         self.assertEqual(result["segments"][1]["start_seconds"], 12.0)
         self.assertEqual(result["source"]["match_method"],
-                         "exact_normalized_show_title_and_episode_title_and_duration")
+                         "exact_show_and_episode_title")
         self.assertFalse(result["chapter_artifact_created"])
         self.assertFalse(result["sidecar_written"])
         self.assertFalse(result["media_modified"])
