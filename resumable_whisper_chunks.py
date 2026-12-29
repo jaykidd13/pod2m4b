@@ -248,7 +248,7 @@ def _transcribe_unlocked(
                     raise RuntimeError(f"whisper-cli chunk {index} has no timed transcript")
                 # Flush every payload before the completion marker and atomic directory rename.
                 for durable_file in (wav, srt, txt):
-                    with durable_file.open("rb") as handle:
+                    with durable_file.open("rb+") as handle:
                         os.fsync(handle.fileno())
                 _fsync_directory(temporary)
                 wav_hash = sha256_file(wav)
