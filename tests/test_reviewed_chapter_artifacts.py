@@ -124,6 +124,7 @@ class ReviewedChapterArtifactTests(unittest.TestCase):
         self.review_payload["transcript_text_sha256"] = (
             self.transcript_payload["text_sha256"]
         )
+        self.manifest.write_text(json.dumps(self.manifest_payload))
         self.review.write_text(json.dumps(self.review_payload))
         self.transcript.write_text(json.dumps(self.transcript_payload))
         with self.assertRaisesRegex(ValueError, "no transcript evidence"):
