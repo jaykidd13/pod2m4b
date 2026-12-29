@@ -8,7 +8,7 @@ class TermuxInstallerManifestTests(unittest.TestCase):
         installer = Path(__file__).resolve().parents[1] / "termux_install.sh"
         content = installer.read_text(encoding="utf-8")
         self.assertIn("podcast_transcript_sources.py", content)
-        self.assertIn("import podcast_transcript_sources", content)
+        self.assertIn("podlove_chapters, podcast_transcripts, podcast_transcript_sources, completion_ledger", content)
 
 
 if __name__ == "__main__":
