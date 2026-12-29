@@ -960,6 +960,23 @@ def _pod2m4b_single(args):
             title, [episode], 0, global_tags=global_tags
         )
         publisher_timestamp_count = max(len(note_chapters), len(embedded_chapters))
+        review_evidence = None
+        if publisher_timestamp_count == 0:
+            try:
+                review_evidence = _pod2m4b_load_reviewed_chapters(
+                    source, duration, getattr(args, "reviewed_chapters_dir", None)
+                )
+            except (OSError, TypeError, ValueError) as exc:
+                print(f"REVIEWED_CHAPTER_ARTIFACT_REJECTED: {title} | {exc}")
+            if review_evidence:
+                episode["subchapters"] = [
+                    (start_ms / 1000.0, chapter_title)
+                    for start_ms, _end_ms, chapter_title in review_evidence["chapters"]
+                ]
+                publisher_timestamp_count = review_evidence["chapter_count"]
+                meta, chapters, total_ms = ffmeta_text(
+                    title, [episode], 0, global_tags=global_tags
+                )
         if _pod2m4b_chapter_review_required(
             chapters, publisher_timestamp_count, duration
         ):
@@ -980,6 +997,9 @@ def _pod2m4b_single(args):
             chapter_artifact = _pod2m4b_validate_chapter_artifact(
                 chapters, publisher_timestamp_count, duration,
                 source_identity_sha256,
+                "user_verified_transcript_alignment" if review_evidence
+                else "publisher_timestamped_source",
+                review_evidence=review_evidence,
             )
             print(
                 f"CHAPTER_ARTIFACT_VALIDATED: {title} | "
@@ -2878,6 +2898,9 @@ def main():
     ap.add_argument('--single-title',help='title and default full-recording chapter title')
     ap.add_argument('--single-output-name',help='output filename for standalone mode')
     ap.add_argument('--single-show',help='actual podcast/show name for standalone album metadata')
+    ap.add_argument('--reviewed-chapters-dir', type=Path,
+                    default=Path.home() / '.cache/pod2m4b/reviewed-chapters',
+                    help='directory containing approved source-hash-named human chapter review JSON files')
     args=ap.parse_args()
     if args.limit < 1 or args.limit > 10:
         ap.error('--limit must be between 1 and 10; one batch may not exceed 10 episodes')
