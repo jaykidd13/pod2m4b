@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Cached, resumable public chapter discovery for a batch coverage report.
+"""Cached, resumable public chapter and transcript discovery for a batch report.
 
-Discovery order: explicitly mapped RSS show notes, then explicitly mapped
-official YouTube videos. Successful, validated results can be cached as
-append-only JSONL records. The command never writes sidecars or media.
+Publisher RSS/pages and chaptered video descriptions are checked first.
+The free public transcript index is queried only afterward. Successful
+chapter and transcript evidence can be cached; no media or sidecars are written.
 """
 from __future__ import annotations
 
