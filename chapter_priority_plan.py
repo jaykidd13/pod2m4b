@@ -131,7 +131,6 @@ def plan(coverage: list[dict], priority_shows: set[str], cache: set[tuple[str, s
         except ValueError:
             publication_ordinal = 0
         # Filesystem mtime is download provenance, never a publication date.
-        sort_mtime = -(mtime_ns or 0)
         ranked.append({
             **row,
             "priority_tier": tier,
@@ -144,12 +143,9 @@ def plan(coverage: list[dict], priority_shows: set[str], cache: set[tuple[str, s
             "download_time_is_publication_date": False,
             "discovery_cache_status": "HIT" if cached else ("MISS" if cache else "NOT_CHECKED"),
             "next_action": action,
-            "_sort": (
-                tier,
-                sort_mtime if tier in (1, 3) else -publication_ordinal,
-                -publication_ordinal if tier in (1, 3) else sort_mtime,
-                identity(show), identity(title),
-            ),
+            # Publication date is the only chronological priority signal.
+            # Filesystem mtime remains provenance metadata and never affects rank.
+            "_sort": (tier, -publication_ordinal, identity(show), identity(title)),
         })
     ranked.sort(key=lambda item: item["_sort"])
     actionable = [item for item in ranked if item["next_action"] != "SKIP_ALREADY_CHAPTERED"]
