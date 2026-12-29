@@ -104,6 +104,12 @@ class ChapterArtifactValidationTests(unittest.TestCase):
             "tags": {},
             "info": {},
         }
+        override = pod2m4b._pod2m4b_recovery_override(
+            episode["show"], episode["title"], episode["duration_ms"] / 1000
+        )
+        self.assertEqual(
+            override["source_type"], "public_timestamped_transcript_chapter_index"
+        )
         _meta, chapters, _duration_ms, _notes, evidence_count = (
             pod2m4b._pod2m4b_episode_meta(
                 episode, [], ROOT / "missing-sidecar.ffmeta"
