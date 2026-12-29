@@ -309,6 +309,7 @@ def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
     """Discover chapters and distinguish a completed search from no search."""
     errors = []
     attempted = []
+    rejected_sources = []
     show = str(row.get("show") or "").strip()
     title = str(row.get("episode_title") or row.get("title") or "").strip()
 
@@ -418,7 +419,12 @@ def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
             found = podcast_transcript_sources.fetch_transcript(
                 candidate, row, timeout
             )
-            if found:
+            if found and found.get("status") == "TRANSCRIPT_REJECTED_DURATION_MISMATCH":
+                rejected_sources.append({
+                    "source": found.get("source", {}),
+                    "reason": found.get("reason", "transcript duration mismatch"),
+                })
+            elif found:
                 return found
     except Exception as exc:
         errors.append({"source": "public_transcript_index_podcasttranscript_ai",
@@ -443,6 +449,7 @@ def discover_one(row: dict, feed_url: str, youtube: dict, yt_dlp: str,
             ) if not configured
         ],
         "errors": errors,
+        "rejected_sources": rejected_sources,
         "review_required": True,
         "sidecar_written": False,
     }
