@@ -775,6 +775,43 @@ class SingleModeExecutionTests(unittest.TestCase):
 
 
 class RecoveryOverrideTests(unittest.TestCase):
+    def test_expecting_better_exact_identity_override_has_fourteen_verified_chapters(self):
+        override = pod2m4b._pod2m4b_recovery_override(
+            "If Books Could Kill", "Expecting Better", 4528.0
+        )
+        self.assertIsNotNone(override)
+        self.assertEqual(len(override["chapter_items"]), 14)
+        self.assertEqual(
+            [start // 1000 for start, _title in override["chapter_items"]],
+            [0, 157, 342, 836, 1236, 1451, 1670, 1980, 2260, 2750, 3182, 3525, 3955, 4232],
+        )
+        self.assertEqual(
+            [title for _start, title in override["chapter_items"]],
+            ["Why they’re covering Expecting Better*",
+             "Oster’s background and the “missing women” retraction*",
+             "The book and pregnancy advice overload*",
+             "Caffeine and the nausea problem*",
+             "Sushi, deli meats and listeria*",
+             "History of alcohol guidance*",
+             "Oster’s case for light drinking*",
+             "How alcohol reaches the fetus*",
+             "Astley Hemingway’s rebuttal*",
+             "Problems with Oster’s favorite studies*",
+             "Other research on light drinking*",
+             "FASD rates in Europe and the US*",
+             "Paternalism and the verdict*",
+             "Oster’s husband*"],
+        )
+        self.assertTrue(all(title.endswith("*") for _start, title in override["chapter_items"]))
+
+    def test_expecting_better_override_rejects_wrong_identity_and_short_duration(self):
+        self.assertIsNone(pod2m4b._pod2m4b_recovery_override(
+            "If Books Could Kill", "Different episode", 4528.0
+        ))
+        self.assertIsNone(pod2m4b._pod2m4b_recovery_override(
+            "If Books Could Kill", "Expecting Better", 4200.0
+        ))
+
     def test_scarface_exact_identity_override_has_eight_chronological_chapters(self):
         override = pod2m4b._pod2m4b_recovery_override(
             "The Rewatchables",
