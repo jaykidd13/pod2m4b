@@ -102,6 +102,19 @@ class ReviewedChapterArtifactTests(unittest.TestCase):
         self.transcript_payload["segments"] = [
             {"start_seconds": 0, "text": "only opening"}
         ]
+        self.transcript_payload["text_sha256"] = hashlib.sha256(
+            "only opening".encode()
+        ).hexdigest()
+        self.manifest_payload = json.loads(self.manifest.read_text())
+        self.manifest_payload["transcript_text_sha256"] = (
+            self.transcript_payload["text_sha256"]
+        )
+        self.manifest.write_text(json.dumps(self.manifest_payload))
+        self.review_payload = json.loads(self.review.read_text())
+        self.review_payload["transcript_text_sha256"] = (
+            self.transcript_payload["text_sha256"]
+        )
+        self.review.write_text(json.dumps(self.review_payload))
         self.transcript.write_text(json.dumps(self.transcript_payload))
         with self.assertRaisesRegex(ValueError, "no transcript evidence"):
             self.validate()
