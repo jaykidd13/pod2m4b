@@ -63,6 +63,48 @@ class ChapterArtifactValidationTests(unittest.TestCase):
             self.validate(artifact_provenance="unreviewed_transcript")
 
 
+    def test_user_verified_expectting_better_override_is_source_bound_evidence(self):
+        episode = {
+            "show": "If Books Could Kill",
+            "title": "Expecting Better",
+            "duration_ms": 5_000_000,
+            "tags": {},
+            "info": {},
+        }
+        _meta, chapters, duration_ms, _notes, evidence_count = (
+            pod2m4b._pod2m4b_episode_meta(
+                episode, [], ROOT / "missing-sidecar.ffmeta"
+            )
+        )
+        self.assertEqual(duration_ms, 5_000_000)
+        self.assertEqual(evidence_count, 14)
+        self.assertEqual(len(chapters), 14)
+        self.assertEqual(
+            episode["_chapter_artifact_provenance"],
+            "user_verified_transcript_alignment",
+        )
+        self.assertTrue(chapters[0][2].endswith("*"))
+
+    def test_unverified_public_transcript_override_is_not_applied(self):
+        episode = {
+            "show": "The Rewatchables",
+            "title": "‘Scarface’ With Bill Simmons, Chris Ryan, Sean Fennessey, and Van Lathan",
+            "duration_ms": 10_000_000,
+            "tags": {},
+            "info": {},
+        }
+        _meta, chapters, _duration_ms, _notes, evidence_count = (
+            pod2m4b._pod2m4b_episode_meta(
+                episode, [], ROOT / "missing-sidecar.ffmeta"
+            )
+        )
+        self.assertEqual(evidence_count, 0)
+        self.assertEqual(
+            episode["_chapter_artifact_provenance"], ""
+        )
+        self.assertEqual(len(chapters), 1)
+
+
     def test_rejects_invalid_source_hash(self):
         with self.assertRaisesRegex(ValueError, "source SHA-256"):
             self.validate(source_sha256="not-a-hash")
