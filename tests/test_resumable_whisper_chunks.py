@@ -63,7 +63,7 @@ class ResumableWhisperChunkTests(unittest.TestCase):
         sec, ms = divmod(millis, 1000)
         return f"00:00:{sec:02d},{ms:03d}"
 
-    def run_transcribe(self, duration=601):
+    def run_transcribe(self, duration=661):
         return resumable_whisper_chunks.transcribe(
             self.source, executable=self.executable, model=self.model,
             cache_dir=self.cache, output_dir=self.output,
