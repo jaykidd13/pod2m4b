@@ -122,7 +122,7 @@ class BatchDiscoveryTests(unittest.TestCase):
         self.assertEqual(result["duration_seconds"], 600)
         self.assertEqual(result["chapter_count"], 2)
 
-    def test_public_transcript_index_is_used_after_chapter_sources(self):
+    def test_public_transcript_index_runs_after_publisher_chapter_sources(self):
         transcript = {
             "status": "TRANSCRIPT_FOUND_REVIEW_REQUIRED",
             "show": "Sample",
@@ -132,15 +132,31 @@ class BatchDiscoveryTests(unittest.TestCase):
             "review_required": True,
             "chapter_artifact_created": False,
         }
-        with patch.object(discovery.podcast_transcript_sources, "discover",
-                          return_value=transcript) as fetch:
+        order = []
+        with patch.object(discovery, "discover_rss",
+                          side_effect=lambda *_args: order.append("rss")), \
+             patch.object(discovery.official_episode_page_discovery, "discover",
+                          side_effect=lambda *_args: order.append("publisher_page")), \
+             patch.object(discovery, "discover_public_description",
+                          side_effect=lambda *_args: order.append("public_description")), \
+             patch.object(discovery, "discover_youtube",
+                          side_effect=lambda *_args: order.append("mapped_youtube")), \
+             patch.object(discovery.shutil, "which", return_value="yt-dlp"), \
+             patch.object(discovery.youtube_episode_search, "discover",
+                          side_effect=lambda *_args: order.append("automatic_youtube")), \
+             patch.object(discovery.podcast_transcript_sources, "discover",
+                          side_effect=lambda *_args: (order.append("public_transcript"), transcript)):
             result = discovery.discover_one(
-                row("Episode"), "", {}, "missing-yt-dlp", 10, 90
+                row("Episode"), "https://example.test/feed.xml",
+                {"Sample": {"Episode": {"url": "https://youtube.test/watch?v=abc"}}},
+                "yt-dlp", 10, 90,
+                {"Sample": {"Episode": {"description": "public notes"}}},
             )
         self.assertEqual(result["status"], "TRANSCRIPT_FOUND_REVIEW_REQUIRED")
-        self.assertIn("public_transcript_index_podcasttranscript_ai",
-                      result.get("attempted_sources", []))
-        fetch.assert_called_once()
+        self.assertEqual(order, [
+            "rss", "publisher_page", "public_description", "mapped_youtube",
+            "automatic_youtube", "public_transcript",
+        ])
 
     def test_transcript_results_are_reusable_from_success_cache(self):
         with tempfile.TemporaryDirectory() as directory:
