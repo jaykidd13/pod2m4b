@@ -390,7 +390,8 @@ class RssStructuredChapterTests(unittest.TestCase):
                 "https://example.test/feed.xml", "Exact episode", 600,
                 show_name="Sample Show",
             )
-        self.assertEqual(notes, description)
+        self.assertTrue(notes.endswith(description))
+        self.assertIn("https://podcasttranscript.ai/library/exact-episode", notes)
         self.assertEqual(
             pod2m4b.timestamp_items(notes, 600),
             [(0, "Intro"), (90000, "Main topic")],
