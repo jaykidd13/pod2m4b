@@ -191,6 +191,7 @@ def run_queue(queue: list[dict], *, output_dir: Path, executable: str,
                     source, executable=executable, model=model,
                     output_dir=output_dir, duration_seconds=item["duration_seconds"],
                     language=language, threads=threads,
+                    progress_callback=lambda event: checkpoint({**current, **event}),
                 )
                 row.update({"status": "TRANSCRIBED", **result})
             row["alignment_status"] = "UNVERIFIED"
