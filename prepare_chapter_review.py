@@ -22,6 +22,10 @@ def create_template(candidate_path: Path, output_path: Path) -> Path:
         raise ValueError("candidate artifact is not marked review-only")
     if candidate.get("alignment_status") != "UNVERIFIED":
         raise ValueError("candidate artifact has unexpected alignment status")
+    if candidate.get("status") not in {"CANDIDATES_READY", "REVIEW_REQUIRED"}:
+        raise ValueError("candidate artifact has no reviewable chapter candidates")
+    if candidate.get("review_required") is not True:
+        raise ValueError("candidate artifact is not explicitly review-required")
     chapters = candidate.get("chapters")
     if not isinstance(chapters, list) or not 4 <= len(chapters) <= 10:
         raise ValueError("candidate must contain 4 to 10 chapters before review")
@@ -40,8 +44,25 @@ def create_template(candidate_path: Path, output_path: Path) -> Path:
         raise ValueError("transcript JSON and manifest hashes differ")
     if candidate.get("transcript_sha256") != transcript_hash:
         raise ValueError("candidate is bound to a different transcript")
-    source_path = str(Path(candidate["source_audio_path"]).expanduser().resolve())
+    raw_source = Path(candidate["source_audio_path"]).expanduser()
+    if raw_source.is_symlink() or not raw_source.is_file():
+        raise ValueError("candidate source audio must be a regular, existing file")
+    source_path_obj = raw_source.resolve()
+    source_hash = hashlib.sha256(source_path_obj.read_bytes()).hexdigest()
+    if source_hash != str(candidate.get("source_audio_sha256") or "").lower():
+        raise ValueError("candidate source audio hash no longer matches")
+    if manifest.get("source_path") != str(source_path_obj):
+        raise ValueError("candidate and transcript manifest source paths differ")
+    if manifest.get("source_stable_during_run") is not True:
+        raise ValueError("transcript source was not confirmed stable")
+    if manifest.get("transcript_json_sha256") != hashlib.sha256(
+        transcript_path.read_bytes()
+    ).hexdigest():
+        raise ValueError("transcript JSON failed its manifest hash check")
+    source_path = str(source_path_obj)
     duration_ms = round(float(candidate["duration_seconds"]) * 1000)
+    if abs(float(manifest.get("duration_seconds") or 0) * 1000 - duration_ms) > 10:
+        raise ValueError("candidate duration differs from transcript manifest")
     normalized = []
     for chapter in chapters:
         start = round(float(chapter["start_seconds"]) * 1000)
