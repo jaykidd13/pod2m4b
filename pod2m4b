@@ -1073,6 +1073,14 @@ def _pod2m4b_single(args):
     output = args.output / output_name
 
     try:
+        pending_journal = _pod2m4b_transaction_journal_path(output)
+        if pending_journal.exists() or pending_journal.is_symlink():
+            if args.dry_run:
+                raise RuntimeError(
+                    f"pending replacement transaction requires recovery before audit: {pending_journal}"
+                )
+            recovered = _pod2m4b_recover_transaction(output)
+            print(f"REPLACEMENT_TRANSACTION_RECOVERY={recovered} | {output}")
         info = probe(source)
         audio = [x for x in info.get("streams", []) if x.get("codec_type") == "audio"]
         if not audio:
@@ -1295,15 +1303,27 @@ def _pod2m4b_single(args):
         backups = _pod2m4b_backup_existing_files(
             [output, identity_path], source_identity_sha256
         )
-        published = []
+        expected_targets = {
+            output: orphan_cleanup.sha256_file(tmpout),
+            identity_path: orphan_cleanup.sha256_file(identity_tmp),
+        }
+        _pod2m4b_write_transaction_journal(
+            output, source_identity_sha256, backups, expected_targets
+        )
         try:
             os.replace(tmpout, output)
             published.append(output)
             tmpout = None
             os.replace(identity_tmp, identity_path)
             published.append(identity_path)
+            recovered = _pod2m4b_recover_transaction(output)
+            if recovered != "COMMITTED":
+                raise RuntimeError(
+                    f"replacement transaction did not commit cleanly: {recovered}"
+                )
         except Exception:
-            _pod2m4b_restore_existing_files(backups, published)
+            if _pod2m4b_transaction_journal_path(output).exists():
+                _pod2m4b_recover_transaction(output)
             raise
         finally:
             identity_tmp.unlink(missing_ok=True)
@@ -2120,6 +2140,14 @@ def _pod2m4b_build_episode(
     )
     output = show_dir / (stem + ".m4b")
     notes_out = show_dir / (stem + ".txt")
+    pending_journal = _pod2m4b_transaction_journal_path(output)
+    if pending_journal.exists() or pending_journal.is_symlink():
+        if args.dry_run:
+            raise RuntimeError(
+                f"pending replacement transaction requires recovery before audit: {pending_journal}"
+            )
+        recovered = _pod2m4b_recover_transaction(output)
+        print(f"REPLACEMENT_TRANSACTION_RECOVERY={recovered} | {output}")
     no_txt = getattr(args, "no_txt", False)
 
     html_paths = [
@@ -2229,6 +2257,7 @@ def _pod2m4b_build_episode(
     if write_txt and has_provenance:
         note_blob = note_blob.rstrip() + "\n\n" + provenance_block + "\n"
     identity_path = _pod2m4b_identity_manifest_path(output)
+    audit_status = "MISSING"
     if output.exists():
         expected_cover = bool(
             episode.get("info") and any(
@@ -2279,7 +2308,9 @@ def _pod2m4b_build_episode(
         )
         return "review"
 
-    should_write_txt = write_txt and not notes_out.exists()
+    # A replacement refreshes an existing companion TXT so it cannot describe
+    # an older conversion while the M4B contains newer chapter/metadata content.
+    should_write_txt = (not no_txt) and (write_txt or notes_out.exists())
 
     print(
         f"EPISODE: {show} / {episode['title']} | "
@@ -2418,7 +2449,15 @@ def _pod2m4b_build_episode(
         backups = _pod2m4b_backup_existing_files(
             backup_paths, source_identity_sha256
         )
-        published = []
+        expected_targets = {
+            output: orphan_cleanup.sha256_file(tmpout),
+            identity_path: orphan_cleanup.sha256_file(identity_tmp),
+        }
+        if tmpnotes is not None:
+            expected_targets[notes_out] = orphan_cleanup.sha256_file(tmpnotes)
+        _pod2m4b_write_transaction_journal(
+            output, source_identity_sha256, backups, expected_targets
+        )
         try:
             os.replace(tmpout, output)
             published.append(output)
@@ -2429,8 +2468,14 @@ def _pod2m4b_build_episode(
                 tmpnotes = None
             os.replace(identity_tmp, identity_path)
             published.append(identity_path)
+            recovered = _pod2m4b_recover_transaction(output)
+            if recovered != "COMMITTED":
+                raise RuntimeError(
+                    f"replacement transaction did not commit cleanly: {recovered}"
+                )
         except Exception:
-            _pod2m4b_restore_existing_files(backups, published)
+            if _pod2m4b_transaction_journal_path(output).exists():
+                _pod2m4b_recover_transaction(output)
             raise
         finally:
             identity_tmp.unlink(missing_ok=True)
