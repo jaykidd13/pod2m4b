@@ -499,7 +499,7 @@ def _pod2m4b_backup_existing_files(paths, source_sha256):
             destination = backup_root / original.name
             temporary = destination.with_name(destination.name + ".partial")
             shutil.copy2(original, temporary)
-            with temporary.open("rb") as handle:
+            with temporary.open("rb+") as handle:
                 os.fsync(handle.fileno())
             if orphan_cleanup.sha256_file(temporary) != orphan_cleanup.sha256_file(original):
                 raise RuntimeError(f"legacy backup verification failed: {original}")
@@ -552,7 +552,7 @@ def _pod2m4b_restore_existing_files(backups, published_paths):
             shutil.copy2(backup, temporary)
             if orphan_cleanup.sha256_file(temporary) != orphan_cleanup.sha256_file(backup):
                 raise RuntimeError(f"rollback restore hash mismatch: {original}")
-            with temporary.open("rb") as handle:
+            with temporary.open("rb+") as handle:
                 os.fsync(handle.fileno())
             os.replace(temporary, original)
             _pod2m4b_fsync_directory(original.parent)
