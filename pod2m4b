@@ -470,6 +470,7 @@ def _pod2m4b_backup_existing_files(paths, source_sha256):
     )
     backup_base.mkdir(parents=True, exist_ok=True)
     backup_root = Path(tempfile.mkdtemp(prefix=stamp + "-", dir=str(backup_base)))
+    _pod2m4b_fsync_directory(backup_base)
     backups = []
     try:
         for original in existing:
@@ -553,6 +554,8 @@ def _pod2m4b_write_transaction_journal(output, source_sha256, backups,
     if raw_output.is_symlink():
         raise RuntimeError(f"transaction output is a symlink: {raw_output}")
     output = raw_output.resolve()
+    if not re.fullmatch(r"[0-9a-f]{64}", str(source_sha256).lower()):
+        raise ValueError("transaction source identity must be a valid SHA-256")
     normalized_targets = {
         str(Path(path).resolve()): str(digest).lower()
         for path, digest in expected_targets.items()
