@@ -6,6 +6,7 @@ import clock
 import publication_dates
 import orphan_cleanup
 import completion_ledger
+import listening_priority_planner
 from ffmpeg_progress import run_with_progress
 from html.parser import HTMLParser
 from pathlib import Path
@@ -1845,6 +1846,59 @@ def _pod2m4b_select_publication_queue(queue, limit=6):
     ranked = sorted(queue, key=_pod2m4b_publication_sort_key)
     return ranked[:limit], ranked[limit:]
 
+def _pod2m4b_listening_priority_sort_key(episode, priority_config, now_timestamp=None):
+    """Apply the four listening/readiness tiers, then verified publication dates.
+
+    Download mtime is used only to identify recent downloads for tier 1; it is
+    never interpreted as a publication date or used as the within-tier date.
+    """
+    publication_date = publication_dates.parse_full_date(
+        episode.get("publication_date")
+    )
+    if not publication_date:
+        raise ValueError("listening-priority queue requires a verified full publication date")
+    publication_ordinal = dt.date.fromisoformat(publication_date).toordinal()
+    show = str(episode.get("show") or "")
+    title = str(episode.get("title") or "")
+    priority = priority_config["aliases"].get(
+        listening_priority_planner.normalize_show(show)
+    )
+    listening_seconds = int(priority["listening_seconds"]) if priority else 0
+    duration_ms_value = int(episode.get("duration_ms") or 0)
+    embedded_count = len(_pod2m4b_embedded_chapter_items(
+        episode.get("info"), duration_ms_value / 1000
+    ))
+    note_count = len(episode.get("subchapters") or [])
+    timestamp_count = max(note_count, embedded_count)
+    has_usable_timestamps = timestamp_count >= 2
+    now_timestamp = (
+        clock.now().timestamp() if now_timestamp is None else float(now_timestamp)
+    )
+    recent_days = int(priority_config["recent_download_days"])
+    downloaded_at = float(episode.get("download_mtime") or 0)
+    recent_download = downloaded_at > 0 and downloaded_at >= (
+        now_timestamp - recent_days * 86400
+    )
+
+    if priority and recent_download and has_usable_timestamps:
+        tier = 1
+    elif has_usable_timestamps:
+        tier = 2
+    elif priority:
+        tier = 3
+    else:
+        tier = 4
+    return (
+        tier,
+        -listening_seconds if tier in (1, 3) else 0,
+        -publication_ordinal,
+        listening_priority_planner.normalize_show(show),
+        title.casefold(),
+        str(episode.get("path") or "").casefold(),
+    )
+
+
+
 def _pod2m4b_filter_episode_queue(queue, source):
     """Restrict a batch run to one exact source path; fail closed if absent."""
     if source is None:
@@ -2258,7 +2312,9 @@ def _pod2m4b_list_show_items(show_dir):
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--dry-run',action='store_true')
-    ap.add_argument('--limit', type=int, default=6, help='maximum verified episodes to process (default: 6)')
+    ap.add_argument('--limit', type=int, default=6, help='maximum episodes selected in one batch (1-10; default: 6)')
+    ap.add_argument('--confirm-batch', action='store_true',
+                    help='after showing the exact selected batch, request interactive confirmation before conversion')
     ap.add_argument('--prune-deleted-sources', action='store_true', help='preview M4Bs whose original source was deleted')
     ap.add_argument('--confirm-prune', action='store_true', help='delete previewed orphan M4Bs and companion TXT files')
     ap.add_argument('--audit', action='store_true', help='read-only audit of source episodes; no media changes')
@@ -2292,8 +2348,10 @@ def main():
     ap.add_argument('--single-title',help='title and default full-recording chapter title')
     ap.add_argument('--single-output-name',help='output filename for standalone mode')
     args=ap.parse_args()
-    if args.limit < 1:
-        ap.error('--limit must be at least 1')
+    if args.limit < 1 or args.limit > 10:
+        ap.error('--limit must be between 1 and 10; one batch may not exceed 10 episodes')
+    if args.confirm_batch and args.dry_run:
+        ap.error('--confirm-batch cannot be combined with --dry-run')
     if args.confirm_prune and not args.prune_deleted_sources:
         ap.error('--confirm-prune requires --prune-deleted-sources')
     if args.mark_consumed and not args.episode_source:
@@ -2588,13 +2646,32 @@ def main():
         # The limit is a target for new outputs, not a cap on candidates.
         # Existing outputs are detected inside _pod2m4b_build_episode; they
         # must not consume the batch target or starve newer unconverted files.
-        queue = sorted(eligible, key=_pod2m4b_publication_sort_key)
+        priority_config_path = Path(__file__).with_name("listening_priority.json")
+        priority_config = listening_priority_planner.load_priority_config(
+            priority_config_path
+        )
+        ranked_queue = sorted(
+            eligible,
+            key=lambda episode: _pod2m4b_listening_priority_sort_key(
+                episode, priority_config
+            ),
+        )
         deferred_candidates = 0
+        if not args.episode_source:
+            deferred_candidates = max(0, len(ranked_queue) - args.limit)
+            queue = ranked_queue[:args.limit]
+        else:
+            queue = ranked_queue
         print(
-            f"PUBLICATION_DATE_ORDER: newest-first | verified={len(eligible)} "
-            f"| candidates={len(queue)} | build_target="
-            f"{'unlimited' if args.episode_source else args.limit} "
-            f"| held={len(held)}"
+            "QUEUE_PRIORITY: four listening/readiness tiers; verified publication "
+            "date newest-first within each show-priority group "
+            f"| priority_shows={priority_config['show_count']} "
+            f"| recent_download_days={priority_config['recent_download_days']}"
+        )
+        print(
+            f"BATCH_SELECTION: verified_candidates={len(eligible)} "
+            f"| selected_episodes={len(queue)} | deferred={deferred_candidates} "
+            f"| hard_max=10 | held_publication_date={len(held)}"
         )
         total = len(queue)
         shows = len(show_episode_counts)
@@ -2608,16 +2685,40 @@ def main():
             )
             duplicate_stems[key] = duplicate_stems.get(key, 0) + 1
         print(
-            f'PROCESSING_ORDER: publication-date-newest-first | episodes={total} | '
+            f'PROCESSING_ORDER: listening-priority/readiness-tier then '
+            f'publication-date-newest-first | episodes={total} | '
             f'shows={shows} | probe_failed={probe_failed} '
             f'scanned={available_candidates} deferred={deferred_candidates}'
         )
+        for preview_index, preview_episode in enumerate(queue, 1):
+            preview_key = _pod2m4b_listening_priority_sort_key(
+                preview_episode, priority_config
+            )
+            print(
+                f'BATCH_PREVIEW [{preview_index}/{total}]: tier={preview_key[0]} '
+                f'| publication={preview_episode["publication_date"]} '
+                f'| show={preview_episode["show"]} '
+                f'| episode={preview_episode["title"]}'
+            )
+        print(f'BATCH_PREVIEW_COMPLETE: selected={total} | max=10')
+        if not args.dry_run and not args.episode_source:
+            if not args.confirm_batch:
+                raise RuntimeError(
+                    "batch conversion requires --confirm-batch; run --dry-run "
+                    "first, then rerun with --confirm-batch to review and approve "
+                    "the exact selected batch"
+                )
+            if not __import__('sys').stdin.isatty():
+                raise RuntimeError(
+                    "--confirm-batch requires an interactive terminal; "
+                    "no conversion was started"
+                )
+            answer = input("Type CONVERT to build exactly the batch shown above: ").strip()
+            if answer != "CONVERT":
+                print("BATCH_CONVERSION_ABORTED: confirmation did not match")
+                return 2
         would_build = 0
         for index, episode in enumerate(queue, 1):
-            if (not args.episode_source
-                    and built + would_build >= args.limit):
-                deferred_candidates = total - index + 1
-                break
             show = episode['show']
             duplicate_key = (
                 show,
