@@ -1745,6 +1745,38 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
             parsed = []
         for start, _end, title in parsed:
             by_start[start] = title
+
+    # A human-reviewed transcript artifact is considered only when no publisher
+    # timestamp evidence or approved public sidecar exists. The artifact must
+    # independently attest every boundary against the exact source audio.
+    if chapter_marker_count == 0 and episode.get("path"):
+        try:
+            review = _pod2m4b_load_reviewed_chapters(
+                episode["path"], episode["duration_ms"],
+                episode.get("_reviewed_chapters_dir"),
+            )
+            if review:
+                by_start = {
+                    start_ms / 1000.0: title
+                    for start_ms, _end_ms, title in review["chapters"]
+                }
+                chapter_marker_count = review["chapter_count"]
+                episode["_chapter_artifact_provenance"] = (
+                    "user_verified_transcript_alignment"
+                )
+                episode["_reviewed_chapter_evidence"] = review
+                note_blob += (
+                    "\\n\\n[HUMAN-REVIEWED TRANSCRIPT CHAPTERS]\\n"
+                    f"Reviewer: {review['reviewer']}\\n"
+                    f"Reviewed at: {review['reviewed_at']}\\n"
+                    "Every chapter boundary was individually checked against "
+                    "the source audio and transcript."
+                )
+        except (OSError, TypeError, ValueError) as exc:
+            print(
+                f"REVIEWED_CHAPTER_ARTIFACT_REJECTED: "
+                f"{episode.get('show', '')} / {episode.get('title', '')} | {exc}"
+            )
     subchapters = sorted(by_start.items())
     chapter_title = episode["title"]
     if subchapters and subchapters[0][0] == 0:
@@ -1968,6 +2000,7 @@ def _pod2m4b_build_episode(
             chapters, int(sub_count or 0), int(episode["duration_ms"]),
             source_identity_sha256,
             episode.get("_chapter_artifact_provenance", "publisher_timestamped_source"),
+            review_evidence=episode.get("_reviewed_chapter_evidence"),
         )
         print(
             f"CHAPTER_ARTIFACT_VALIDATED: {show} / {episode['title']} | "
