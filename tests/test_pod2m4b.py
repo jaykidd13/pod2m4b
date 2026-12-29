@@ -331,6 +331,37 @@ class RssStructuredChapterTests(unittest.TestCase):
              (300000, "Final segment")],
         )
 
+    def test_public_transcript_mirrored_publisher_notes_fill_missing_rss_notes(self):
+        xml = b"""<rss><channel><title>Sample Show</title>
+          <item><title>Exact episode</title>
+            <enclosure url="https://cdn.example.test/exact.mp3" type="audio/mpeg"/>
+          </item>
+        </channel></rss>"""
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_args): return False
+            def read(self, _limit): return xml
+
+        description = "(00:00) Intro\\n(01:30) Main topic"
+        with patch.object(pod2m4b.urllib.request, "urlopen", return_value=Response()), \
+             patch("podcast_transcript_sources.search_candidate", return_value={
+                 "description": description,
+                 "source_url": "https://podcasttranscript.ai/library/exact-episode",
+             }) as search:
+            notes = pod2m4b._pod2m4b_fetch_rss_chapter_text(
+                "https://example.test/feed.xml", "Exact episode", 600,
+                show_name="Sample Show",
+            )
+        self.assertEqual(notes, description)
+        self.assertEqual(
+            pod2m4b.timestamp_items(notes, 600),
+            [(0, "Intro"), (90000, "Main topic")],
+        )
+        self.assertEqual(
+            search.call_args.kwargs["rss_enclosure_url"],
+            "https://cdn.example.test/exact.mp3",
+        )
+
     def test_inline_podlove_duplicate_exact_titles_fail_closed(self):
         payload = b"""<rss xmlns:psc="http://podlove.org/simple-chapters">
           <channel>
