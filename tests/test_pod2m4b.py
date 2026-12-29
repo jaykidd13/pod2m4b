@@ -654,6 +654,7 @@ class SingleModeExecutionTests(unittest.TestCase):
             single_source=self.source,
             single_title=None,
             single_output_name=None,
+            single_show="Test Show",
             output=self.output,
             dry_run=False,
         )
@@ -667,7 +668,7 @@ class SingleModeExecutionTests(unittest.TestCase):
         }
         self.valid_output_info = {
             "format": {"duration": "10.0", "tags": {
-                "date": "2026-12-21",
+                "title": "episode", "album": "Test Show", "date": "2026-12-21",
                 "description": "[DESCRIPTION]\n00:00 Opening\n00:01 Main topic",
                 "comment": "[DESCRIPTION]\n00:00 Opening\n00:01 Main topic",
             }},
@@ -757,18 +758,30 @@ class SingleModeExecutionTests(unittest.TestCase):
         self.assertFalse(list(self.output.glob("*.partial.m4b")))
         self.assertFalse((self.state / "lock").exists())
 
-    def test_single_mode_refuses_existing_output_without_conversion(self):
+    def test_single_mode_replaces_invalid_legacy_output_after_verified_build(self):
         self.output.mkdir(parents=True)
         final = self.output / "episode.m4b"
-        final.write_bytes(b"preserve-existing")
+        final.write_bytes(b"legacy-output-without-chapter-manifest")
+        commands = []
         with patch.object(pod2m4b, "STATE", self.state), \
-             patch.object(pod2m4b, "probe", return_value=self.info), \
-             patch.object(pod2m4b, "run") as ffmpeg:
-            with self.assertRaisesRegex(RuntimeError, "refusing to overwrite"):
-                pod2m4b._pod2m4b_single(self.args)
+             patch.object(Path, "home", return_value=self.source.parent / "home"), \
+             patch.object(pod2m4b, "probe", side_effect=[self.info, self.valid_output_info]), \
+             patch.object(pod2m4b, "run", side_effect=self._fake_ffmpeg(commands)), \
+             patch.object(
+                 pod2m4b.subprocess, "run",
+                 return_value=subprocess.CompletedProcess(["ffmpeg"], 0, "", ""),
+             ):
+            result = pod2m4b._pod2m4b_single(self.args)
 
-        ffmpeg.assert_not_called()
-        self.assertEqual(final.read_bytes(), b"preserve-existing")
+        self.assertEqual(result, 0)
+        self.assertEqual(final.read_bytes(), b"mock-m4b-output")
+        backups = list((self.source.parent / "home" / ".local" / "backups"
+                        / "pod2m4b" / "legacy-m4b").rglob("episode.m4b"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), b"legacy-output-without-chapter-manifest")
+        manifest = json.loads((self.output / "episode.source.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["status"], "VALID_SUCCESS")
+        self.assertEqual(manifest["show"], "Test Show")
         self.assertFalse((self.state / "lock").exists())
 
     def test_single_mode_cleans_partial_output_when_conversion_command_fails(self):
