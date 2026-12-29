@@ -1,0 +1,54 @@
+name: Temporary public transcript API schema probe
+on:
+  push:
+    branches:
+      - feat/public-transcript-index-retrieval
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect documented no-key public transcript read API
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import urllib.parse
+          import urllib.request
+
+          base = "https://backend.podcasttranscript.ai/api/v1/transcriptions"
+          title = "Rules to Win Your Draft. Plus, Bill Simmons Pitches Fantasy Football Grenades"
+          url = base + "?" + urllib.parse.urlencode({"q": title, "limit": 10, "page": 1})
+          request = urllib.request.Request(url, headers={
+              "User-Agent": "pod2m4b-public-read-api-probe/1.0",
+              "Accept": "application/json",
+          })
+          with urllib.request.urlopen(request, timeout=20) as response:
+              payload = response.read(2 * 1024 * 1024 + 1)
+              print("HTTP_STATUS=" + str(response.status))
+              print("CONTENT_TYPE=" + str(response.headers.get("Content-Type")))
+          if len(payload) > 2 * 1024 * 1024:
+              raise SystemExit("response exceeded probe cap")
+          data = json.loads(payload.decode("utf-8"))
+          print("TOP_LEVEL_KEYS=" + json.dumps(sorted(data) if isinstance(data, dict) else type(data).__name__))
+          body = data.get("data", data) if isinstance(data, dict) else data
+          print("DATA_TYPE=" + type(body).__name__)
+          if isinstance(body, dict):
+              print("DATA_KEYS=" + json.dumps(sorted(body)))
+              rows = next((body[k] for k in ("transcriptions", "items", "results", "episodes")
+                           if isinstance(body.get(k), list)), [])
+          elif isinstance(body, list):
+              rows = body
+          else:
+              rows = []
+          print("RESULT_COUNT=" + str(len(rows)))
+          if rows:
+              row = rows[0]
+              print("FIRST_ROW_KEYS=" + json.dumps(sorted(row) if isinstance(row, dict) else type(row).__name__))
+              if isinstance(row, dict):
+                  for key in ("id", "transcription_id", "slug", "title", "episode_title",
+                              "podcast_title", "show_title", "podcast_name", "show", "podcast",
+                              "duration", "duration_seconds"):
+                      if key in row:
+                          print("FIELD_" + key.upper() + "=" + json.dumps(row[key], ensure_ascii=False)[:1000])
+                  print("FIRST_ROW_PREVIEW=" + json.dumps(row, ensure_ascii=False)[:4000])
+          PY
