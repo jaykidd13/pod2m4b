@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import os
+import fcntl
 from pathlib import Path
 import shutil
 import subprocess
@@ -26,6 +27,33 @@ def sha256_file(path: Path) -> str:
         for block in iter(lambda: handle.read(4 * 1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def _atomic_text(path: Path, value: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, name = tempfile.mkstemp(prefix="." + path.name + ".",
+                                        suffix=".tmp", dir=str(path.parent))
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(value)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+        _fsync_directory(path.parent)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _fsync_directory(path: Path) -> None:
+    try:
+        descriptor = os.open(str(path), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    except OSError:
+        return
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
 
 
 def _atomic_json(path: Path, payload: dict) -> None:
@@ -84,7 +112,7 @@ def _valid_cached_chunk(directory: Path, expected: dict) -> dict | None:
         return None
 
 
-def transcribe(
+def _transcribe_unlocked(
     source: Path,
     *,
     executable: Path,
@@ -200,6 +228,11 @@ def transcribe(
                 )
                 if not parsed["segments"] or not parsed["timecoded_segment_count"]:
                     raise RuntimeError(f"whisper-cli chunk {index} has no timed transcript")
+                # Flush every payload before the completion marker and atomic directory rename.
+                for durable_file in (wav, srt, txt):
+                    with durable_file.open("rb") as handle:
+                        os.fsync(handle.fileno())
+                _fsync_directory(temporary)
                 manifest = {
                     **expected,
                     "wav_sha256": sha256_file(wav),
@@ -210,6 +243,7 @@ def transcribe(
                 }
                 _atomic_json(temporary / "chunk.json", manifest)
                 os.replace(temporary, chunk_dir)
+                _fsync_directory(root)
                 cached = _valid_cached_chunk(chunk_dir, expected)
                 if cached is None:
                     raise RuntimeError(f"newly committed chunk {index} failed cache verification")
@@ -261,9 +295,8 @@ def transcribe(
         ])
     combined_srt = output_dir / "transcript.srt"
     combined_txt = output_dir / "transcript.txt"
-    combined_srt.write_text("\n".join(srt_lines), encoding="utf-8")
-    combined_txt.write_text("\n\n".join(part for part in all_text if part) + "\n",
-                            encoding="utf-8")
+    _atomic_text(combined_srt, "\n".join(srt_lines))
+    _atomic_text(combined_txt, "\n\n".join(part for part in all_text if part) + "\n")
     return {
         "srt_path": str(combined_srt), "txt_path": str(combined_txt),
         "chunks": chunks, "chunk_count": count,
@@ -274,3 +307,35 @@ def transcribe(
         "executable_sha256": executable_hash,
         "transcript_segment_count": len(all_segments),
     }
+def transcribe(
+    source: Path,
+    *,
+    executable: Path,
+    model: Path,
+    cache_dir: Path,
+    output_dir: Path,
+    duration_seconds: float,
+    language: str = "en",
+    threads: int | None = None,
+    chunk_seconds: int = 300,
+    progress_callback: Callable[[dict], None] | None = None,
+    runner=None,
+) -> dict:
+    """Serialize workers for the same source hash; distinct episodes may run in parallel."""
+    source = Path(source).resolve()
+    cache_dir = Path(cache_dir).expanduser().resolve()
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    source_hash = sha256_file(source)
+    lock_path = cache_dir / (source_hash + ".lock")
+    with lock_path.open("a+b") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            return _transcribe_unlocked(
+                source, executable=executable, model=model, cache_dir=cache_dir,
+                output_dir=output_dir, duration_seconds=duration_seconds,
+                language=language, threads=threads, chunk_seconds=chunk_seconds,
+                progress_callback=progress_callback, runner=runner,
+            )
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
