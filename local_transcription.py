@@ -173,6 +173,8 @@ def run_transcription(
         "transcription_chunk_cache_misses": chunk_result["cache_misses"],
         "transcription_chunk_cache_root": chunk_result["chunk_cache_root"],
         "transcription_chunk_config_sha256": chunk_result["chunk_config_sha256"],
+        "transcription_chunk_elapsed_seconds": chunk_result["elapsed_seconds"],
+        "transcription_ffmpeg_sha256": chunk_result["ffmpeg_sha256"],
         "alignment_status": "UNVERIFIED",
         "chapter_generation_eligible": False,
         "source_stable_during_run": source_stable,
@@ -231,6 +233,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"TRANSCRIPT_SEGMENTS={result['segment_count']}")
         print(f"TIMED_SEGMENTS={result['timecoded_segment_count']}")
         print(f"TRANSCRIPT_WORDS={result['word_count']}")
+        print(f"WHISPER_CHUNKS={result['transcription_chunk_count']}")
+        print(f"CHUNK_CACHE_HITS={result['transcription_chunk_cache_hits']}")
+        print(f"CHUNK_CACHE_MISSES={result['transcription_chunk_cache_misses']}")
+        print(f"TRANSCRIPTION_ELAPSED_SECONDS={result['transcription_chunk_elapsed_seconds']:.3f}")
         print(f"FIRST_START_SECONDS={result['first_start_seconds']}")
         print(f"LAST_END_SECONDS={result['last_end_seconds']}")
         print(f"ALIGNMENT_STATUS={result['alignment_status']}")
