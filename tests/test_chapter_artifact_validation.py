@@ -68,6 +68,7 @@ class ChapterArtifactValidationTests(unittest.TestCase):
             "show": "If Books Could Kill",
             "title": "Expecting Better",
             "duration_ms": 5_000_000,
+            "notes": "",
             "tags": {},
             "info": {},
         }
@@ -99,6 +100,7 @@ class ChapterArtifactValidationTests(unittest.TestCase):
             "show": "The Rewatchables",
             "title": "‘Scarface’ With Bill Simmons, Chris Ryan, Sean Fennessey, and Van Lathan",
             "duration_ms": 10_000_000,
+            "notes": "",
             "tags": {},
             "info": {},
         }
