@@ -7,67 +7,56 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: Verify API episode identity against the official RSS feed
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Check exact local priority episodes against the free public transcript index
         shell: bash
         run: |
           python - <<'PY'
           import json
-          import urllib.parse
-          import urllib.request
-          import xml.etree.ElementTree as ET
+          import rss_chapter_preview
+          import podcast_transcript_sources
 
-          base = "https://backend.podcasttranscript.ai/api/v1/transcriptions"
-          title = "Rules to Win Your Draft"
-          url = base + "?" + urllib.parse.urlencode({"q": title, "limit": 10, "page": 1})
-          def get(url):
-              req = urllib.request.Request(url, headers={
-                  "User-Agent": "pod2m4b-public-read-api-probe/1.0",
-                  "Accept": "application/json",
-              })
-              with urllib.request.urlopen(req, timeout=25) as response:
-                  return response.read(16 * 1024 * 1024 + 1)
-          data = json.loads(get(url).decode("utf-8"))
-          rows = data.get("data", [])
-          exact = [row for row in rows if row.get("title") ==
-                   "Rules to Win Your Draft. Plus, Bill Simmons Pitches Fantasy Football 'Grenades'"]
-          print("SEARCH_ROWS=" + str(len(rows)) + " EXACT_TITLE_MATCHES=" + str(len(exact)))
-          if not exact:
-              raise SystemExit("expected public transcript result not found")
-          row = exact[0]
-          for key in ("id", "slug", "title", "duration", "audio_url", "original_url"):
-              print("API_" + key.upper() + "=" + json.dumps(row.get(key)))
-          print("DESCRIPTION_TIMESTAMP_MARKERS=" + str(sum(
-              1 for line in row.get("description", "").splitlines()
-              if "(" in line and ")" in line and ":" in line
-          )))
-          feed_url = "https://feeds.megaphone.fm/ringer-fantasy-football-show"
-          feed = ET.fromstring(get(feed_url))
-          matches = []
-          for item in feed.iter():
-              if item.tag.rsplit("}", 1)[-1] != "item":
-                  continue
-              item_title = next((child.text or "" for child in item
-                                 if child.tag.rsplit("}", 1)[-1] == "title"), "")
-              if item_title == row["title"]:
-                  enclosure = next((child.attrib.get("url", "") for child in item
-                                    if child.tag.rsplit("}", 1)[-1] == "enclosure"), "")
-                  matches.append(enclosure)
-          print("RSS_EXACT_TITLE_MATCHES=" + str(len(matches)))
-          print("RSS_ENCLOSURE=" + json.dumps(matches[0] if matches else None))
-          print("API_AUDIO_URL_EQUALS_RSS_ENCLOSURE=" + str(bool(matches and
-                row.get("audio_url") == matches[0])))
-          detail_url = base + "/" + row["id"] + "?include=segments"
-          detail = json.loads(get(detail_url).decode("utf-8")).get("data", {})
-          print("DETAIL_WRAPPER_KEYS=" + json.dumps(sorted(detail) if isinstance(detail, dict) else type(detail).__name__))
-          transcription = detail.get("transcription", detail) if isinstance(detail, dict) else {}
-          print("TRANSCRIPTION_KEYS=" + json.dumps(sorted(transcription) if isinstance(transcription, dict) else type(transcription).__name__))
-          if isinstance(transcription, dict):
-              print("SEGMENTS_TYPE=" + type(transcription.get("segments")).__name__)
-              print("SEGMENT_COUNT=" + str(len(transcription.get("segments") or [])))
-              if transcription.get("segments"):
-                  print("FIRST_SEGMENT=" + json.dumps(transcription["segments"][0], ensure_ascii=False)[:1500])
-              for key in ("transcript", "transcript_text", "text", "duration", "podcast_title", "title"):
-                  if key in transcription:
-                      value = transcription[key]
-                      print("DETAIL_" + key.upper() + "=" + json.dumps(value, ensure_ascii=False)[:1200])
+          cases = [
+              {
+                  "show": "Gary Parrish Show",
+                  "episode_title": "Grizzlies Weekend, Spurs in Town Tomorrow, Memphis FB Star Returning, Cooper Flagg, JT Doc (12/28/26)",
+                  "duration_seconds": 6220.292188,
+                  "feed_url": "https://www.spreaker.com/show/5829714/episodes/feed",
+              },
+              {
+                  "show": "Gary Parrish Show",
+                  "episode_title": "Grizzlies v Spurs, Biggest NBA Draws, Weird Moments in MNF, Ole Miss MBB Hot Start (12/29/26)",
+                  "duration_seconds": 5439.702729,
+                  "feed_url": "https://www.spreaker.com/show/5829714/episodes/feed",
+              },
+              {
+                  "show": "The Ringer Fantasy Football Show",
+                  "episode_title": "Rules to Win Your Draft. Plus, Bill Simmons Pitches Fantasy Football 'Grenades'",
+                  "duration_seconds": 6210,
+                  "feed_url": "https://feeds.megaphone.fm/ringer-fantasy-football-show",
+              },
+          ]
+          for row in cases:
+              print("EPISODE=" + row["show"] + " | " + row["episode_title"])
+              try:
+                  candidate = podcast_transcript_sources.search_candidate(
+                      row, feed_url=row["feed_url"]
+                  )
+                  if not candidate:
+                      print("PUBLIC_INDEX_MATCH=NOT_FOUND")
+                      continue
+                  chapters = rss_chapter_preview.pod2m4b.timestamp_items(
+                      candidate.get("description", ""), row["duration_seconds"]
+                  )
+                  print("PUBLIC_INDEX_MATCH=EXACT")
+                  print("MATCH_METHOD=" + candidate["match_method"])
+                  print("SOURCE_URL=" + candidate["source_url"])
+                  print("TIMESTAMPED_DESCRIPTION_CHAPTERS=" + str(len(chapters)))
+                  print("AUDIO_URL=" + candidate.get("audio_url", ""))
+              except Exception as exc:
+                  print("PUBLIC_INDEX_RESULT=REVIEW_REQUIRED")
+                  print("ERROR=" + str(exc))
           PY
