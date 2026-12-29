@@ -729,6 +729,10 @@ def _pod2m4b_single(args):
 
     work = None
     tmpout = None
+    output = args.output / output_name
+    if output.exists():
+        raise RuntimeError(f"refusing to overwrite existing output: {output}")
+
     try:
         info = probe(source)
         audio = [x for x in info.get("streams", []) if x.get("codec_type") == "audio"]
@@ -791,9 +795,6 @@ def _pod2m4b_single(args):
             print(f"CHAPTER_ARTIFACT_REJECTED: {title} | {exc}")
             return 2
 
-        output = args.output / output_name
-        if output.exists():
-            raise RuntimeError(f"refusing to overwrite existing output: {output}")
         _pod2m4b_cleanup_stale_partials(args.output, output.stem)
 
         work = Path(tempfile.mkdtemp(prefix="pod2m4b.single.", dir=str(STATE)))
