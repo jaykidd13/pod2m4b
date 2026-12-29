@@ -8,14 +8,102 @@
       "source_type": "public_timestamped_transcript_chapter_index",
       "source_note": "Eight public transcript topic sections; chapter titles are transcript-derived.",
       "chapters": [
-        {"start_seconds": 0, "title": "Opening discussion and Scarface’s hip-hop legacy*"},
-        {"start_seconds": 1204, "title": "Al Pacino’s Tony Montana*"},
-        {"start_seconds": 2691, "title": "Michelle Pfeiffer and the supporting cast*"},
-        {"start_seconds": 3753, "title": "Brian De Palma and Oliver Stone*"},
-        {"start_seconds": 4902, "title": "Rewatchable scenes and quotes*"},
-        {"start_seconds": 6240, "title": "Tony’s downfall and the final shootout*"},
-        {"start_seconds": 7650, "title": "Behind-the-scenes stories and production*"},
-        {"start_seconds": 9376, "title": "Pacino’s career peak and the film’s legacy*"}
+        {
+          "start_seconds": 0,
+          "title": "Opening discussion and Scarface’s hip-hop legacy*"
+        },
+        {
+          "start_seconds": 1204,
+          "title": "Al Pacino’s Tony Montana*"
+        },
+        {
+          "start_seconds": 2691,
+          "title": "Michelle Pfeiffer and the supporting cast*"
+        },
+        {
+          "start_seconds": 3753,
+          "title": "Brian De Palma and Oliver Stone*"
+        },
+        {
+          "start_seconds": 4902,
+          "title": "Rewatchable scenes and quotes*"
+        },
+        {
+          "start_seconds": 6240,
+          "title": "Tony’s downfall and the final shootout*"
+        },
+        {
+          "start_seconds": 7650,
+          "title": "Behind-the-scenes stories and production*"
+        },
+        {
+          "start_seconds": 9376,
+          "title": "Pacino’s career peak and the film’s legacy*"
+        }
+      ]
+    },
+    {
+      "show": "If Books Could Kill",
+      "episode_title": "Expecting Better",
+      "source_type": "user_verified_transcript_chapter_index",
+      "source_note": "Fourteen transcript-derived chapter starts supplied by the user and confirmed accurate by listening in Podcast Addict. Generated chapter titles are marked with *.",
+      "chapters": [
+        {
+          "start_seconds": 0,
+          "title": "Why they’re covering Expecting Better*"
+        },
+        {
+          "start_seconds": 157,
+          "title": "Oster’s background and the “missing women” retraction*"
+        },
+        {
+          "start_seconds": 342,
+          "title": "The book and pregnancy advice overload*"
+        },
+        {
+          "start_seconds": 836,
+          "title": "Caffeine and the nausea problem*"
+        },
+        {
+          "start_seconds": 1236,
+          "title": "Sushi, deli meats and listeria*"
+        },
+        {
+          "start_seconds": 1451,
+          "title": "History of alcohol guidance*"
+        },
+        {
+          "start_seconds": 1670,
+          "title": "Oster’s case for light drinking*"
+        },
+        {
+          "start_seconds": 1980,
+          "title": "How alcohol reaches the fetus*"
+        },
+        {
+          "start_seconds": 2260,
+          "title": "Astley Hemingway’s rebuttal*"
+        },
+        {
+          "start_seconds": 2750,
+          "title": "Problems with Oster’s favorite studies*"
+        },
+        {
+          "start_seconds": 3182,
+          "title": "Other research on light drinking*"
+        },
+        {
+          "start_seconds": 3525,
+          "title": "FASD rates in Europe and the US*"
+        },
+        {
+          "start_seconds": 3955,
+          "title": "Paternalism and the verdict*"
+        },
+        {
+          "start_seconds": 4232,
+          "title": "Oster’s husband*"
+        }
       ]
     }
   ]
