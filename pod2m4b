@@ -730,10 +730,10 @@ def _pod2m4b_single(args):
     work = None
     tmpout = None
     output = args.output / output_name
-    if output.exists():
-        raise RuntimeError(f"refusing to overwrite existing output: {output}")
 
     try:
+        if output.exists():
+            raise RuntimeError(f"refusing to overwrite existing output: {output}")
         info = probe(source)
         audio = [x for x in info.get("streams", []) if x.get("codec_type") == "audio"]
         if not audio:
