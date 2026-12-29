@@ -7,6 +7,7 @@ import publication_dates
 import orphan_cleanup
 import completion_ledger
 import listening_priority_planner
+import reviewed_chapter_artifacts
 from ffmpeg_progress import run_with_progress
 from html.parser import HTMLParser
 from pathlib import Path
@@ -322,6 +323,7 @@ def _pod2m4b_audit_existing_output(
     path, expected_chapters, expected_duration_ms, *,
     source_path, source_sha256, show, title, publication_date,
     chapter_artifact, expected_notes, expected_cover,
+    expected_companion_txt_sha256=None,
 ):
     """Classify an existing output; file existence/playability alone is not success."""
     path = Path(path)
@@ -367,6 +369,16 @@ def _pod2m4b_audit_existing_output(
             if key in {"source_path", "source_sha256", "show", "title"}:
                 return "WRONG_IDENTITY"
             return "INVALID_LEGACY"
+    if expected_companion_txt_sha256 is not None:
+        companion = path.with_suffix(".txt")
+        recorded_companion_hash = manifest.get("companion_txt_sha256")
+        if (recorded_companion_hash is not None
+                and recorded_companion_hash != expected_companion_txt_sha256):
+            return "INVALID_LEGACY"
+        if companion.exists() or companion.is_symlink():
+            if (companion.is_symlink() or not companion.is_file()
+                    or orphan_cleanup.sha256_file(companion) != expected_companion_txt_sha256):
+                return "INVALID_LEGACY"
     try:
         info = probe(path)
         audio_count = sum(
@@ -427,6 +439,13 @@ def _pod2m4b_manifest_proves_existing_success(output, episode):
             return False
         source_path = Path(episode["path"]).expanduser().resolve()
         source_sha256 = orphan_cleanup.sha256_file(source_path)
+        companion_hash = manifest.get("companion_txt_sha256")
+        companion_path = output.with_suffix(".txt")
+        if companion_hash is not None and companion_path.exists() and (
+            companion_path.is_symlink() or not companion_path.is_file()
+            or orphan_cleanup.sha256_file(companion_path) != companion_hash
+        ):
+            return False
         if (
             manifest.get("schema_version") != 2
             or manifest.get("status") != "VALID_SUCCESS"
@@ -444,6 +463,7 @@ def _pod2m4b_manifest_proves_existing_success(output, episode):
             or manifest.get("chapter_artifact_provenance") not in {
                 "publisher_timestamped_source",
                 "user_verified_transcript_alignment",
+                "user_verified_transcript_chapter_index",
                 "approved_public_chapter_sidecar",
             }
             or not isinstance(manifest.get("chapter_count"), int)
@@ -468,6 +488,7 @@ def _pod2m4b_backup_existing_files(paths, source_sha256):
     )
     backup_base.mkdir(parents=True, exist_ok=True)
     backup_root = Path(tempfile.mkdtemp(prefix=stamp + "-", dir=str(backup_base)))
+    _pod2m4b_fsync_directory(backup_base)
     backups = []
     try:
         for original in existing:
@@ -478,9 +499,12 @@ def _pod2m4b_backup_existing_files(paths, source_sha256):
             destination = backup_root / original.name
             temporary = destination.with_name(destination.name + ".partial")
             shutil.copy2(original, temporary)
+            with temporary.open("rb+") as handle:
+                os.fsync(handle.fileno())
             if orphan_cleanup.sha256_file(temporary) != orphan_cleanup.sha256_file(original):
                 raise RuntimeError(f"legacy backup verification failed: {original}")
             os.replace(temporary, destination)
+            _pod2m4b_fsync_directory(backup_root)
             backups.append((destination, original))
         return backups
     except Exception:
@@ -490,10 +514,10 @@ def _pod2m4b_backup_existing_files(paths, source_sha256):
 
 
 def _pod2m4b_fsync_directory(path):
-    """Best-effort directory fsync after atomic publication/restore."""
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
     try:
-        descriptor = os.open(str(Path(path)), flags)
+        descriptor = os.open(
+            str(Path(path)), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+        )
     except OSError:
         return
     try:
@@ -503,50 +527,196 @@ def _pod2m4b_fsync_directory(path):
 
 
 def _pod2m4b_restore_existing_files(backups, published_paths):
-    """Restore preserved files through verified same-directory atomic renames.
-
-    A rollback must not copy bytes directly over the original: interruption
-    during copy could leave the only user-visible copy truncated. Backups stay
-    intact so a failed restore can be retried.
-    """
+    """Restore through verified same-directory atomic renames; retain backups."""
     backed_up = {Path(original) for _backup, original in backups}
     for raw_path in published_paths:
         path = Path(raw_path)
         if path in backed_up or not path.exists():
             continue
         if path.is_symlink() or not path.is_file():
-            raise RuntimeError(
-                f"refusing to remove non-regular newly published artifact: {path}"
-            )
+            raise RuntimeError(f"refusing to remove non-regular published artifact: {path}")
         path.unlink()
         _pod2m4b_fsync_directory(path.parent)
-
     for backup, original in backups:
-        backup = Path(backup)
-        original = Path(original)
+        backup, original = Path(backup), Path(original)
         if backup.is_symlink() or not backup.is_file():
             raise RuntimeError(f"verified rollback backup is unavailable: {backup}")
         original.parent.mkdir(parents=True, exist_ok=True)
-        descriptor, temporary_name = tempfile.mkstemp(
-            prefix="." + original.name + ".restore.",
-            suffix=".partial",
+        descriptor, name = tempfile.mkstemp(
+            prefix="." + original.name + ".restore.", suffix=".partial",
             dir=str(original.parent),
         )
         os.close(descriptor)
-        temporary = Path(temporary_name)
+        temporary = Path(name)
         try:
             shutil.copy2(backup, temporary)
-            backup_hash = orphan_cleanup.sha256_file(backup)
-            if orphan_cleanup.sha256_file(temporary) != backup_hash:
-                raise RuntimeError(
-                    f"rollback restore verification failed: {original}"
-                )
-            with temporary.open("rb") as handle:
+            if orphan_cleanup.sha256_file(temporary) != orphan_cleanup.sha256_file(backup):
+                raise RuntimeError(f"rollback restore hash mismatch: {original}")
+            with temporary.open("rb+") as handle:
                 os.fsync(handle.fileno())
             os.replace(temporary, original)
             _pod2m4b_fsync_directory(original.parent)
         finally:
             temporary.unlink(missing_ok=True)
+
+
+def _pod2m4b_transaction_journal_path(output):
+    output = Path(output)
+    return output.with_name(output.name + ".transaction.json")
+
+
+def _pod2m4b_write_transaction_journal(output, source_sha256, backups,
+                                       expected_targets):
+    """Persist the complete replacement intent before the first publication rename."""
+    raw_output = Path(output)
+    if raw_output.is_symlink():
+        raise RuntimeError(f"transaction output is a symlink: {raw_output}")
+    output = raw_output.resolve()
+    if not re.fullmatch(r"[0-9a-f]{64}", str(source_sha256).lower()):
+        raise ValueError("transaction source identity must be a valid SHA-256")
+    normalized_targets = {
+        str(Path(path).resolve()): str(digest).lower()
+        for path, digest in expected_targets.items()
+    }
+    if str(output) not in normalized_targets:
+        raise ValueError("transaction journal must include the final M4B output")
+    for target, digest in normalized_targets.items():
+        if Path(target).parent != output.parent:
+            raise ValueError("transaction targets must share the output directory")
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("transaction target has an invalid expected SHA-256")
+    backup_rows = []
+    for backup, original in backups:
+        backup, original = Path(backup), Path(original).resolve()
+        if backup.is_symlink() or not backup.is_file():
+            raise RuntimeError(f"transaction backup is unavailable: {backup}")
+        backup_rows.append({
+            "backup_path": str(backup.resolve()),
+            "original_path": str(original),
+            "sha256": orphan_cleanup.sha256_file(backup),
+        })
+    payload = {
+        "schema_version": 1,
+        "status": "PUBLISHING",
+        "source_sha256": str(source_sha256).lower(),
+        "output_path": str(output),
+        "expected_targets": normalized_targets,
+        "backups": backup_rows,
+    }
+    journal = _pod2m4b_transaction_journal_path(output)
+    if journal.is_symlink():
+        raise RuntimeError(f"transaction journal is a symlink: {journal}")
+    descriptor, name = tempfile.mkstemp(
+        prefix="." + journal.name + ".", suffix=".tmp", dir=str(journal.parent)
+    )
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, journal)
+        _pod2m4b_fsync_directory(journal.parent)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return journal
+
+
+def _pod2m4b_recover_transaction(output):
+    """Finalize a fully published transaction or atomically roll back a partial one."""
+    raw_output = Path(output)
+    if raw_output.is_symlink():
+        raise RuntimeError(f"transaction output is a symlink: {raw_output}")
+    output = raw_output.resolve()
+    journal = _pod2m4b_transaction_journal_path(output)
+    if journal.is_symlink():
+        raise RuntimeError(f"transaction journal is a symlink: {journal}")
+    if not journal.exists():
+        return "NONE"
+    try:
+        payload = json.loads(journal.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise RuntimeError(f"pending transaction journal is unreadable: {journal}: {exc}") from exc
+    if (not isinstance(payload, dict) or payload.get("schema_version") != 1
+            or payload.get("status") != "PUBLISHING"
+            or payload.get("output_path") != str(output)):
+        raise RuntimeError(f"pending transaction journal has invalid identity: {journal}")
+    expected = payload.get("expected_targets")
+    rows = payload.get("backups")
+    if not isinstance(expected, dict) or not expected or not isinstance(rows, list):
+        raise RuntimeError(f"pending transaction journal is incomplete: {journal}")
+    targets = []
+    for raw_path, expected_hash in expected.items():
+        target = Path(raw_path)
+        if (target.parent.resolve() != output.parent
+                or not re.fullmatch(r"[0-9a-f]{64}", str(expected_hash))):
+            raise RuntimeError(f"pending transaction has an unsafe target: {target}")
+        targets.append(target)
+    backups = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise RuntimeError("pending transaction contains a malformed backup record")
+        backup = Path(str(row.get("backup_path") or ""))
+        original = Path(str(row.get("original_path") or ""))
+        if (backup.is_symlink() or not backup.is_file()
+                or original.parent.resolve() != output.parent
+                or orphan_cleanup.sha256_file(backup) != row.get("sha256")):
+            raise RuntimeError(f"pending transaction backup failed verification: {backup}")
+        backups.append((backup, original))
+    all_published = True
+    for target in targets:
+        if target.is_symlink() or not target.is_file():
+            all_published = False
+            break
+        if orphan_cleanup.sha256_file(target) != expected[str(target)]:
+            all_published = False
+            break
+    if all_published:
+        journal.unlink()
+        _pod2m4b_fsync_directory(journal.parent)
+        return "COMMITTED"
+    _pod2m4b_restore_existing_files(backups, targets)
+    journal.unlink()
+    _pod2m4b_fsync_directory(journal.parent)
+    return "ROLLED_BACK"
+
+
+def _pod2m4b_ledger_consumed_skip(ledger_record, output_exists):
+    """A consumed marker never bypasses audit of an existing output."""
+    return bool(
+        isinstance(ledger_record, dict)
+        and ledger_record.get("status") == "consumed"
+        and not output_exists
+    )
+
+
+def _pod2m4b_update_companion_manifest(identity_path, notes_path):
+    """Atomically bind an existing companion TXT to a validated M4B identity."""
+    identity_path = Path(identity_path)
+    notes_path = Path(notes_path)
+    if (identity_path.is_symlink() or not identity_path.is_file()
+            or notes_path.is_symlink() or not notes_path.is_file()):
+        raise RuntimeError("cannot update companion TXT identity from unsafe paths")
+    payload = json.loads(identity_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict) or payload.get("status") != "VALID_SUCCESS":
+        raise RuntimeError("cannot bind companion TXT to an invalid M4B identity")
+    payload["companion_txt_sha256"] = orphan_cleanup.sha256_file(notes_path)
+    descriptor, name = tempfile.mkstemp(
+        prefix="." + identity_path.name + ".", suffix=".tmp",
+        dir=str(identity_path.parent),
+    )
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, identity_path)
+        _pod2m4b_fsync_directory(identity_path.parent)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _pod2m4b_record_completion(args, show, episode, output, source_sha256, chapters):
@@ -970,6 +1140,14 @@ def _pod2m4b_single(args):
     output = args.output / output_name
 
     try:
+        pending_journal = _pod2m4b_transaction_journal_path(output)
+        if pending_journal.exists() or pending_journal.is_symlink():
+            if args.dry_run:
+                raise RuntimeError(
+                    f"pending replacement transaction requires recovery before audit: {pending_journal}"
+                )
+            recovered = _pod2m4b_recover_transaction(output)
+            print(f"REPLACEMENT_TRANSACTION_RECOVERY={recovered} | {output}")
         info = probe(source)
         audio = [x for x in info.get("streams", []) if x.get("codec_type") == "audio"]
         if not audio:
@@ -1008,6 +1186,23 @@ def _pod2m4b_single(args):
             title, [episode], 0, global_tags=global_tags
         )
         publisher_timestamp_count = max(len(note_chapters), len(embedded_chapters))
+        review_evidence = None
+        if publisher_timestamp_count == 0:
+            try:
+                review_evidence = _pod2m4b_load_reviewed_chapters(
+                    source, duration, getattr(args, "reviewed_chapters_dir", None)
+                )
+            except (OSError, TypeError, ValueError) as exc:
+                print(f"REVIEWED_CHAPTER_ARTIFACT_REJECTED: {title} | {exc}")
+            if review_evidence:
+                episode["subchapters"] = [
+                    (start_ms / 1000.0, chapter_title)
+                    for start_ms, _end_ms, chapter_title in review_evidence["chapters"]
+                ]
+                publisher_timestamp_count = review_evidence["chapter_count"]
+                meta, chapters, total_ms = ffmeta_text(
+                    title, [episode], 0, global_tags=global_tags
+                )
         if _pod2m4b_chapter_review_required(
             chapters, publisher_timestamp_count, duration
         ):
@@ -1028,6 +1223,9 @@ def _pod2m4b_single(args):
             chapter_artifact = _pod2m4b_validate_chapter_artifact(
                 chapters, publisher_timestamp_count, duration,
                 source_identity_sha256,
+                "user_verified_transcript_alignment" if review_evidence
+                else "publisher_timestamped_source",
+                review_evidence=review_evidence,
             )
             print(
                 f"CHAPTER_ARTIFACT_VALIDATED: {title} | "
@@ -1052,6 +1250,7 @@ def _pod2m4b_single(args):
                 show=single_show, title=title, publication_date=publication_date,
                 chapter_artifact=chapter_artifact, expected_notes=note_text,
                 expected_cover=expected_cover,
+                expected_companion_txt_sha256=None,
             )
             if audit_status == "VALID_SUCCESS":
                 print(f"SKIP_VALID_SUCCESS: {output}")
@@ -1163,6 +1362,7 @@ def _pod2m4b_single(args):
             "chapter_artifact_provenance": chapter_artifact["artifact_provenance"],
             "chapter_count": len(chapters),
             "notes_sha256": hashlib.sha256(note_text.encode("utf-8")).hexdigest(),
+            "companion_txt_sha256": None,
             "cover_present": bool(cover is not None),
         }
         identity_tmp.write_text(
@@ -1172,15 +1372,25 @@ def _pod2m4b_single(args):
         backups = _pod2m4b_backup_existing_files(
             [output, identity_path], source_identity_sha256
         )
-        published = []
+        expected_targets = {
+            output: orphan_cleanup.sha256_file(tmpout),
+            identity_path: orphan_cleanup.sha256_file(identity_tmp),
+        }
+        _pod2m4b_write_transaction_journal(
+            output, source_identity_sha256, backups, expected_targets
+        )
         try:
             os.replace(tmpout, output)
-            published.append(output)
             tmpout = None
             os.replace(identity_tmp, identity_path)
-            published.append(identity_path)
+            recovered = _pod2m4b_recover_transaction(output)
+            if recovered != "COMMITTED":
+                raise RuntimeError(
+                    f"replacement transaction did not commit cleanly: {recovered}"
+                )
         except Exception:
-            _pod2m4b_restore_existing_files(backups, published)
+            if _pod2m4b_transaction_journal_path(output).exists():
+                _pod2m4b_recover_transaction(output)
             raise
         finally:
             identity_tmp.unlink(missing_ok=True)
@@ -1765,7 +1975,7 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
             chapter_marker_count, len(recovery_override["chapter_items"])
         )
         episode["_chapter_artifact_provenance"] = (
-            "user_verified_transcript_alignment"
+            "user_verified_transcript_chapter_index"
         )
         source_url = str(recovery_override.get("source_url") or "").strip()
         if source_url:
@@ -1793,6 +2003,38 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
             parsed = []
         for start, _end, title in parsed:
             by_start[start] = title
+
+    # A human-reviewed transcript artifact is considered only when no publisher
+    # timestamp evidence or approved public sidecar exists. The artifact must
+    # independently attest every boundary against the exact source audio.
+    if chapter_marker_count == 0 and episode.get("path"):
+        try:
+            review = _pod2m4b_load_reviewed_chapters(
+                episode["path"], episode["duration_ms"],
+                episode.get("_reviewed_chapters_dir"),
+            )
+            if review:
+                by_start = {
+                    start_ms / 1000.0: title
+                    for start_ms, _end_ms, title in review["chapters"]
+                }
+                chapter_marker_count = review["chapter_count"]
+                episode["_chapter_artifact_provenance"] = (
+                    "user_verified_transcript_alignment"
+                )
+                episode["_reviewed_chapter_evidence"] = review
+                note_blob += (
+                    "\n\n[HUMAN-REVIEWED TRANSCRIPT CHAPTERS]\n"
+                    f"Reviewer: {review['reviewer']}\n"
+                    f"Reviewed at: {review['reviewed_at']}\n"
+                    "Every chapter boundary was individually checked against "
+                    "the source audio and transcript."
+                )
+        except (OSError, TypeError, ValueError) as exc:
+            print(
+                f"REVIEWED_CHAPTER_ARTIFACT_REJECTED: "
+                f"{episode.get('show', '')} / {episode.get('title', '')} | {exc}"
+            )
     subchapters = sorted(by_start.items())
     chapter_title = episode["title"]
     if subchapters and subchapters[0][0] == 0:
@@ -1828,6 +2070,7 @@ def _pod2m4b_chapter_review_required(chapters, publisher_timestamp_count, durati
 def _pod2m4b_validate_chapter_artifact(
     chapters, timestamp_source_count, duration_ms, source_sha256,
     artifact_provenance="publisher_timestamped_source",
+    review_evidence=None,
 ):
     """Validate the complete timestamped chapter plan against its exact source.
 
@@ -1844,6 +2087,7 @@ def _pod2m4b_validate_chapter_artifact(
     if artifact_provenance not in {
         "publisher_timestamped_source",
         "user_verified_transcript_alignment",
+        "user_verified_transcript_chapter_index",
         "approved_public_chapter_sidecar",
     }:
         raise ValueError("chapter artifact provenance is not approved")
@@ -1897,10 +2141,46 @@ def _pod2m4b_validate_chapter_artifact(
         "artifact_provenance": artifact_provenance,
         "chapters": normalized,
     }
+    if artifact_provenance == "user_verified_transcript_alignment":
+        if not isinstance(review_evidence, dict) or (
+            review_evidence.get("status") != "VALIDATED_HUMAN_REVIEW"
+            or not re.fullmatch(
+                r"[0-9a-f]{64}",
+                str(review_evidence.get("review_artifact_sha256") or ""),
+            )
+        ):
+            raise ValueError(
+                "user-verified chapter provenance requires a validated human review artifact"
+            )
+        artifact_payload["review_artifact_sha256"] = review_evidence["review_artifact_sha256"]
+        artifact_payload["transcript_text_sha256"] = review_evidence["transcript_text_sha256"]
+        artifact_payload["reviewer"] = review_evidence["reviewer"]
+        artifact_payload["reviewed_at"] = review_evidence["reviewed_at"]
     artifact_payload["artifact_sha256"] = hashlib.sha256(
         json.dumps(artifact_payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
     ).hexdigest()
     return artifact_payload
+
+
+def _pod2m4b_reviewed_chapter_path(source_sha256, directory=None):
+    root = Path(directory).expanduser() if directory else (
+        Path.home() / ".cache/pod2m4b/reviewed-chapters"
+    )
+    return root / (str(source_sha256).lower() + ".json")
+
+
+def _pod2m4b_load_reviewed_chapters(source_path, duration_ms, directory=None):
+    source_path = Path(source_path).expanduser().resolve()
+    source_sha256 = orphan_cleanup.sha256_file(source_path)
+    review_path = _pod2m4b_reviewed_chapter_path(source_sha256, directory)
+    if review_path.is_symlink() or review_path.parent.is_symlink():
+        raise ValueError("reviewed chapter artifact path must not use symlinks")
+    if not review_path.exists():
+        return None
+    return reviewed_chapter_artifacts.load_approved_review(
+        review_path, source_path=source_path,
+        source_sha256=source_sha256, duration_ms=int(duration_ms),
+    )
 
 
 def _pod2m4b_build_episode(
@@ -1927,6 +2207,14 @@ def _pod2m4b_build_episode(
     )
     output = show_dir / (stem + ".m4b")
     notes_out = show_dir / (stem + ".txt")
+    pending_journal = _pod2m4b_transaction_journal_path(output)
+    if pending_journal.exists() or pending_journal.is_symlink():
+        if args.dry_run:
+            raise RuntimeError(
+                f"pending replacement transaction requires recovery before audit: {pending_journal}"
+            )
+        recovered = _pod2m4b_recover_transaction(output)
+        print(f"REPLACEMENT_TRANSACTION_RECOVERY={recovered} | {output}")
     no_txt = getattr(args, "no_txt", False)
 
     html_paths = [
@@ -1944,6 +2232,9 @@ def _pod2m4b_build_episode(
     sidecar = next((p for p in sidecar_candidates if p.is_file()),
                    sidecar_candidates[0])
 
+    episode["_reviewed_chapters_dir"] = getattr(
+        args, "reviewed_chapters_dir", None
+    )
     meta, chapters, total_ms, note_blob, sub_count = _pod2m4b_episode_meta(
         episode, html_paths, sidecar
     )
@@ -1978,6 +2269,7 @@ def _pod2m4b_build_episode(
             chapters, int(sub_count or 0), int(episode["duration_ms"]),
             source_identity_sha256,
             episode.get("_chapter_artifact_provenance", "publisher_timestamped_source"),
+            review_evidence=episode.get("_reviewed_chapter_evidence"),
         )
         print(
             f"CHAPTER_ARTIFACT_VALIDATED: {show} / {episode['title']} | "
@@ -1995,7 +2287,7 @@ def _pod2m4b_build_episode(
         source_identity_sha256, show, episode["title"], str(source_identity_path)
     )
     if ledger_record and not getattr(args, "rebuild_completed", False):
-        if ledger_record.get("status") == "consumed":
+        if _pod2m4b_ledger_consumed_skip(ledger_record, output.exists()):
             print(f"SKIP_LEDGER_CONSUMED: {show} / {episode['title']}")
             return "skipped"
         if not output.exists():
@@ -2032,6 +2324,7 @@ def _pod2m4b_build_episode(
     if write_txt and has_provenance:
         note_blob = note_blob.rstrip() + "\n\n" + provenance_block + "\n"
     identity_path = _pod2m4b_identity_manifest_path(output)
+    audit_status = "MISSING"
     if output.exists():
         expected_cover = bool(
             episode.get("info") and any(
@@ -2048,10 +2341,19 @@ def _pod2m4b_build_episode(
             chapter_artifact=chapter_artifact,
             expected_notes=embedded_note_text,
             expected_cover=expected_cover,
+            expected_companion_txt_sha256=(
+                hashlib.sha256(note_blob.encode("utf-8")).hexdigest()
+                if (not no_txt and write_txt) else (
+                    orphan_cleanup.sha256_file(notes_out)
+                    if (not no_txt and notes_out.is_file()) else None
+                )
+            ),
         )
         if audit_status == "VALID_SUCCESS":
             if write_txt and not notes_out.exists():
                 _pod2m4b_write_notes_if_missing(notes_out, note_blob)
+            if not no_txt and notes_out.is_file():
+                _pod2m4b_update_companion_manifest(identity_path, notes_out)
             _pod2m4b_record_completion(
                 args, show, episode, output, source_identity_sha256, chapters
             )
@@ -2082,7 +2384,12 @@ def _pod2m4b_build_episode(
         )
         return "review"
 
-    should_write_txt = write_txt and not notes_out.exists()
+    # A replacement refreshes an existing companion TXT so it cannot describe
+    # an older conversion while the M4B contains newer chapter/metadata content.
+    should_write_txt = write_txt and (
+        not notes_out.exists()
+        or (output.exists() and audit_status != "VALID_SUCCESS")
+    )
 
     print(
         f"EPISODE: {show} / {episode['title']} | "
@@ -2209,6 +2516,12 @@ def _pod2m4b_build_episode(
             "notes_sha256": hashlib.sha256(
                 embedded_note_text.encode("utf-8")
             ).hexdigest(),
+            "companion_txt_sha256": (
+                orphan_cleanup.sha256_file(tmpnotes) if tmpnotes is not None else (
+                    orphan_cleanup.sha256_file(notes_out)
+                    if (not no_txt and notes_out.is_file()) else None
+                )
+            ),
             "cover_present": bool(cover is not None),
         }
         identity_tmp.write_text(
@@ -2221,19 +2534,30 @@ def _pod2m4b_build_episode(
         backups = _pod2m4b_backup_existing_files(
             backup_paths, source_identity_sha256
         )
-        published = []
+        expected_targets = {
+            output: orphan_cleanup.sha256_file(tmpout),
+            identity_path: orphan_cleanup.sha256_file(identity_tmp),
+        }
+        if tmpnotes is not None:
+            expected_targets[notes_out] = orphan_cleanup.sha256_file(tmpnotes)
+        _pod2m4b_write_transaction_journal(
+            output, source_identity_sha256, backups, expected_targets
+        )
         try:
             os.replace(tmpout, output)
-            published.append(output)
             tmpout = None
             if tmpnotes is not None:
                 os.replace(tmpnotes, notes_out)
-                published.append(notes_out)
                 tmpnotes = None
             os.replace(identity_tmp, identity_path)
-            published.append(identity_path)
+            recovered = _pod2m4b_recover_transaction(output)
+            if recovered != "COMMITTED":
+                raise RuntimeError(
+                    f"replacement transaction did not commit cleanly: {recovered}"
+                )
         except Exception:
-            _pod2m4b_restore_existing_files(backups, published)
+            if _pod2m4b_transaction_journal_path(output).exists():
+                _pod2m4b_recover_transaction(output)
             raise
         finally:
             identity_tmp.unlink(missing_ok=True)
@@ -2350,7 +2674,7 @@ def _pod2m4b_listening_priority_sort_key(episode, priority_config, now_timestamp
     if "_queue_override_timestamp_count" in episode:
         override_count = int(episode["_queue_override_timestamp_count"] or 0)
         override_source = (
-            "user_verified_transcript_alignment" if override_count else ""
+            "user_verified_transcript_chapter_index" if override_count else ""
         )
     else:
         override = _pod2m4b_recovery_override(
@@ -2360,7 +2684,7 @@ def _pod2m4b_listening_priority_sort_key(episode, priority_config, now_timestamp
                 and override.get("source_type")
                 == "user_verified_transcript_chapter_index"):
             override_count = len(override["chapter_items"])
-            override_source = "user_verified_transcript_alignment"
+            override_source = "user_verified_transcript_chapter_index"
         episode["_queue_override_timestamp_count"] = override_count
 
     timestamp_count = max(
@@ -2855,6 +3179,9 @@ def main():
     ap.add_argument('--single-title',help='title and default full-recording chapter title')
     ap.add_argument('--single-output-name',help='output filename for standalone mode')
     ap.add_argument('--single-show',help='actual podcast/show name for standalone album metadata')
+    ap.add_argument('--reviewed-chapters-dir', type=Path,
+                    default=Path.home() / '.cache/pod2m4b/reviewed-chapters',
+                    help='directory containing approved source-hash-named human chapter review JSON files')
     args=ap.parse_args()
     if args.limit < 1 or args.limit > 10:
         ap.error('--limit must be between 1 and 10; one batch may not exceed 10 episodes')

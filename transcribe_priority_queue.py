@@ -15,6 +15,7 @@ import math
 from pathlib import Path
 
 import local_transcription
+import transcript_chapter_candidates
 
 UNRESOLVED = {"NEEDS_REVIEW", "NO_PUBLIC_CHAPTERS_FOUND"}
 
@@ -105,10 +106,14 @@ def existing_transcript(output_dir: Path, source: Path, digest: str) -> dict | N
             if (
                 manifest.get("audio_sha256") == digest
                 and manifest.get("source_filename") == source.name
+                and manifest.get("source_path") == str(source.resolve())
                 and manifest.get("source_size_bytes") == source.stat().st_size
                 and (run_dir / "transcript.json").is_file()
                 and (run_dir / "transcript.srt").is_file()
                 and (run_dir / "transcript.txt").is_file()
+                and manifest.get("transcript_json_sha256") == sha256(run_dir / "transcript.json")
+                and manifest.get("transcript_srt_sha256") == sha256(run_dir / "transcript.srt")
+                and manifest.get("transcript_txt_sha256") == sha256(run_dir / "transcript.txt")
             ):
                 return {
                     "run_dir": str(run_dir),
@@ -133,6 +138,76 @@ def write_checkpoint(path: Path, report: dict) -> None:
         encoding="utf-8",
     )
     temporary.replace(path)
+
+
+def build_review_only_chapter_candidates(transcription: dict, source: Path,
+                                          source_sha256: str,
+                                          expected_duration: float) -> dict:
+    """Create source-bound, explicitly non-publishable topic candidates."""
+    manifest_path = Path(transcription["manifest_path"])
+    transcript_path = Path(transcription["json_path"])
+    if (manifest_path.is_symlink() or transcript_path.is_symlink()
+            or not manifest_path.is_file() or not transcript_path.is_file()):
+        raise ValueError("transcript provenance artifacts must be regular files")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    transcript = json.loads(transcript_path.read_text(encoding="utf-8"))
+    if manifest.get("source_path") != str(source.resolve()):
+        raise ValueError("transcript manifest is bound to a different source path")
+    if manifest.get("audio_sha256") != source_sha256:
+        raise ValueError("transcript manifest is bound to a different source audio hash")
+    if manifest.get("source_path") != str(source.resolve()):
+        raise ValueError("transcript manifest is bound to a different source path")
+    if manifest.get("transcript_json_sha256") != sha256(transcript_path):
+        raise ValueError("transcript JSON failed its manifest hash check")
+    if manifest.get("source_filename") != source.name:
+        raise ValueError("transcript manifest source filename does not match the queue item")
+    if manifest.get("source_stable_during_run") is not True:
+        raise ValueError("source audio was not confirmed stable during transcription")
+    duration = float(manifest.get("duration_seconds") or 0)
+    if duration <= 0 or abs(duration - float(expected_duration)) > 2.0:
+        raise ValueError("transcript duration does not match the source-library duration")
+    transcript_hash = str(transcript.get("text_sha256") or "").lower()
+    if transcript_hash != str(manifest.get("transcript_text_sha256") or "").lower():
+        raise ValueError("transcript JSON hash does not match its provenance manifest")
+
+    candidates = transcript_chapter_candidates.generate_review_candidates(
+        transcript, duration, source_sha256
+    )
+    run_dir = Path(transcription["run_dir"])
+    artifact_path = run_dir / "chapter_candidates.json"
+    temporary = artifact_path.with_name(artifact_path.name + ".tmp")
+    payload = {
+        "schema_version": 1,
+        "status": candidates["status"],
+        "review_required": True,
+        "conversion_eligible": False,
+        "alignment_status": "UNVERIFIED",
+        "source_audio_path": str(source.resolve()),
+        "source_audio_sha256": source_sha256,
+        "transcript_sha256": transcript_hash,
+        "duration_seconds": duration,
+        "candidate_algorithm": candidates["algorithm"],
+        "target_chapters": candidates["target_chapters"],
+        "chapter_count": candidates["chapter_count"],
+        "chapters": candidates["chapters"],
+        "reason": candidates["reason"],
+    }
+    temporary.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(artifact_path)
+    if sha256(source) != source_sha256:
+        artifact_path.unlink(missing_ok=True)
+        raise ValueError("source audio changed while chapter candidates were generated")
+    return {
+        "chapter_candidates_path": str(artifact_path),
+        "chapter_candidates_status": candidates["status"],
+        "chapter_candidates_count": candidates["chapter_count"],
+        "chapter_candidates_reason": candidates["reason"],
+        "alignment_status": "UNVERIFIED",
+        "chapter_generation_eligible": False,
+    }
 
 
 def run_queue(queue: list[dict], *, output_dir: Path, executable: str,
@@ -196,6 +271,16 @@ def run_queue(queue: list[dict], *, output_dir: Path, executable: str,
                 row.update({"status": "TRANSCRIBED", **result})
             row["alignment_status"] = "UNVERIFIED"
             row["chapter_generation_eligible"] = False
+            try:
+                row.update(build_review_only_chapter_candidates(
+                    row, source, digest, item["duration_seconds"]
+                ))
+            except Exception as candidate_exc:
+                row["chapter_candidates_status"] = "CANDIDATE_GENERATION_FAILED"
+                row["chapter_candidates_error"] = (
+                    f"{type(candidate_exc).__name__}: {candidate_exc}"
+                )
+                row["chapter_generation_eligible"] = False
         except Exception as exc:
             row.update({"status": "FAILED", "error": f"{type(exc).__name__}: {exc}"})
         results.append(row)

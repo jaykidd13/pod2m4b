@@ -121,14 +121,30 @@ class PriorityTranscriptionQueueTests(unittest.TestCase):
                 patch.object(queue, "existing_transcript", return_value=None),
                 patch.object(queue.local_transcription, "run_transcription",
                              return_value=fake) as transcribe,
+                patch.object(
+                    queue, "build_review_only_chapter_candidates",
+                    return_value={
+                        "chapter_candidates_path": "/cache/run/chapter_candidates.json",
+                        "chapter_candidates_status": "CANDIDATES_READY",
+                        "chapter_candidates_count": 5,
+                        "alignment_status": "UNVERIFIED",
+                        "chapter_generation_eligible": False,
+                    },
+                ) as build_candidates,
             ):
                 report = queue.run_queue([item], output_dir=Path(directory) / "cache",
                                          executable="whisper-cli", model=Path("/model"),
                                          execute=True)
             transcribe.assert_called_once()
+            build_candidates.assert_called_once()
             self.assertEqual(report["counts"], {"TRANSCRIBED": 1})
             self.assertFalse(report["chapter_generation_eligible"])
             self.assertEqual(report["episodes"][0]["alignment_status"], "UNVERIFIED")
+            self.assertEqual(
+                report["episodes"][0]["chapter_candidates_status"],
+                "CANDIDATES_READY",
+            )
+            self.assertFalse(report["episodes"][0]["chapter_generation_eligible"])
 
 
 if __name__ == "__main__":

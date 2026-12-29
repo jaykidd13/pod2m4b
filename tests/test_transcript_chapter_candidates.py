@@ -79,6 +79,26 @@ class TranscriptChapterCandidatesTests(unittest.TestCase):
         self.assertIn("Mike Tyson Documentary", title)
         self.assertTrue(title.endswith("*"))
 
+
+    def test_unverified_local_asr_candidates_are_source_bound_but_never_publishable(self):
+        transcript = fixture_transcript()
+        result = __import__("transcript_chapter_candidates").generate_review_candidates(
+            transcript, 1800, "a" * 64
+        )
+        self.assertEqual(result["status"], "CANDIDATES_READY")
+        self.assertEqual(result["alignment_status"], "UNVERIFIED")
+        self.assertFalse(result["conversion_eligible"])
+        self.assertTrue(result["review_required"])
+        self.assertEqual(result["source_audio_sha256"], "a" * 64)
+        self.assertTrue(all(item["title"].endswith("*") for item in result["chapters"]))
+
+    def test_review_candidate_path_rejects_invalid_source_hash(self):
+        transcript = fixture_transcript()
+        with self.assertRaisesRegex(ValueError, "exact source audio SHA-256"):
+            __import__("transcript_chapter_candidates").generate_review_candidates(
+                transcript, 1800, "not-a-hash"
+            )
+
     def test_rejects_unverified_alignment(self):
         transcript = fixture_transcript()
         proof = evidence(transcript)

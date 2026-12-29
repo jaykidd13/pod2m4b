@@ -3,6 +3,7 @@ import importlib.machinery
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 LOADER = importlib.machinery.SourceFileLoader(
@@ -49,14 +50,30 @@ class ChapterArtifactValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no verified timestamped chapter evidence"):
             self.validate(chapters=ten, timestamp_source_count=0)
 
-    def test_user_verified_transcript_alignment_is_an_approved_provenance(self):
+    def test_user_verified_alignment_requires_independent_review_evidence(self):
+        with self.assertRaisesRegex(ValueError, "requires a validated human review artifact"):
+            self.validate(
+                artifact_provenance="user_verified_transcript_alignment"
+            )
+
+    def test_validated_human_review_evidence_is_included_in_artifact_identity(self):
+        evidence = {
+            "status": "VALIDATED_HUMAN_REVIEW",
+            "review_artifact_sha256": "b" * 64,
+            "transcript_text_sha256": "c" * 64,
+            "reviewer": "Human reviewer",
+            "reviewed_at": "2026-12-29T18:00:00Z",
+        }
         artifact = self.validate(
-            artifact_provenance="user_verified_transcript_alignment"
+            artifact_provenance="user_verified_transcript_alignment",
+            review_evidence=evidence,
         )
         self.assertEqual(
             artifact["artifact_provenance"],
             "user_verified_transcript_alignment",
         )
+        self.assertEqual(artifact["review_artifact_sha256"], "b" * 64)
+        self.assertEqual(artifact["transcript_text_sha256"], "c" * 64)
 
     def test_unapproved_transcript_provenance_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "provenance is not approved"):
@@ -82,7 +99,7 @@ class ChapterArtifactValidationTests(unittest.TestCase):
         self.assertEqual(len(chapters), 14)
         self.assertEqual(
             episode["_chapter_artifact_provenance"],
-            "user_verified_transcript_alignment",
+            "user_verified_transcript_chapter_index",
         )
         self.assertTrue(chapters[0][2].endswith("*"))
         artifact = pod2m4b._pod2m4b_validate_chapter_artifact(
@@ -92,8 +109,48 @@ class ChapterArtifactValidationTests(unittest.TestCase):
         self.assertEqual(artifact["status"], "VALIDATED")
         self.assertEqual(
             artifact["artifact_provenance"],
+            "user_verified_transcript_chapter_index",
+        )
+
+    def test_batch_episode_meta_loads_approved_review_when_publisher_evidence_absent(self):
+        episode = {
+            "show": "Test Show",
+            "title": "Test Episode",
+            "duration_ms": 600_000,
+            "notes": "",
+            "tags": {},
+            "info": {},
+            "path": ROOT / "fixture-source.mp3",
+        }
+        evidence = {
+            "status": "VALIDATED_HUMAN_REVIEW",
+            "artifact_provenance": "user_verified_transcript_alignment",
+            "review_artifact_sha256": "d" * 64,
+            "transcript_text_sha256": "e" * 64,
+            "reviewer": "Human reviewer",
+            "reviewed_at": "2026-12-29T18:00:00Z",
+            "chapter_count": 4,
+            "chapters": [
+                (0, 150_000, "Opening*"),
+                (150_000, 300_000, "Topic Two*"),
+                (300_000, 450_000, "Topic Three*"),
+                (450_000, 600_000, "Closing*"),
+            ],
+        }
+        with patch.object(
+            pod2m4b, "_pod2m4b_load_reviewed_chapters", return_value=evidence
+        ):
+            _meta, chapters, _total, notes, count = pod2m4b._pod2m4b_episode_meta(
+                episode, [], ROOT / "missing-reviewed-test.ffmeta"
+            )
+        self.assertEqual(count, 4)
+        self.assertEqual(
+            episode["_chapter_artifact_provenance"],
             "user_verified_transcript_alignment",
         )
+        self.assertEqual(episode["_reviewed_chapter_evidence"], evidence)
+        self.assertEqual(len(chapters), 4)
+        self.assertIn("[HUMAN-REVIEWED TRANSCRIPT CHAPTERS]", notes)
 
     def test_unverified_public_transcript_override_is_not_applied(self):
         episode = {

@@ -192,6 +192,8 @@ def generate_candidates(
     transcript: dict,
     duration_seconds: float,
     alignment_evidence: dict,
+    *,
+    allow_unverified: bool = False,
 ) -> dict[str, Any]:
     """Return reviewable chapter candidates; never silently invent boundaries.
 
@@ -204,7 +206,19 @@ def generate_candidates(
             or float(duration_seconds) <= 0):
         raise ValueError("duration_seconds must be finite and positive")
     duration = float(duration_seconds)
-    _alignment_check(transcript, alignment_evidence)
+    if allow_unverified:
+        if not isinstance(transcript, dict) or not isinstance(alignment_evidence, dict):
+            raise ValueError("parsed transcript and source identity evidence are required")
+        audio_hash = str(alignment_evidence.get("audio_sha256") or "").lower()
+        transcript_hash = str(transcript.get("text_sha256") or "").lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", audio_hash):
+            raise ValueError("review candidates require the exact source audio SHA-256")
+        if not re.fullmatch(r"[0-9a-f]{64}", transcript_hash):
+            raise ValueError("parsed transcript has no valid text SHA-256")
+        if str(alignment_evidence.get("transcript_sha256") or "").lower() != transcript_hash:
+            raise ValueError("source evidence does not identify this exact transcript")
+    else:
+        _alignment_check(transcript, alignment_evidence)
     rows = _timed_segments(transcript, duration)
     target = _target_count(duration)
     interval = duration / target
@@ -282,3 +296,34 @@ def generate_candidates(
             "some target topic shifts were not defensible; no arbitrary boundaries added"
         ),
     }
+
+def generate_review_candidates(
+    transcript: dict,
+    duration_seconds: float,
+    source_audio_sha256: str,
+) -> dict[str, Any]:
+    """Generate non-authoritative candidates from local ASR timestamps.
+
+    This path proves only that the transcript artifact is tied to the exact
+    source hash. It does NOT attest that ASR timestamps are accurate enough
+    for publishing chapters. The result is always review-only and can never
+    satisfy the production chapter gate.
+    """
+    transcript_hash = str(transcript.get("text_sha256") or "").lower()
+    evidence = {
+        "status": "UNVERIFIED",
+        "audio_sha256": str(source_audio_sha256 or "").lower(),
+        "transcript_sha256": transcript_hash,
+    }
+    result = generate_candidates(
+        transcript, duration_seconds, evidence, allow_unverified=True
+    )
+    result.update({
+        "alignment_status": "UNVERIFIED",
+        "conversion_eligible": False,
+        "source_audio_sha256": evidence["audio_sha256"],
+        "transcript_sha256": transcript_hash,
+        "algorithm": "local_timed_transcript_lexical_topic_shift_v1",
+    })
+    return result
+

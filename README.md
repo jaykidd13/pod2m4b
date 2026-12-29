@@ -13,13 +13,27 @@ work. Within priority-show groups, shows follow cumulative listening time and
 episodes follow verified publication date newest-first. Download timestamps
 are never substituted for publication dates.
 
-Every new M4B now requires a complete, contiguous, timestamped chapter artifact
+Every new M4B requires a complete, contiguous, timestamped chapter artifact
 bound to the exact source audio SHA-256. Chapter count alone cannot satisfy the
 gate. Imported public chapter sidecars require an approved companion manifest
 that binds show, episode, source path/hash, duration, sidecar hash, and chapter
-timeline. Both single and batch conversion enforce the same gate. Automatic
-transcript-to-chapter generation is still not production-integrated; generated
-chapters without a verified, source-bound alignment artifact remain blocked.
+timeline. Both single and batch conversion enforce the same gate.
+
+Local Whisper transcription now uses deterministic five-minute FFmpeg chunks.
+Each completed chunk has source/model/Whisper/FFmpeg identity and SHA-256-verified
+SRT/TXT artifacts. The temporary PCM WAV is discarded after transcription to
+avoid a large persistent cache. A restart reuses only complete, hash-verified
+chunks and retranscribes only missing, incomplete, or corrupted chunks. A
+per-source file lock prevents concurrent workers from racing on the same cache.
+The original episode file remains read-only.
+
+Transcript topic chapters are generated as review-only candidates. They remain
+`UNVERIFIED` and cannot satisfy the production gate. Use
+`prepare_chapter_review.py` to create a review template, listen to the source
+audio at every boundary, and explicitly attest each boundary before approval.
+The approved review artifact must match the exact source path/hash, transcript
+JSON/hash, stable-transcription manifest, and duration. Generated chapter titles
+retain the required trailing `*`.
 
 Each batch selects no more than 10 episodes (default 6), previews the exact
 selection, and requires interactive `CONVERT` confirmation before conversion.
@@ -47,16 +61,83 @@ authorization to apply notes. The batch converter performs its own exact-title
 feed scan and actual-duration timestamp validation before writing any M4B.
 
 
+## Resumable transcription and human chapter review
+
+The local transcription cache lives under
+`~/.cache/pod2m4b/transcripts/chunk-cache`. Each chunk is five minutes by
+default; its cache identity includes the source audio SHA-256, Whisper model and
+executable hashes, FFmpeg hash, language, thread count, and chunk boundaries.
+Only compact transcript outputs and their manifests remain in the completed
+cache. A partial chunk is never marked complete.
+
+After a transcript queue run, locate the episode's
+`chapter_candidates.json` in its transcript run directory. Generate a review
+template:
+
+```sh
+python prepare_chapter_review.py "/path/to/chapter_candidates.json"
+```
+
+Edit the adjacent `chapter_review.json`:
+- Set `reviewer` and timezone-aware ISO-8601 `reviewed_at`.
+- Listen to the original MP3 at every listed boundary.
+- Confirm both `audio_confirmed` and `transcript_confirmed` for every boundary.
+- Add a meaningful `reviewer_note` for each boundary.
+- Correct chapter starts/titles as needed, retaining the trailing `*`.
+- Set `status` to `APPROVED` only after completing the checks.
+
+The review artifact requires 4–10 chapters, begins at zero, and enforces a
+minimum two-minute gap between boundaries. It is not cryptographically signed:
+the reviewer fields are a human attestation, not proof that a listener actually
+performed the review.
+
+After approval, copy the JSON to
+`~/.cache/pod2m4b/reviewed-chapters/<source_audio_sha256>.json`. The converter
+checks this exact filename automatically; an alternate directory can be
+provided with `--reviewed-chapters-dir`. A missing, unapproved, mismatched, or
+tampered review artifact leaves the episode blocked. Publisher timestamps and
+approved public sidecars remain preferred when available.
+
+For a controlled transcription performance comparison on one episode, run:
+
+```sh
+python benchmark_whisper_chunks.py "/path/to/episode.mp3" \
+  --duration-seconds 3600 --threads 4
+```
+
+This compares direct Whisper with cold chunked transcription and a warm cache
+resume, records real-time factors and transcript similarity, and verifies that
+the source hash did not change. It performs no M4B conversion. The baseline and
+chunk cache consume CPU and disk, so run it on one representative episode
+rather than the whole library.
+
+## Legacy M4B replacement and crash recovery
+
+An existing M4B is successful only when its source identity, chapter artifact,
+metadata, stream structure, duration, and full decode all validate. A playable
+legacy file without a valid chapter artifact is incomplete. Valid M4Bs are
+preserved. Invalid legacy M4Bs are backed up and replaced only after a new
+source-bound artifact and replacement M4B pass validation. Publication uses a
+durable transaction journal; after interruption, the next non-dry-run
+conversion either finalizes a fully published replacement or restores the
+verified backups. A malformed journal or damaged backup blocks recovery rather
+than risking the only copy.
+
 ## Safe Termux installation
 
 Install the complete release instead of copying only the `pod2m4b` Python
 script into `$PREFIX/bin`:
 
 ```sh
-gh api 'repos/jaykidd13/pod2m4b/contents/termux_install.sh?ref=main' --jq .content | base64 -d | bash
+set +e
+POD2M4B_COMMIT="$(gh api repos/jaykidd13/pod2m4b/commits/main --jq .sha)" || exit 1
+[ "${#POD2M4B_COMMIT}" -eq 40 ] || exit 1
+gh api "repos/jaykidd13/pod2m4b/contents/termux_install.sh?ref=$POD2M4B_COMMIT" --jq .content \
+  | base64 -d \
+  | POD2M4B_COMMIT="$POD2M4B_COMMIT" bash
 ```
 
-The installer stages the current main branch under
+The installer fetches only the pinned 40-character commit from `main` under
 `~/.local/share/pod2m4b/releases`, verifies the CLI and companion-module
 imports from outside the checkout, checks both Termux runner scripts with
 `bash -n`, backs up any existing launcher, and atomically installs a small
@@ -97,9 +178,11 @@ conversion. An interactive run waits for you to type `CONVERT`; the download-fir
 runner explicitly routes that prompt through `/dev/tty` because its documented
 installation command pipes the script into Bash. A noninteractive run fails
 closed. `--dry-run` prints the same preview without conversion.
-Existing M4Bs are not overwritten and source downloads remain read-only. The
-full candidate library is probed before the batch is selected so dates and
-priority tiers are established before the cap is applied.
+Valid existing M4Bs are preserved; invalid legacy outputs are backed up and
+replaced only after the replacement passes the source-bound chapter and media
+validation gates. Source downloads remain read-only. The full candidate library
+is probed before the batch is selected so dates and priority tiers are
+established before the cap is applied.
 
 The default invocation previews the batch and then requests confirmation before
 performing conversion. Outputs go through the source-bound chapter artifact
