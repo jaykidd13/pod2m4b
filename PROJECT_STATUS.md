@@ -4,9 +4,12 @@ Updated: 2026-12-29
 
 ## Current repository and device release
 
-- Feature integration commit: `9de8fb2f18987476a806543bbc42b082a371021d` (PR #116).
+- Latest main commit: `9a38cf6133c905a5295139909d826f6d660c0330` (PR #124). PRs #120, #122, #123, and #124 are merged on top of the earlier PR #116 integration.
 - PR #116 merged the user-verified *If Books Could Kill — Expecting Better* 14-chapter recovery index, regression coverage, recovery summary improvements, Android-portable tests, and a self-bootstrapping read-only coverage runner.
 - PR #117 merged the local-only Whisper transcription runner and Termux clipboard wrapper as `7ce71bc861534b31479e3655a52b74217746f254`.
+- PR #120 added the unresolved local-transcription queue; PR #122 corrected discovery-to-coverage identity mapping and duplicate-title handling.
+- PR #123 added atomic per-episode queue checkpoints, per-episode start/result events, and 30-second Whisper progress heartbeats. Its complete Python 3.11–3.14 matrix and discovery acceptance jobs passed.
+- PR #124 added live FFmpeg output-time progress, non-destructive stall warnings, persistent stderr logs under `~/.cache/pod2m4b/ffmpeg-logs`, and child-process cleanup on interruption. Its complete Python 3.11–3.14 matrix and discovery acceptance jobs passed.
 - PR #116's full Python regression matrix passed on Python 3.11, 3.12, 3.13, and 3.14. The Sam Tallent RSS, mirrored-description, and combined Sam/Nate read-only acceptance jobs passed.
 - Last user-reported installed release: `2fc23e4d7b4da9d60443e61d4ace68e797b51897` (2026-12-28). The merged `9de8fb2` release is not yet confirmed installed on the device.
 - The staged Termux installer remains the supported install path. It creates a versioned release, verifies imports and CLI startup, backs up the launcher, and does not touch media.
@@ -27,25 +30,27 @@ Updated: 2026-12-29
 
 - The latest corrected source scan reported **267 episodes and zero orphan candidates**. This is the last device inventory evidence available here; it has not been rerun against merged commit `9de8fb2`.
 - Cinephobe source `GLSS3527563792_882008.mp3` was reported as 7,342.340756 seconds (2:02:22).
-- The local Whisper.cpp executable and `ggml-base.en.bin` model were found. Model initialization reported GPU and flash attention enabled. The supplied output did **not** establish that transcription completed or that a full transcript was saved.
+- The local Whisper.cpp executable and `ggml-base.en.bin` model were found. The 16-episode local transcription queue passed read-only preflight (16 source files, unique paths, ffprobe durations consistent with coverage, and about 24.3 GB free at the time).
+- The first Cinephobe transcription attempt stopped at approximately 00:52:57 of a 02:02:22 source. A later process check found no active Whisper process, no log growth across 30 seconds, and no completed SRT/TXT/JSON/manifest. Three partial run directories were preserved; do not delete them. The crash cause is not yet established.
 - Do not treat transcript timing or duration alone as proof of transcript/audio alignment. Transcript-derived chapter candidates remain review-required.
 
 ## Remaining milestones and current boundaries
 
 1. **Install merged main on Termux.** Then run the read-only whole-library coverage inventory from the installed release. Do not convert as part of this acceptance step.
-2. **Run local transcription.** After installing PR #117, run `termux_transcribe_local.sh` on the Cinephobe source. Preserve the full SRT/TXT and manifest under the project cache. Check transcript coverage and exact source identity; keep alignment `UNVERIFIED` until human review.
+2. **Run checkpointed local transcription.** Install merged main (PRs #123 and #124 included), then run a one-episode Cinephobe smoke test with four threads. Confirm heartbeat movement, checkpoint updates, complete SRT/TXT/JSON/manifest, and unchanged source hash before expanding to the 16-episode queue. Completed transcripts are reusable; interrupted episodes must currently restart from the beginning. Keep alignment `UNVERIFIED`.
 3. **Human chapter review.** For episodes without publisher timestamps, create 4–10 meaningful chapters; for episodes around an hour or longer, aim for at least 10 when justified. Do not pad or invent boundaries. Mark generated titles with `*`.
 4. **Existing-output identity reconciliation.** Match existing M4Bs to source episodes using exact identifiers where available, show/title, and duration. Do not overwrite or delete existing outputs.
 5. **Public source discovery.** Exercise candidate RSS/official-page sources against held episodes; only exact, independently verified show/episode matches may become trusted evidence.
 6. **Performance benchmark.** The prior attempt that produced zero conversions is not a valid benchmark. Run isolated 15/45/90-minute measurements only after confirming no active conversion lock and fixing output detection/exit-code accounting.
-7. **Conversion feedback.** PR #57's FFmpeg progress/stall reporter remains unintegrated; port only after review and runtime tests on current `main`.
+7. **Conversion feedback.** Live FFmpeg progress and stall warnings are now integrated by PR #124. Device-side validation remains outstanding.
 
 ## Not yet production-integrated
 
 - Listening priority influences ranked read-only chapter recovery, but it does not replace the production converter's verified-publication-date-first ordering.
 - Transcript chapter candidate generation does not automatically create sidecars or M4Bs. Alignment must be explicitly verified and a human must review boundaries/titles.
-- The separate PR #96 phone-recovery tools are still under review. In particular, no automatic transcript-to-M4B path should bypass the editorial chapter review gate.
-- PR #56's GitHub-side feed discovery remains unexercised against the held-show batch; candidate feeds are not trusted merely because a directory lists them.
+- PR #56's GitHub-side feed discovery remains open on an older release base and unexercised against the held-show batch; port it to current main and validate exact show/episode matches before trusting any candidate feed.
+- PR #96's read-only phone-recovery intake remains open on an older main base and requires reconciliation before integration.
+- No automatic transcript-to-M4B path may bypass verified alignment and the editorial chapter review gate.
 
 ## Safe Termux install
 
