@@ -415,11 +415,12 @@ def _pod2m4b_backup_existing_files(paths, source_sha256):
     if not existing:
         return []
     stamp = clock.now().strftime("%Y%m%d-%H%M%S")
-    backup_root = (
+    backup_base = (
         Path.home() / ".local" / "backups" / "pod2m4b" / "legacy-m4b"
-        / str(source_sha256)[:16] / stamp
+        / str(source_sha256)[:16]
     )
-    backup_root.mkdir(parents=True, exist_ok=False)
+    backup_base.mkdir(parents=True, exist_ok=True)
+    backup_root = Path(tempfile.mkdtemp(prefix=stamp + "-", dir=str(backup_base)))
     backups = []
     try:
         for original in existing:
@@ -869,6 +870,7 @@ def _pod2m4b_single(args):
 
     work = None
     tmpout = None
+    identity_tmp = None
     output = args.output / output_name
 
     try:
@@ -1097,6 +1099,8 @@ def _pod2m4b_single(args):
                 pass
         if work is not None:
             shutil.rmtree(work, ignore_errors=True)
+        if identity_tmp is not None:
+            identity_tmp.unlink(missing_ok=True)
         try:
             (lock / "pid").unlink()
         except FileNotFoundError:
@@ -1998,6 +2002,7 @@ def _pod2m4b_build_episode(
     work = Path(tempfile.mkdtemp(prefix="pod2m4b.episode.", dir=str(STATE)))
     tmpout = None
     tmpnotes = None
+    identity_tmp = None
     try:
         (work / "chapters.ffmeta").write_text(meta, encoding="utf-8")
         fd, name = tempfile.mkstemp(
@@ -2146,7 +2151,7 @@ def _pod2m4b_build_episode(
         )
         return "built"
     finally:
-        for path in (tmpout, tmpnotes):
+        for path in (tmpout, tmpnotes, identity_tmp):
             if path is not None:
                 try:
                     path.unlink()
