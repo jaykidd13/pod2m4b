@@ -295,6 +295,23 @@ Description text""",
         self.assertEqual(description, notes)
 
 
+class TimestampSuffixTests(unittest.TestCase):
+    def test_trailing_parenthesized_publisher_timestamps_are_recognized(self):
+        notes = """Intro (00:00)
+Stefon Diggs (02:32)
+SF substation (10:25)
+Bill Simmons throws grenades (01:03:11)
+"""
+        self.assertEqual(
+            pod2m4b.timestamp_items(notes, 6210),
+            [
+                (0, "Intro"),
+                (152000, "Stefon Diggs"),
+                (625000, "SF substation"),
+                (3791000, "Bill Simmons throws grenades"),
+            ],
+        )
+
 class RssStructuredChapterTests(unittest.TestCase):
     def test_inline_podlove_chapters_use_the_shared_strict_parser(self):
         payload = b"""<rss xmlns:psc="http://podlove.org/simple-chapters">
