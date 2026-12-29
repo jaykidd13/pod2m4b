@@ -12,12 +12,14 @@ SUMMARY="$HOME/.cache/pod2m4b/install-summary-$STAMP.txt"
 BIN_DIR="${PREFIX:-/data/data/com.termux/files/usr}/bin"
 BIN="$BIN_DIR/pod2m4b"
 PYTHON="$(command -v python 2>/dev/null)"
+EXPECTED_COMMIT="${POD2M4B_COMMIT:-}"
 RC=0
 mkdir -p "$HOME/.cache/pod2m4b" "$RELEASES" "$BACKUP" "$BIN_DIR" || exit 1
 exec > >(tee -a "$LOG") 2>&1
 finish() {
   {
     echo "POD2M4B SAFE INSTALL"
+    echo "EXPECTED_COMMIT=$EXPECTED_COMMIT"
     echo "RELEASE=$RELEASE"
     echo "INSTALLED_COMMIT=$INSTALLED_COMMIT"
     echo "LAUNCHER=$BIN"
@@ -41,16 +43,20 @@ fail() { echo "BLOCKED: $1"; RC=1; finish; }
 
 echo "POD2M4B SAFE INSTALL — $STAMP"
 [ -n "$PYTHON" ] || fail "Python is unavailable."
+[[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "POD2M4B_COMMIT must be the exact 40-character merged main SHA."
 command -v git >/dev/null 2>&1 || fail "Git is unavailable."
 [ -x "$PYTHON" ] || fail "Python executable is not runnable: $PYTHON"
 "$PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)' || fail "Python 3.11+ required."
 [ ! -e "$RELEASE" ] || fail "Release destination already exists: $RELEASE"
 
 STAGE="$RELEASES/.stage-$STAMP"
-git clone --depth 1 --branch main https://github.com/jaykidd13/pod2m4b.git "$STAGE" || fail "Could not clone current main."
+git init "$STAGE" || fail "Could not initialize the staged repository."
+git -C "$STAGE" remote add origin https://github.com/jaykidd13/pod2m4b.git || fail "Could not configure the repository remote."
+git -C "$STAGE" fetch --depth 1 origin "$EXPECTED_COMMIT" || fail "Could not fetch the pinned commit."
+git -C "$STAGE" checkout --detach FETCH_HEAD || fail "Could not check out the pinned commit."
 INSTALLED_COMMIT="$(git -C "$STAGE" rev-parse HEAD 2>/dev/null)"
-[ -n "$INSTALLED_COMMIT" ] || fail "Could not identify staged commit."
-for file in pod2m4b clock.py publication_dates.py orphan_cleanup.py rss_chapter_preview.py youtube_chapter_discovery.py youtube_episode_search.py official_episode_page_discovery.py chapter_batch_coverage.py chapter_batch_discovery.py chapter_discovery_run.py public_chapter_import.py chapter_batch_import.py podlove_chapters.py podcast_transcripts.py chapter_recovery_overrides.json completion_ledger.py transcript_chapter_candidates.py local_transcription.py termux_transcribe_local.sh listening_priority_planner.py listening_priority.json; do
+[ "$INSTALLED_COMMIT" = "$EXPECTED_COMMIT" ] || fail "Staged commit does not match requested SHA."
+for file in pod2m4b clock.py publication_dates.py orphan_cleanup.py rss_chapter_preview.py youtube_chapter_discovery.py youtube_episode_search.py official_episode_page_discovery.py chapter_batch_coverage.py chapter_batch_discovery.py chapter_discovery_run.py chapter_recovery_pipeline.py public_chapter_import.py chapter_batch_import.py podlove_chapters.py podcast_transcripts.py chapter_recovery_overrides.json completion_ledger.py transcript_chapter_candidates.py local_transcription.py resumable_whisper_chunks.py reviewed_chapter_artifacts.py prepare_chapter_review.py benchmark_whisper_chunks.py transcribe_priority_queue.py termux_transcribe_local.sh termux_download_first.sh listening_priority_planner.py listening_priority.json; do
   [ -s "$STAGE/$file" ] || fail "Release is missing required file: $file"
 done
 
@@ -62,11 +68,14 @@ done
   env -u PYTHONPATH "$PYTHON" "$STAGE/chapter_batch_import.py" --help >/dev/null
   env -u PYTHONPATH "$PYTHON" "$STAGE/chapter_recovery_pipeline.py" --help >/dev/null
   env -u PYTHONPATH "$PYTHON" "$STAGE/local_transcription.py" --help >/dev/null
+  env -u PYTHONPATH "$PYTHON" "$STAGE/prepare_chapter_review.py" --help >/dev/null
+  env -u PYTHONPATH "$PYTHON" "$STAGE/benchmark_whisper_chunks.py" --help >/dev/null
+  env -u PYTHONPATH "$PYTHON" "$STAGE/transcribe_priority_queue.py" --help >/dev/null
   bash -n "$STAGE/termux_transcribe_local.sh"
   bash -n "$STAGE/termux_download_first.sh"
 ) || fail "Staged CLI/import smoke test failed."
 
-(cd "$STAGE" && env -u PYTHONPATH "$PYTHON" -c 'import podlove_chapters, podcast_transcripts, completion_ledger, transcript_chapter_candidates, local_transcription, listening_priority_planner, chapter_recovery_pipeline') || fail "Staged publisher parser imports failed."
+(cd "$STAGE" && env -u PYTHONPATH "$PYTHON" -c 'import podlove_chapters, podcast_transcripts, completion_ledger, transcript_chapter_candidates, local_transcription, resumable_whisper_chunks, reviewed_chapter_artifacts, prepare_chapter_review, listening_priority_planner, chapter_recovery_pipeline, transcribe_priority_queue') || fail "Staged publisher parser imports failed."
 
 mv "$STAGE" "$RELEASE" || fail "Could not publish staged release directory."
 if [ -e "$BIN" ] || [ -L "$BIN" ]; then
@@ -91,8 +100,8 @@ if [ "$?" -ne 0 ]; then
 fi
 
 echo "INSTALL_STATUS=VERIFIED"
-echo "RELEASE_BRANCH=main"
+echo "RELEASE_BRANCH=detached-pinned-commit"
 echo "INSTALLED_COMMIT=$INSTALLED_COMMIT"
-echo "RELEASE_MODULES=pod2m4b,clock.py,publication_dates.py,orphan_cleanup.py,rss_chapter_preview.py,official_episode_page_discovery.py,youtube_chapter_discovery.py,youtube_episode_search.py,chapter_batch_coverage.py,chapter_batch_discovery.py,chapter_discovery_run.py,public_chapter_import.py,chapter_batch_import.py,podlove_chapters.py,podcast_transcripts.py,local_transcription.py,termux_transcribe_local.sh,termux_download_first.sh,chapter_recovery_overrides.json,listening_priority_planner.py,listening_priority.json"
+echo "RELEASE_MODULES=pod2m4b,chapter_recovery_pipeline.py,local_transcription.py,resumable_whisper_chunks.py,reviewed_chapter_artifacts.py,prepare_chapter_review.py,benchmark_whisper_chunks.py,transcribe_priority_queue.py,termux_transcribe_local.sh,termux_download_first.sh,and required production modules"
 echo "PYTHONPATH_REQUIRED=NO"
 finish

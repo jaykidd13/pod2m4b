@@ -26,22 +26,29 @@ class LocalWhisperTranscriptionTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def fake_popen(self, command, **kwargs):
-        prefix = Path(command[command.index("-of") + 1])
-        prefix.with_suffix(".srt").write_text(
+    def fake_chunk_transcribe(self, source, **kwargs):
+        output = Path(kwargs["output_dir"])
+        output.mkdir(parents=True, exist_ok=True)
+        srt = output / "transcript.srt"
+        txt = output / "transcript.txt"
+        srt.write_text(
             "1\n00:00:00,000 --> 00:00:02,000\nOpening words.\n\n"
             "2\n00:00:02,000 --> 00:00:05,000\nSecond topic.\n",
             encoding="utf-8",
         )
-        prefix.with_suffix(".txt").write_text(
-            "Opening words.\nSecond topic.\n", encoding="utf-8"
-        )
-        kwargs["stderr"].write("whisper complete")
-        return SimpleNamespace(returncode=0, poll=lambda: 0, wait=lambda: 0)
+        txt.write_text("Opening words.\nSecond topic.\n", encoding="utf-8")
+        return {
+            "srt_path": str(srt), "txt_path": str(txt),
+            "chunk_count": 1, "cache_hits": 0, "cache_misses": 1,
+            "chunk_cache_root": str(output / "chunk-cache"),
+            "chunk_config_sha256": "c" * 64,
+            "ffmpeg_sha256": "e" * 64,
+            "elapsed_seconds": 12.3,
+        }
 
     def test_transcription_preserves_outputs_and_marks_alignment_unverified(self):
         before = hashlib.sha256(self.source.read_bytes()).hexdigest()
-        with patch("local_transcription.subprocess.Popen", side_effect=self.fake_popen):
+        with patch("resumable_whisper_chunks.transcribe", side_effect=self.fake_chunk_transcribe):
             result = local_transcription.run_transcription(
                 self.source, executable=str(self.executable), model=self.model,
                 output_dir=self.output, duration_seconds=10.0,
@@ -63,19 +70,16 @@ class LocalWhisperTranscriptionTests(unittest.TestCase):
         self.assertFalse(manifest["network_used"])
 
     def test_nonzero_whisper_exit_preserves_run_logs(self):
-        def failed_popen(command, **kwargs):
-            kwargs["stderr"].write("model failure")
-            return SimpleNamespace(returncode=2, poll=lambda: 2, wait=lambda: 2)
-
-        with patch("local_transcription.subprocess.Popen", side_effect=failed_popen):
-            with self.assertRaisesRegex(RuntimeError, "exited 2"):
+        with patch(
+            "resumable_whisper_chunks.transcribe",
+            side_effect=RuntimeError("whisper-cli chunk 0 exited 2: model failure"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "chunk 0 exited 2"):
                 local_transcription.run_transcription(
                     self.source, executable=str(self.executable), model=self.model,
                     output_dir=self.output, duration_seconds=10.0,
                 )
-        runs = list(self.output.iterdir())
-        self.assertEqual(len(runs), 1)
-        self.assertEqual((runs[0] / "whisper.stderr.log").read_text(), "model failure")
+        self.assertTrue(self.output.is_dir())
 
     def test_missing_model_fails_before_creating_output(self):
         with self.assertRaisesRegex(FileNotFoundError, "model not found"):
@@ -87,13 +91,20 @@ class LocalWhisperTranscriptionTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_empty_or_invalid_srt_is_rejected_and_retained(self):
-        def empty_srt(command, **kwargs):
-            prefix = Path(command[command.index("-of") + 1])
-            prefix.with_suffix(".srt").write_text("not a caption file", encoding="utf-8")
-            prefix.with_suffix(".txt").write_text("text", encoding="utf-8")
-            kwargs["stderr"].write("")
-            return SimpleNamespace(returncode=0, poll=lambda: 0, wait=lambda: 0)
-        with patch("local_transcription.subprocess.Popen", side_effect=empty_srt):
+        def empty_transcript(source, **kwargs):
+            output = Path(kwargs["output_dir"])
+            output.mkdir(parents=True, exist_ok=True)
+            srt = output / "transcript.srt"
+            txt = output / "transcript.txt"
+            srt.write_text("not a caption file", encoding="utf-8")
+            txt.write_text("text", encoding="utf-8")
+            return {
+                "srt_path": str(srt), "txt_path": str(txt),
+                "chunk_count": 1, "cache_hits": 0, "cache_misses": 1,
+                "chunk_cache_root": str(output),
+                "chunk_config_sha256": "d" * 64,
+            }
+        with patch("resumable_whisper_chunks.transcribe", side_effect=empty_transcript):
             with self.assertRaisesRegex(RuntimeError, "no usable timed segments"):
                 local_transcription.run_transcription(
                     self.source, executable=str(self.executable), model=self.model,

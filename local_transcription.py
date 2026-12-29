@@ -103,78 +103,35 @@ def run_transcription(
     run_dir = Path(tempfile.mkdtemp(
         prefix=f"{safe_stem}-{audio_hash[:12]}-", dir=str(output_dir)
     ))
-    prefix = run_dir / "transcript"
-    command = [
-        str(whisper), "-m", str(model), "-f", str(source),
-        "-of", str(prefix), "-osrt", "-otxt", "-l", language,
-    ]
-    if threads is not None:
-        command.extend(["-t", str(threads)])
-
-    stdout_path = run_dir / "whisper.stdout.log"
-    stderr_path = run_dir / "whisper.stderr.log"
-    started = time.monotonic()
-    with stdout_path.open("w", encoding="utf-8") as stdout_log, \
-         stderr_path.open("w", encoding="utf-8") as stderr_log:
-        process = subprocess.Popen(
-            command, stdout=stdout_log, stderr=stderr_log, text=True,
-        )
-        try:
-            while process.poll() is None:
-                time.sleep(30)
-                try:
-                    output_size = stdout_path.stat().st_size
-                    with stdout_path.open("r", encoding="utf-8", errors="replace") as log:
-                        log.seek(max(0, output_size - 16384))
-                        tail = log.read()
-                    matches = re.findall(
-                        r"\[(\d{2}:\d{2}:\d{2}\.\d{3})\s+-->", tail
-                    )
-                    event = {
-                        "status": "IN_PROGRESS",
-                        "elapsed_seconds": round(time.monotonic() - started, 1),
-                        "output_bytes": output_size,
-                        "last_timestamp": matches[-1] if matches else None,
-                    }
-                    print(
-                        "WHISPER_HEARTBEAT="
-                        f"elapsed:{event['elapsed_seconds']}s,"
-                        f"bytes:{output_size},"
-                        f"last_timestamp:{event['last_timestamp'] or 'not-yet-visible'}",
-                        flush=True,
-                    )
-                    if progress_callback is not None:
-                        progress_callback(event)
-                except OSError as exc:
-                    print(f"WHISPER_PROGRESS_READ_ERROR={exc}", flush=True)
-            return_code = process.wait()
-        except BaseException:
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
-            raise
-    if return_code:
-        raise RuntimeError(
-            f"whisper-cli exited {return_code}; partial files and logs retained in {run_dir}"
-        )
-
-    srt_path = prefix.with_suffix(".srt")
-    txt_path = prefix.with_suffix(".txt")
-    if not srt_path.is_file() or srt_path.stat().st_size == 0:
-        raise RuntimeError(f"Whisper completed without a non-empty SRT; run retained in {run_dir}")
-    if not txt_path.is_file() or txt_path.stat().st_size == 0:
-        raise RuntimeError(f"Whisper completed without a non-empty TXT; run retained in {run_dir}")
-
+    import resumable_whisper_chunks
+    chunk_result = resumable_whisper_chunks.transcribe(
+        source,
+        executable=whisper,
+        model=model,
+        cache_dir=output_dir / "chunk-cache",
+        output_dir=run_dir,
+        duration_seconds=duration,
+        language=language,
+        threads=threads,
+        chunk_seconds=300,
+        progress_callback=progress_callback,
+    )
+    srt_path = Path(chunk_result["srt_path"])
+    txt_path = Path(chunk_result["txt_path"])
     parsed = podcast_transcripts.parse_transcript(
         srt_path.read_bytes(), "application/x-subrip",
         duration_seconds=duration,
     )
     if not parsed["segments"] or not parsed["timecoded_segment_count"]:
-        raise RuntimeError(f"Whisper SRT contained no usable timed segments; run retained in {run_dir}")
+        raise RuntimeError(f"chunked Whisper transcript contained no usable timed segments; run retained in {run_dir}")
+    stdout_path = run_dir / "whisper.stdout.log"
+    stderr_path = run_dir / "whisper.stderr.log"
+    stdout_path.write_text(
+        f"chunks={chunk_result['chunk_count']} cache_hits={chunk_result['cache_hits']} "
+        f"cache_misses={chunk_result['cache_misses']}\\n",
+        encoding="utf-8",
+    )
+    stderr_path.write_text("", encoding="utf-8")
 
     after = source.stat()
     source_stable = (
@@ -208,6 +165,16 @@ def run_transcription(
         "first_start_seconds": parsed["first_start_seconds"],
         "last_end_seconds": parsed["last_end_seconds"],
         "transcript_text_sha256": parsed["text_sha256"],
+        "transcript_srt_sha256": _sha256(srt_path),
+        "transcript_txt_sha256": _sha256(txt_path),
+        "transcript_json_sha256": _sha256(parsed_path),
+        "transcription_chunk_count": chunk_result["chunk_count"],
+        "transcription_chunk_cache_hits": chunk_result["cache_hits"],
+        "transcription_chunk_cache_misses": chunk_result["cache_misses"],
+        "transcription_chunk_cache_root": chunk_result["chunk_cache_root"],
+        "transcription_chunk_config_sha256": chunk_result["chunk_config_sha256"],
+        "transcription_chunk_elapsed_seconds": chunk_result["elapsed_seconds"],
+        "transcription_ffmpeg_sha256": chunk_result["ffmpeg_sha256"],
         "alignment_status": "UNVERIFIED",
         "chapter_generation_eligible": False,
         "source_stable_during_run": source_stable,
@@ -266,6 +233,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"TRANSCRIPT_SEGMENTS={result['segment_count']}")
         print(f"TIMED_SEGMENTS={result['timecoded_segment_count']}")
         print(f"TRANSCRIPT_WORDS={result['word_count']}")
+        print(f"WHISPER_CHUNKS={result['transcription_chunk_count']}")
+        print(f"CHUNK_CACHE_HITS={result['transcription_chunk_cache_hits']}")
+        print(f"CHUNK_CACHE_MISSES={result['transcription_chunk_cache_misses']}")
+        print(f"TRANSCRIPTION_ELAPSED_SECONDS={result['transcription_chunk_elapsed_seconds']:.3f}")
         print(f"FIRST_START_SECONDS={result['first_start_seconds']}")
         print(f"LAST_END_SECONDS={result['last_end_seconds']}")
         print(f"ALIGNMENT_STATUS={result['alignment_status']}")
