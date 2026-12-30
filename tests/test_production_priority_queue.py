@@ -175,8 +175,8 @@ class ProductionPriorityQueueTests(unittest.TestCase):
                 processed,
                 [f"episode-{index:02d}.mp3" for index in range(11, 1, -1)],
             )
-            self.assertIn("selected_episodes=10 | deferred=2", output_log.getvalue())
-            self.assertIn("BATCH_PREVIEW_COMPLETE: selected=10 | max=10",
+            self.assertIn("candidate_pool=12 | successful_output_target=10", output_log.getvalue())
+            self.assertIn("BATCH_PREVIEW_COMPLETE: initial_candidates=10 | candidate_pool=12 | successful_output_target=10 | max=10",
                           output_log.getvalue())
             self.assertFalse(output_root.exists())
 

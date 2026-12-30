@@ -2121,8 +2121,8 @@ class DownloadOrderTests(unittest.TestCase):
 
             self.assertEqual(result, 0)
             self.assertIn("QUEUE_PRIORITY: four listening/readiness tiers", output_log.getvalue())
-            self.assertIn("BATCH_SELECTION: verified_candidates=3 | selected_episodes=3", output_log.getvalue())
-            self.assertIn("BATCH_PREVIEW_COMPLETE: selected=3 | max=10", output_log.getvalue())
+            self.assertIn("BATCH_SELECTION: verified_candidates=3 | candidate_pool=3 | successful_output_target=10", output_log.getvalue())
+            self.assertIn("BATCH_PREVIEW_COMPLETE: initial_candidates=3 | candidate_pool=3 | successful_output_target=10 | max=10", output_log.getvalue())
             self.assertIn("SCANNING_SHOW [", output_log.getvalue())
             self.assertIn("PROBING [1/1]: new-download-old-publication.mp3", output_log.getvalue())
             self.assertEqual(
@@ -2135,7 +2135,7 @@ class DownloadOrderTests(unittest.TestCase):
             )
 
 
-    def test_main_limit_caps_unverified_outputs_that_only_skip_during_build(self):
+    def test_main_tops_up_after_unverified_outputs_skip_during_build(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source_root = root / "source"
@@ -2143,7 +2143,7 @@ class DownloadOrderTests(unittest.TestCase):
             state_root = root / "state"
             state_root.mkdir()
             dates = {}
-            for index in range(8):
+            for index in range(12):
                 folder = source_root / f"Show {index}"
                 folder.mkdir(parents=True)
                 path = folder / f"episode-{index}.mp3"
@@ -2163,10 +2163,10 @@ class DownloadOrderTests(unittest.TestCase):
             processed = []
             def fake_build(_args, show, episode, *_pos, **_kwargs):
                 processed.append(episode["path"].name)
-                # These are not manifest-proven successes. The queue must
-                # conservatively keep unverified legacy outputs inside the cap.
+                # Six top-ranked candidates skip; the batch must continue until
+                # two candidates pass dry-run validation or the pool is exhausted.
                 if episode["path"].name in {
-                    f"episode-{index}.mp3" for index in range(2, 8)
+                    f"episode-{index}.mp3" for index in range(6, 12)
                 }:
                     return "skipped"
                 return "dry-run"
@@ -2189,10 +2189,10 @@ class DownloadOrderTests(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertEqual(
                 processed,
-                ["episode-7.mp3", "episode-6.mp3"],
+                [f"episode-{index}.mp3" for index in range(11, 3, -1)],
             )
-            self.assertIn("built=0 would_build=0 skipped=2", output_log.getvalue())
-            self.assertIn("deferred_by_build_target=6", output_log.getvalue())
+            self.assertIn("built=0 would_build=2 skipped=6", output_log.getvalue())
+            self.assertIn("deferred_by_build_target=4", output_log.getvalue())
 
     def test_manifest_proven_successes_do_not_consume_new_build_limit(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -2248,12 +2248,12 @@ class DownloadOrderTests(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertEqual(processed, ["episode-7.mp3", "episode-6.mp3"])
             self.assertIn(
-                "BATCH_SELECTION: verified_candidates=8 | selected_episodes=2",
+                "BATCH_SELECTION: verified_candidates=8 | candidate_pool=2 | successful_output_target=2",
                 output_log.getvalue(),
             )
             self.assertIn("preexisting_valid_success=6", output_log.getvalue())
             self.assertIn("deferred=0", output_log.getvalue())
-            self.assertIn("BATCH_PREVIEW_COMPLETE: selected=2 | max=10",
+            self.assertIn("BATCH_PREVIEW_COMPLETE: initial_candidates=2 | candidate_pool=2 | successful_output_target=2 | max=10",
                           output_log.getvalue())
 
     def test_probe_failure_is_reported_and_returns_nonzero(self):

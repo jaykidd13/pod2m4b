@@ -2415,10 +2415,11 @@ def _pod2m4b_build_episode(
                     )
             else:
                 print(
-                    f"SKIP_LEDGER_COMPLETED_OUTPUT_NOT_AT_RECORDED_PATH: "
+                    f"LEDGER_OUTPUT_MISSING_REBUILD_ELIGIBLE: "
                     f"{show} / {episode['title']} | recorded={recorded_path}"
                 )
-            return "skipped"
+            # Ledger history is not proof of a current output. Continue through
+            # normal chapter, source-hash, and output validation before rebuilding.
     note_blob = (
         f"{show}\n{episode['title']}\n"
         f"Source: {episode['path'].name}\n"
@@ -3251,7 +3252,7 @@ def _pod2m4b_list_show_items(show_dir):
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--dry-run',action='store_true')
-    ap.add_argument('--limit', type=int, default=6, help='maximum episodes selected in one batch (1-10; default: 6)')
+    ap.add_argument('--limit', type=int, default=10, help='target number of successfully built M4Bs in one batch (1-10; default: 10)')
     ap.add_argument('--prune-deleted-sources', action='store_true', help='preview M4Bs whose original source was deleted')
     ap.add_argument('--confirm-prune', action='store_true', help='delete previewed orphan M4Bs and companion TXT files')
     ap.add_argument('--audit', action='store_true', help='read-only audit of source episodes; no media changes')
@@ -3289,6 +3290,8 @@ def main():
                     default=Path.home() / '.cache/pod2m4b/reviewed-chapters',
                     help='directory containing approved source-hash-named human chapter review JSON files')
     args=ap.parse_args()
+    # Normalize Android shared-storage aliases to one physical output root.
+    args.output = args.output.expanduser().resolve()
     if args.limit < 1 or args.limit > 10:
         ap.error('--limit must be between 1 and 10; one batch may not exceed 10 episodes')
     if args.confirm_prune and not args.prune_deleted_sources:
@@ -3651,11 +3654,10 @@ def main():
             ),
         )
         deferred_candidates = 0
-        if not args.episode_source:
-            deferred_candidates = max(0, len(ranked_queue) - args.limit)
-            queue = ranked_queue[:args.limit]
-        else:
-            queue = ranked_queue
+        # The cap is a successful-output target, not an attempt cap. Retain
+        # the full ranked pool so skips/rejections/failures can be topped up.
+        deferred_candidates = 0
+        queue = ranked_queue
         print(
             "QUEUE_PRIORITY: four listening/readiness tiers; verified publication "
             "date newest-first within each show-priority group "
@@ -3664,7 +3666,7 @@ def main():
         )
         print(
             f"BATCH_SELECTION: verified_candidates={len(eligible)} "
-            f"| selected_episodes={len(queue)} | deferred={deferred_candidates} "
+            f"| candidate_pool={len(queue)} | successful_output_target={args.limit} "
             f"| hard_max=10 | held_publication_date={len(held)} "
             f"| preexisting_valid_success={len(already_valid)}"
         )
@@ -3676,7 +3678,7 @@ def main():
             f'shows={shows} | probe_failed={probe_failed} '
             f'scanned={available_candidates} deferred={deferred_candidates}'
         )
-        for preview_index, preview_episode in enumerate(queue, 1):
+        for preview_index, preview_episode in enumerate(queue[:args.limit], 1):
             preview_key = _pod2m4b_listening_priority_sort_key(
                 preview_episode, priority_config
             )
@@ -3688,7 +3690,10 @@ def main():
                 f'| chapter_evidence={preview_key[6]} '
                 f'| artifact_source={preview_key[7]}'
             )
-        print(f'BATCH_PREVIEW_COMPLETE: selected={total} | max=10')
+        print(
+            f'BATCH_PREVIEW_COMPLETE: initial_candidates={min(total, args.limit)} '
+            f'| candidate_pool={total} | successful_output_target={args.limit} | max=10'
+        )
         if not args.dry_run and not args.episode_source:
             if not __import__('sys').stdin.isatty():
                 raise RuntimeError(
@@ -3696,12 +3701,22 @@ def main():
                     "to preview without conversion, or rerun from an interactive "
                     "Termux terminal"
                 )
-            answer = input("Type CONVERT to build exactly the batch shown above: ").strip()
+            answer = input(
+                f"Type CONVERT to build up to {args.limit} validated M4Bs, "
+                "continuing past skips/rejections: "
+            ).strip()
             if answer != "CONVERT":
                 print("BATCH_CONVERSION_ABORTED: confirmation did not match")
                 return 2
         would_build = 0
         for index, episode in enumerate(queue, 1):
+            if built + would_build >= args.limit:
+                deferred_candidates = max(0, len(queue) - processed)
+                print(
+                    f"BATCH_TARGET_REACHED: successful_outputs={built + would_build} "
+                    f"| target={args.limit} | unattempted_candidates={deferred_candidates}"
+                )
+                break
             show = episode['show']
             print(
                 f'QUEUE [{index}/{total}]: '
