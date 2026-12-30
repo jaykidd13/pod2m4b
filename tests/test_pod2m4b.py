@@ -2143,7 +2143,7 @@ class DownloadOrderTests(unittest.TestCase):
             state_root = root / "state"
             state_root.mkdir()
             dates = {}
-            for index in range(8):
+            for index in range(12):
                 folder = source_root / f"Show {index}"
                 folder.mkdir(parents=True)
                 path = folder / f"episode-{index}.mp3"
@@ -2166,7 +2166,7 @@ class DownloadOrderTests(unittest.TestCase):
                 # Six top-ranked candidates skip; the batch must continue until
                 # two candidates pass dry-run validation or the pool is exhausted.
                 if episode["path"].name in {
-                    f"episode-{index}.mp3" for index in range(2, 8)
+                    f"episode-{index}.mp3" for index in range(6, 12)
                 }:
                     return "skipped"
                 return "dry-run"
@@ -2189,10 +2189,10 @@ class DownloadOrderTests(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertEqual(
                 processed,
-                [f"episode-{index}.mp3" for index in range(7, -1, -1)],
+                [f"episode-{index}.mp3" for index in range(11, 3, -1)],
             )
             self.assertIn("built=0 would_build=2 skipped=6", output_log.getvalue())
-            self.assertIn("deferred_by_build_target=0", output_log.getvalue())
+            self.assertIn("deferred_by_build_target=4", output_log.getvalue())
 
     def test_manifest_proven_successes_do_not_consume_new_build_limit(self):
         with tempfile.TemporaryDirectory() as directory:
