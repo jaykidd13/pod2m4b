@@ -15,7 +15,7 @@ exec > >(tee -a "$LOG") 2>&1
 RC=0
 BLOCKED_REASON=""
 MODE=CONVERT
-LIMIT=6
+LIMIT=10
 while [ "$#" -gt 0 ]; do
   arg="$1"
   shift
