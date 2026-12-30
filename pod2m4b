@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build per-show M4B files from Podcast Addict downloads, preserving notes."""
 from __future__ import annotations
-import argparse, hashlib, datetime as dt, json, math, os, re, shutil, subprocess, tempfile, time, urllib.request, xml.etree.ElementTree as ET
+import argparse, hashlib, datetime as dt, json, math, os, re, shutil, subprocess, tempfile, time, urllib.request, xml.etree.ElementTree as ET, sys
 import clock
 import publication_dates
 import orphan_cleanup
@@ -2367,6 +2367,7 @@ def _pod2m4b_build_episode(
         f"SOURCE_HASH_TIMING: {source_identity_path.name} | "
         f"bytes={source_identity_path.stat().st_size} | "
         f"elapsed_ms={hash_elapsed_ms:.1f}",
+        file=sys.stderr,
         flush=True,
     )
     try:
