@@ -73,15 +73,15 @@ class CompletionLedgerIntegrationTests(unittest.TestCase):
                 self.args, "Example Show", self.episode, self.root / "notes"
             )
 
-    def test_missing_recorded_output_is_not_silently_rebuilt(self):
+    def test_missing_recorded_output_is_rebuilt_through_validation(self):
         self._record()
         log = io.StringIO()
         with redirect_stdout(log):
             result = self._build()
-        self.assertEqual(result, "skipped")
-        self.assertIn("SKIP_LEDGER_COMPLETED_OUTPUT_NOT_AT_RECORDED_PATH", log.getvalue())
+        self.assertEqual(result, "dry-run")
+        self.assertIn("LEDGER_OUTPUT_MISSING_REBUILD_ELIGIBLE", log.getvalue())
 
-    def test_moved_output_is_reported_and_not_rebuilt(self):
+    def test_moved_output_hash_does_not_consume_batch_slot(self):
         self._record()
         moved = self.root / "moved" / "episode.m4b"
         moved.parent.mkdir()
@@ -95,7 +95,7 @@ class CompletionLedgerIntegrationTests(unittest.TestCase):
         log = io.StringIO()
         with redirect_stdout(log):
             result = self._build()
-        self.assertEqual(result, "skipped")
+        self.assertEqual(result, "dry-run")
         self.assertIn("SKIP_LEDGER_OUTPUT_RELOCATED", log.getvalue())
 
     def test_explicit_rebuild_bypasses_missing_completed_record(self):
