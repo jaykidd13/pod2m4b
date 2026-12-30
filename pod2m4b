@@ -37,6 +37,7 @@ def probe(path):
         elapsed_ms = max(0.0, time.perf_counter() - started) * 1000
         print(
             f"FFPROBE_TIMING: {Path(path).name} | elapsed_ms={elapsed_ms:.1f}",
+            file=sys.stderr,
             flush=True,
         )
 
