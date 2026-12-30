@@ -3711,9 +3711,10 @@ def main():
         would_build = 0
         for index, episode in enumerate(queue, 1):
             if built + would_build >= args.limit:
+                deferred_candidates = max(0, len(queue) - processed)
                 print(
                     f"BATCH_TARGET_REACHED: successful_outputs={built + would_build} "
-                    f"| target={args.limit} | unattempted_candidates={len(queue) - processed}"
+                    f"| target={args.limit} | unattempted_candidates={deferred_candidates}"
                 )
                 break
             show = episode['show']
