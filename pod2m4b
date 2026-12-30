@@ -1214,7 +1214,7 @@ def _pod2m4b_single(args):
                 print(f"REVIEWED_CHAPTER_ARTIFACT_REJECTED: {title} | {exc}")
             if review_evidence:
                 episode["subchapters"] = [
-                    (start_ms / 1000.0, chapter_title)
+                    (start_ms, chapter_title)
                     for start_ms, _end_ms, chapter_title in review_evidence["chapters"]
                 ]
                 publisher_timestamp_count = review_evidence["chapter_count"]
@@ -1311,7 +1311,7 @@ def _pod2m4b_single(args):
             "-metadata", f"title={title}", "-metadata", f"album={single_show}",
             "-metadata", f"date={publication_date}",
             "-metadata", f"creation_time={publication_date}T00:00:00Z",
-            "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+            "-c:a", "aac", "-aac_coder", "fast", "-b:a", "128k", "-ar", "44100", "-ac", "2",
             *([] if not note_text.strip() else [
                 "-metadata", f"description={note_text}",
                 "-metadata", f"comment={note_text}",
@@ -2111,7 +2111,7 @@ def _pod2m4b_episode_meta(episode, html_paths, sidecar):
             )
             if review:
                 by_start = {
-                    start_ms / 1000.0: title
+                    start_ms: title
                     for start_ms, _end_ms, title in review["chapters"]
                 }
                 chapter_marker_count = review["chapter_count"]
@@ -2549,7 +2549,7 @@ def _pod2m4b_build_episode(
             "-metadata", f"album={show}",
             "-metadata", f"date={publication_date}",
             "-metadata", f"creation_time={publication_date}T00:00:00Z",
-            "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+            "-c:a", "aac", "-aac_coder", "fast", "-b:a", "128k", "-ar", "44100", "-ac", "2",
         ]
         if embedded_note_text.strip():
             cmd += [
