@@ -40,18 +40,21 @@ def prioritize_discovery_rows(rows: list[dict], coverage_path: Path) -> list[dic
         coverage_path, config_path, cache_path=None, limit=None
     )
     rank = {}
-    for index, item in enumerate(plan.get("episodes", [])):
+    for item in plan.get("episodes", []):
         key = (
             listening_priority_planner.normalize_show(item.get("show")),
             identity(item.get("episode_title")),
         )
-        rank.setdefault(key, index)
+        rank.setdefault(key, (
+            int(item.get("tier", 99)),
+            -int(item.get("listening_priority_seconds", 0)),
+        ))
     indexed = list(enumerate(rows))
     indexed.sort(key=lambda pair: (
         rank.get((
             listening_priority_planner.normalize_show(pair[1].get("show")),
             identity(pair[1].get("episode_title", pair[1].get("title"))),
-        ), len(rank)),
+        ), (99, 0)),
         pair[0],
     ))
     return [row for _index, row in indexed]
