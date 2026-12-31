@@ -17,6 +17,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import listening_priority_planner
 import rss_chapter_preview
 import youtube_chapter_discovery
 import official_episode_page_discovery
@@ -26,6 +27,34 @@ import youtube_episode_search
 
 def identity(value: object) -> str:
     return " ".join(str(value or "").split()).casefold()
+
+
+def prioritize_discovery_rows(rows: list[dict], coverage_path: Path) -> list[dict]:
+    """Order missing-chapter work by the user's configured listening priority.
+
+    The priority planner is read-only. Apply the episode limit only after
+    ordering so early rows in an audit cannot starve higher-priority shows.
+    """
+    config_path = Path(__file__).with_name("listening_priority.json")
+    plan = listening_priority_planner.plan(
+        coverage_path, config_path, cache_path=None, limit=None
+    )
+    rank = {}
+    for index, item in enumerate(plan.get("episodes", [])):
+        key = (
+            listening_priority_planner.normalize_show(item.get("show")),
+            identity(item.get("episode_title")),
+        )
+        rank.setdefault(key, index)
+    indexed = list(enumerate(rows))
+    indexed.sort(key=lambda pair: (
+        rank.get((
+            listening_priority_planner.normalize_show(pair[1].get("show")),
+            identity(pair[1].get("episode_title", pair[1].get("title"))),
+        ), len(rank)),
+        pair[0],
+    ))
+    return [row for _index, row in indexed]
 
 
 def episode_key(row: dict, feed_url: str = "", youtube: dict | None = None,
@@ -505,7 +534,10 @@ def build_report(coverage_path: Path, feeds: dict[str, str], youtube_map: dict,
         raise ValueError("--save-cache requires --cache PATH")
     rows = load_coverage(coverage_path)
     cache = {} if refresh else load_cache(cache_path)
-    queue = [row for row in rows if row.get("status") == "NEEDS_PUBLIC_DISCOVERY"]
+    queue = prioritize_discovery_rows(
+        [row for row in rows if row.get("status") == "NEEDS_PUBLIC_DISCOVERY"],
+        coverage_path,
+    )
     selected, deferred = [], []
     fresh_selected = 0
     for row in queue:
