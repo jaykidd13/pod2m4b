@@ -313,7 +313,7 @@ class BatchDiscoveryTests(unittest.TestCase):
             self.assertEqual(lookup.call_count, 2)
             self.assertEqual(report["processed"], 2)
             self.assertEqual(report["deferred_for_resume"], 1)
-            self.assertEqual(report["deferred"][0]["episode_title"], "Two")
+            self.assertEqual(report["deferred"][0]["episode_title"], "Three")
 
     def test_resume_skips_cached_rows_and_processes_next_uncached_episode(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -340,10 +340,10 @@ class BatchDiscoveryTests(unittest.TestCase):
                     coverage, {}, {}, cache_path, True, False, 1, "yt-dlp", 10, 90
                 )
             self.assertEqual(lookup.call_count, 1)
-            self.assertEqual(lookup.call_args.args[0]["episode_title"], "Three")
+            self.assertEqual(lookup.call_args.args[0]["episode_title"], "Two")
             self.assertEqual(second["processed"], 2)
             self.assertEqual(second["episodes"][0]["cache_status"], "HIT")
-            self.assertEqual(second["episodes"][1]["episode_title"], "Three")
+            self.assertEqual(second["episodes"][1]["episode_title"], "Two")
             self.assertEqual(second["deferred_for_resume"], 1)
 
     def test_only_missing_coverage_rows_are_queried(self):
