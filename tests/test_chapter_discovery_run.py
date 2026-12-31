@@ -263,5 +263,33 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(build.call_args.args[-1], description_map)
 
 
+    def test_feed_preflight_uses_priority_order_before_episode_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            coverage = root / "coverage.json"
+            coverage.write_text(json.dumps({"episodes": [
+                {"show": "Sample", "episode_title": "General", "duration_seconds": 600,
+                 "status": "NEEDS_PUBLIC_DISCOVERY"},
+                {"show": "The Ringer Fantasy Football Show", "episode_title": "Priority",
+                 "duration_seconds": 600, "status": "NEEDS_PUBLIC_DISCOVERY"},
+            ]}), encoding="utf-8")
+            cache = root / "cache.jsonl"
+            captured = {}
+
+            def select(shows, *_args, **_kwargs):
+                captured["shows"] = shows
+                return {}, []
+
+            with (
+                patch.object(runner, "fetch_cache"),
+                patch.object(runner, "select_feeds", side_effect=select),
+                patch.object(runner.discovery, "build_report",
+                             return_value={"episodes": [], "feeds": []}),
+            ):
+                runner.run(coverage, {}, {}, set(), cache, 1, 5)
+            self.assertEqual(captured["shows"], [
+                "The Ringer Fantasy Football Show"
+            ])
+
 if __name__ == "__main__":
     unittest.main()
