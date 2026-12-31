@@ -282,7 +282,9 @@ def run(coverage: Path, explicit: dict, candidates: dict, accepted: set[str],
         youtube_map: dict | None = None,
         public_descriptions: dict | None = None) -> dict:
     rows = discovery.load_coverage(coverage)
-    queue = [r for r in rows if r.get("status") == "NEEDS_PUBLIC_DISCOVERY"]
+    queue = discovery.prioritize_discovery_rows(
+        [r for r in rows if r.get("status") == "NEEDS_PUBLIC_DISCOVERY"], coverage
+    )
     all_shows = {r["show"] for r in queue}
     unknown = sorted(set(explicit) - all_shows)
     if unknown:

@@ -562,5 +562,33 @@ class DiscoveryCacheExpiryTests(unittest.TestCase):
         self.assertIsNone(discovery.cache_ttl_seconds(result))
 
 
+    def test_discovery_limit_prioritizes_listening_priority_before_input_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            general = row("General episode", show="Sample")
+            priority = row(
+                "Priority episode", show="The Ringer Fantasy Football Show"
+            )
+            coverage = root / "coverage.json"
+            coverage.write_text(json.dumps({"episodes": [general, priority]}), encoding="utf-8")
+            with patch.object(
+                discovery, "discover_one",
+                side_effect=lambda item, *_args: {
+                    "status": "NO_PUBLIC_CHAPTERS_FOUND",
+                    "show": item["show"],
+                    "episode_title": item["episode_title"],
+                    "errors": [],
+                },
+            ) as discover:
+                report = discovery.build_report(
+                    coverage, {}, {}, limit=1, timeout=1
+                )
+            self.assertEqual(report["processed"], 1)
+            self.assertEqual(
+                discover.call_args.args[0]["show"],
+                "The Ringer Fantasy Football Show",
+            )
+            self.assertEqual(report["deferred_for_resume"], 1)
+
 if __name__ == "__main__":
     unittest.main()
