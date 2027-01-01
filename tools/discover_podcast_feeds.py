@@ -163,9 +163,21 @@ def analyze_show(show_entry: dict) -> dict:
         for candidate in result["candidates"]
         for match in candidate["matches"]
     }
-    unmatched = [
-        episode["title"] for index, episode in enumerate(normalized_episodes)
+    unmatched_indices = [
+        index for index in range(len(normalized_episodes))
         if index not in matched_indices
+    ]
+    unmatched = [normalized_episodes[index]["title"] for index in unmatched_indices]
+    # Preserve stable per-episode identity in the machine-readable report.
+    # The legacy title-only list remains for existing consumers.
+    result["unmatched_episode_records"] = [
+        {
+            "episode_index": index,
+            "episode_title": normalized_episodes[index]["title"],
+            "guid": normalized_episodes[index]["guid"],
+            "enclosure_url": normalized_episodes[index]["enclosure_url"],
+        }
+        for index in unmatched_indices
     ]
     result["verified_episode_count"] = len(matched_indices)
     result["total_episode_count"] = len(normalized_episodes)
