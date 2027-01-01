@@ -63,9 +63,6 @@ class FeedDiscoveryReportTests(unittest.TestCase):
         matches = result["candidates"][0]["matches"]
         self.assertEqual([row["episode_index"] for row in matches], [0, 1])
 
-    @patch("tools.discover_podcast_feeds.dates._match_rss_item", return_value=None)
-    @patch("tools.discover_podcast_feeds.dates._rss_feed_items", return_value=[])
-    @patch("tools.discover_podcast_feeds._apple_candidates")
     @patch("tools.discover_podcast_feeds.dates._match_rss_item")
     @patch("tools.discover_podcast_feeds.dates._rss_feed_items", return_value=[])
     @patch("tools.discover_podcast_feeds._apple_candidates")
@@ -93,6 +90,9 @@ class FeedDiscoveryReportTests(unittest.TestCase):
         self.assertEqual(record["episode_index"], 0)
         self.assertEqual(record["identity_match"], "guid")
 
+    @patch("tools.discover_podcast_feeds.dates._match_rss_item", return_value=None)
+    @patch("tools.discover_podcast_feeds.dates._rss_feed_items", return_value=[])
+    @patch("tools.discover_podcast_feeds._apple_candidates")
     def test_unmatched_duplicate_titles_keep_distinct_episode_identities(
         self, apple, _feed_items, _match_item
     ):
