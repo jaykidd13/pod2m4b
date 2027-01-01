@@ -31,6 +31,38 @@ class FeedDiscoveryReportTests(unittest.TestCase):
         self.assertEqual(result["total_episode_count"], 2)
         self.assertEqual(result["unmatched_episodes"], ["Episode B"])
 
+
+    @patch("tools.discover_podcast_feeds.dates._match_rss_item")
+    @patch("tools.discover_podcast_feeds.dates._rss_feed_items", return_value=[])
+    @patch("tools.discover_podcast_feeds._apple_candidates")
+    def test_duplicate_titles_with_distinct_guids_are_counted_separately(
+        self, apple, _feed_items, match_item
+    ):
+        apple.return_value = [{
+            "feed_url": "https://example.org/feed.xml",
+            "podcast_title": "Example Show",
+            "artist": "Example",
+        }]
+        match_item.side_effect = lambda _items, title, **kwargs: (
+            {"date": "2026-12-22", "raw": "2026-12-22", "match": "guid"}
+            if kwargs.get("guid") in {"guid-a", "guid-b"} else None
+        )
+
+        result = discovery.analyze_show({
+            "show": "Example Show",
+            "episodes": [
+                {"title": "Bonus Episode", "guid": "guid-a"},
+                {"title": "Bonus Episode", "guid": "guid-b"},
+            ],
+        })
+
+        self.assertEqual(result["status"], "VERIFIED")
+        self.assertEqual(result["verified_episode_count"], 2)
+        self.assertEqual(result["total_episode_count"], 2)
+        self.assertEqual(result["unmatched_episodes"], [])
+        matches = result["candidates"][0]["matches"]
+        self.assertEqual([row["episode_index"] for row in matches], [0, 1])
+
     @patch("tools.discover_podcast_feeds._apple_candidates", return_value=[])
     def test_no_candidates_has_explicit_status(self, _apple):
         result = discovery.analyze_show({
