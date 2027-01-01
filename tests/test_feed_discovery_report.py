@@ -66,6 +66,33 @@ class FeedDiscoveryReportTests(unittest.TestCase):
     @patch("tools.discover_podcast_feeds.dates._match_rss_item", return_value=None)
     @patch("tools.discover_podcast_feeds.dates._rss_feed_items", return_value=[])
     @patch("tools.discover_podcast_feeds._apple_candidates")
+    @patch("tools.discover_podcast_feeds.dates._match_rss_item")
+    @patch("tools.discover_podcast_feeds.dates._rss_feed_items", return_value=[])
+    @patch("tools.discover_podcast_feeds._apple_candidates")
+    def test_candidate_match_records_keep_guid_and_enclosure_identity(
+        self, apple, _feed_items, match_item
+    ):
+        apple.return_value = [{
+            "feed_url": "https://example.org/feed.xml",
+            "podcast_title": "Example Show",
+            "artist": "Example",
+        }]
+        match_item.return_value = {
+            "date": "2026-12-30", "raw": "Wed, 30 Dec 2026", "match": "guid"
+        }
+        result = discovery.analyze_show({
+            "show": "Example Show",
+            "episodes": [{
+                "title": "Bonus Episode", "guid": "guid-a",
+                "enclosure_url": "https://example.org/a.mp3",
+            }],
+        })
+        record = result["candidates"][0]["matches"][0]
+        self.assertEqual(record["guid"], "guid-a")
+        self.assertEqual(record["enclosure_url"], "https://example.org/a.mp3")
+        self.assertEqual(record["episode_index"], 0)
+        self.assertEqual(record["identity_match"], "guid")
+
     def test_unmatched_duplicate_titles_keep_distinct_episode_identities(
         self, apple, _feed_items, _match_item
     ):
