@@ -133,6 +133,8 @@ def analyze_show(show_entry: dict) -> dict:
                     item["matches"].append({
                         "episode_index": episode_index,
                         "episode_title": episode["title"],
+                        "guid": episode["guid"],
+                        "enclosure_url": episode["enclosure_url"],
                         "publication_date": match["date"],
                         "raw_publication_date": match["raw"],
                         "identity_match": match["match"],
@@ -146,6 +148,8 @@ def analyze_show(show_entry: dict) -> dict:
                     item["unmatched"].append({
                         "episode_index": episode_index,
                         "episode_title": episode["title"],
+                        "guid": episode["guid"],
+                        "enclosure_url": episode["enclosure_url"],
                         "status": "AMBIGUOUS" if len(same_title) > 1 else "NO_MATCH",
                     })
             if item["matches"]:
