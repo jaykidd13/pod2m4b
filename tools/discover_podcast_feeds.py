@@ -199,6 +199,29 @@ def analyze_show(show_entry: dict) -> dict:
     return result
 
 
+def _safe_identity_reference(value: str) -> str:
+    """Render a stable host/path hint without leaking URL credentials or query tokens."""
+    value = str(value or "").strip()
+    if not value:
+        return "(missing)"
+    parsed = urllib.parse.urlsplit(value)
+    if parsed.scheme and parsed.netloc:
+        host = parsed.hostname or "(unknown-host)"
+        if parsed.port:
+            host = f"{host}:{parsed.port}"
+        return host + (parsed.path or "/")
+    return value[:160]
+
+
+def format_held_episode(record: dict) -> str:
+    """Compact identity line for unmatched episodes; never print signed URL queries."""
+    index = record.get("episode_index", "?")
+    title = str(record.get("episode_title") or "(untitled)")
+    guid = _safe_identity_reference(record.get("guid", ""))
+    enclosure = _safe_identity_reference(record.get("enclosure_url", ""))
+    return f"HELD[{index}]: {title} | guid={guid} | enclosure={enclosure}"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", required=True, help="JSON file with show and episode titles/identifiers")
@@ -226,6 +249,8 @@ def main() -> int:
             print(f'  {candidate["status"]}: {candidate["podcast_title"] or "(untitled)"} | {candidate["feed_url"]}')
             for match in candidate["matches"]:
                 print(f'    VERIFIED: {match["episode_title"]} | {match["publication_date"]} | {match["identity_match"]}')
+        for record in show.get("unmatched_episode_records", []):
+            print("  " + format_held_episode(record))
     print(f"REPORT={args.output}")
     return 0
 
