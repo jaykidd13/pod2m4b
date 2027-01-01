@@ -124,6 +124,27 @@ class FeedDiscoveryReportTests(unittest.TestCase):
             ["https://example.org/a.mp3", "https://example.org/b.mp3"],
         )
 
+    def test_held_identity_summary_keeps_episode_identity_compact(self):
+        line = discovery.format_held_episode({
+            "episode_index": 3,
+            "episode_title": "Bonus Episode",
+            "guid": "publisher-guid-123",
+            "enclosure_url": "https://media.example.org/audio/bonus.mp3?token=secret#fragment",
+        })
+        self.assertEqual(
+            line,
+            "HELD[3]: Bonus Episode | guid=publisher-guid-123 | enclosure=media.example.org/audio/bonus.mp3",
+        )
+        self.assertNotIn("secret", line)
+        self.assertNotIn("fragment", line)
+
+    def test_held_identity_summary_handles_missing_identifiers(self):
+        line = discovery.format_held_episode({
+            "episode_index": 0, "episode_title": "Unmatched"
+        })
+        self.assertIn("guid=(missing)", line)
+        self.assertIn("enclosure=(missing)", line)
+
     @patch("tools.discover_podcast_feeds._apple_candidates", return_value=[])
     def test_no_candidates_has_explicit_status(self, _apple):
         result = discovery.analyze_show({
