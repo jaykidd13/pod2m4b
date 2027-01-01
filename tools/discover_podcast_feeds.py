@@ -124,13 +124,14 @@ def analyze_show(show_entry: dict) -> dict:
         item = {**candidate, "status": "CANDIDATE_ONLY", "matches": [], "unmatched": []}
         try:
             feed_items = dates._rss_feed_items(candidate["feed_url"])
-            for episode in normalized_episodes:
+            for episode_index, episode in enumerate(normalized_episodes):
                 match = dates._match_rss_item(
                     feed_items, episode["title"], guid=episode["guid"],
                     enclosure_url=episode["enclosure_url"],
                 )
                 if match:
                     item["matches"].append({
+                        "episode_index": episode_index,
                         "episode_title": episode["title"],
                         "publication_date": match["date"],
                         "raw_publication_date": match["raw"],
@@ -143,6 +144,7 @@ def analyze_show(show_entry: dict) -> dict:
                            dates.normalize_title(episode["title"])
                     ]
                     item["unmatched"].append({
+                        "episode_index": episode_index,
                         "episode_title": episode["title"],
                         "status": "AMBIGUOUS" if len(same_title) > 1 else "NO_MATCH",
                     })
@@ -156,23 +158,23 @@ def analyze_show(show_entry: dict) -> dict:
 
     # Aggregate episode outcomes across all candidate feeds. A single match
     # must never make a multi-episode show look completely verified.
-    matched_titles = {
-        match["episode_title"]
+    matched_indices = {
+        match["episode_index"]
         for candidate in result["candidates"]
         for match in candidate["matches"]
     }
     unmatched = [
-        episode["title"] for episode in normalized_episodes
-        if episode["title"] not in matched_titles
+        episode["title"] for index, episode in enumerate(normalized_episodes)
+        if index not in matched_indices
     ]
-    result["verified_episode_count"] = len(matched_titles)
+    result["verified_episode_count"] = len(matched_indices)
     result["total_episode_count"] = len(normalized_episodes)
     result["unmatched_episodes"] = unmatched
     if not candidates:
         result["status"] = "LOOKUP_ERROR" if discovery_errors else "NO_CANDIDATE_FEEDS"
-    elif len(matched_titles) == len(normalized_episodes):
+    elif len(matched_indices) == len(normalized_episodes):
         result["status"] = "VERIFIED"
-    elif matched_titles:
+    elif matched_indices:
         result["status"] = "PARTIAL_MATCH"
     else:
         result["status"] = "NO_MATCH"
