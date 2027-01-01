@@ -115,6 +115,14 @@ class FeedDiscoveryReportTests(unittest.TestCase):
             {"episode_index": 1, "episode_title": "Bonus Episode", "guid": "guid-b",
              "enclosure_url": "https://example.org/b.mp3"},
         ])
+        self.assertEqual(
+            [row["guid"] for row in result["candidates"][0]["unmatched"]],
+            ["guid-a", "guid-b"],
+        )
+        self.assertEqual(
+            [row["enclosure_url"] for row in result["candidates"][0]["unmatched"]],
+            ["https://example.org/a.mp3", "https://example.org/b.mp3"],
+        )
 
     @patch("tools.discover_podcast_feeds._apple_candidates", return_value=[])
     def test_no_candidates_has_explicit_status(self, _apple):
